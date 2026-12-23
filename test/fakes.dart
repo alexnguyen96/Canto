@@ -7,6 +7,7 @@ import 'package:canto/app.dart';
 import 'package:canto/data/files.dart';
 import 'package:canto/data/secrets.dart';
 import 'package:canto/data/storage.dart';
+import 'package:canto/device/device.dart';
 import 'package:canto/player/engine.dart';
 import 'package:canto/podcasts/choices.dart';
 import 'package:flutter/painting.dart';
@@ -134,14 +135,34 @@ class FakeNet {
   ];
 }
 
-Services servicesFor(FakeNet net, {FakeEngine? engine, MemoryStorage? disk}) =>
-    Services(
-      storage: disk ?? MemoryStorage(),
-      secrets: MemorySecrets(),
-      files: MemoryFiles(),
-      client: net.client,
-      engine: engine ?? FakeEngine(),
-    );
+/// A phone that keeps what it was told to show.
+class FakeDevice extends Device {
+  final notices = <Notice>[];
+  bool metered = false;
+  @override
+  bool get canNotify => true;
+  @override
+  Future<bool> askToNotify() async => true;
+  @override
+  Future<void> notify(List<Notice> n) async => notices.addAll(n);
+  @override
+  Future<bool> isMetered() async => metered;
+}
+
+Services servicesFor(
+  FakeNet net, {
+  FakeEngine? engine,
+  MemoryStorage? disk,
+  MemoryFiles? files,
+  Device device = const Device(),
+}) => Services(
+  storage: disk ?? MemoryStorage(),
+  secrets: MemorySecrets(),
+  files: files ?? MemoryFiles(),
+  client: net.client,
+  device: device,
+  engine: engine ?? FakeEngine(),
+);
 
 int _ago(int days) =>
     DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;

@@ -47,6 +47,49 @@ abstract class AudioEngine {
   Future<void> stop();
 }
 
+/// Makes no sound, for a run without a screen.
+class NoEngine implements AudioEngine {
+  @override
+  Stream<void> get changes => const Stream.empty();
+  @override
+  Stream<String> get failures => const Stream.empty();
+  @override
+  bool get playing => false;
+  @override
+  bool get loading => false;
+  @override
+  bool get ended => false;
+  @override
+  int get index => 0;
+  @override
+  double get position => 0;
+  @override
+  double? get duration => null;
+  @override
+  bool get shapes => false;
+  @override
+  Future<void> setEffects({required Trim trim, required bool boost}) async {}
+  @override
+  Future<void> open(
+    List<String> urls, {
+    int index = 0,
+    double seconds = 0,
+    bool video = false,
+  }) async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(int index, double seconds) async {}
+  @override
+  Future<void> setSpeed(double v) async {}
+  @override
+  Future<void> setVolume(double v) async {}
+  @override
+  Future<void> stop() async {}
+}
+
 class JustAudioEngine implements AudioEngine {
   JustAudioEngine() {
     unawaited(_setUp());

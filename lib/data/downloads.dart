@@ -55,15 +55,35 @@ class Downloads extends ChangeNotifier {
   final _running = <String, _Job>{};
   late final _saver = Saver(storage, 'downloads', () => _kept);
 
+  /// Under way when the app was last closed.
+  var _interrupted = <String>{};
+  late final _pending = Saver(storage, 'downloads-pending', unfinished.toList);
+
   static const _atOnce = 2;
 
   Future<void> load() async {
     final text = await storage.read('downloads');
-    if (text == null) return;
-    (jsonDecode(text) as Json).forEach(
-      (k, v) => _kept[k] = Kept.fromJson(v as Json),
-    );
+    if (text != null) {
+      (jsonDecode(text) as Json).forEach(
+        (k, v) => _kept[k] = Kept.fromJson(v as Json),
+      );
+    }
+    final pending = await storage.read('downloads-pending');
+    if (pending != null) {
+      _interrupted = {
+        for (final k in jsonDecode(pending) as List)
+          if (!has(k as String)) k,
+      };
+    }
     notifyListeners();
+  }
+
+  /// What was on its way when the app was closed. It stays in here until it is
+  /// added again, or forgotten.
+  Set<String> get interrupted => {..._interrupted};
+  Set<String> get unfinished => {..._interrupted, ..._progress.keys};
+  void forget(String key) {
+    if (_interrupted.remove(key)) _pending.soon();
   }
 
   Kept? operator [](String key) => _kept[key];
@@ -90,7 +110,9 @@ class Downloads extends ChangeNotifier {
     final job = _Job(key, work);
     _queue.add(job);
     _progress[key] = 0;
+    _interrupted.remove(key);
     _problems.remove(key);
+    _pending.soon();
     notifyListeners();
     _next();
     return job.done.future;
@@ -126,6 +148,7 @@ class Downloads extends ChangeNotifier {
     }
     _running.remove(job.key);
     _progress.remove(job.key);
+    _pending.soon();
     job.done.complete(has(job.key));
     notifyListeners();
     _next();
@@ -137,6 +160,7 @@ class Downloads extends ChangeNotifier {
     if (waiting != null) {
       _queue.remove(waiting);
       _progress.remove(key);
+      _pending.soon();
       waiting.done.complete(false);
       notifyListeners();
     }
@@ -160,7 +184,10 @@ class Downloads extends ChangeNotifier {
     }
   }
 
-  Future<void> flush() => _saver.flush();
+  Future<void> flush() async {
+    await _saver.flush();
+    await _pending.flush();
+  }
 }
 
 /// A name every file system takes.

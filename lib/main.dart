@@ -13,25 +13,29 @@ import 'app.dart';
 import 'data/files.dart';
 import 'data/secrets.dart';
 import 'data/storage.dart';
+import 'device/device.dart';
 import 'player/engine.dart';
 import 'player/system.dart';
+import 'player/video.dart';
 import 'ui/home.dart';
+import 'ui/podcast_pages.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _licences();
   if (!await claimStorage()) return runApp(const _OtherTab());
-  final services = Services(
-    storage: createStorage(),
-    secrets: const KeychainSecrets(),
-    files: createFiles(),
-    client: http.Client(),
-    engine: JustAudioEngine(),
-  );
+  final services = _services(SwitchingEngine(JustAudioEngine()));
   await services.load();
   runApp(CantoApp(services));
-  // Neither of these keeps the shelves waiting.
+  // None of these keeps the shelves waiting.
+  services.device.listen(
+    onOpen: (what) => _open(services, what),
+    onRefresh: () async {
+      await services.refresh();
+      await services.flush();
+    },
+  );
   unawaited(
     SystemControls.start(services.player, services.files, () async {
       final cover = services.player.cover;
@@ -39,6 +43,56 @@ Future<void> main() async {
     }).then((_) {}, onError: (Object e) => debugPrint('Controls: $e')),
   );
   unawaited(services.refresh());
+  unawaited(services.finishDownloads());
+  // The Mac and the web are open for days.
+  Timer.periodic(const Duration(minutes: 30), (_) => services.refresh());
+}
+
+Services _services(AudioEngine engine) => Services(
+  storage: createStorage(),
+  secrets: const KeychainSecrets(),
+  files: createFiles(),
+  client: http.Client(),
+  device: Device.here(),
+  engine: engine,
+);
+
+/// Runs without a screen, when an iPhone wakes a closed app to look for new
+/// episodes. See AppDelegate.swift.
+@pragma('vm:entry-point')
+Future<void> lookForEpisodes() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final services = _services(NoEngine());
+  try {
+    await services.load();
+    await services.refresh();
+    // New downloads are handed to the system in a moment.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await services.flush();
+  } finally {
+    await services.device.done();
+  }
+}
+
+/// Opens what a notice tells of, once there is a screen to open it on.
+void _open(Services services, String what, [int tries = 40]) {
+  final cut = what.indexOf(':'), id = what.substring(cut + 1);
+  final pods = services.podcasts;
+  final page = switch (what.substring(0, cut)) {
+    'episode' => switch (pods.episode(id)) {
+      final e? => EpisodePage(e),
+      null => null,
+    },
+    _ => switch (pods.show(id)) {
+      final s? => ShowScreen(s),
+      null => null,
+    },
+  };
+  if (page != null && Home.openOver(page) || tries == 0) return;
+  Timer(
+    const Duration(milliseconds: 250),
+    () => _open(services, what, tries - 1),
+  );
 }
 
 /// What the app is made of, shown under Settings, Licences.
@@ -97,6 +151,8 @@ class _CantoAppState extends State<CantoApp> {
 
   @override
   Widget build(BuildContext context) {
+    // Android wakes the app without a screen to look for new episodes.
+    if (MediaQuery.sizeOf(context).isEmpty) return const SizedBox();
     final s = widget.services.settings;
     return App(
       services: widget.services,

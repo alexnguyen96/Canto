@@ -31,6 +31,18 @@ enum PageTurn {
   final String label;
 }
 
+/// What a headphone's buttons for the next and the previous track do.
+enum Press {
+  skip('Skip'),
+  chapter('Chapter'),
+  episode('Next Episode'),
+  bookmark('Add a Bookmark'),
+  none('Nothing');
+
+  const Press(this.label);
+  final String label;
+}
+
 enum ReaderTheme { white, sepia, gray, black }
 
 enum BookSort {
@@ -116,6 +128,12 @@ class Settings extends ChangeNotifier {
   /// The scrubber and the lock screen show the whole book, not the chapter.
   bool get whole => _get('whole', false);
   set whole(bool v) => _set('whole', v);
+
+  /// Two and three presses on most headphones.
+  Press get nextPress => _name('nextPress', Press.values, Press.skip);
+  set nextPress(Press v) => _set('nextPress', v.name);
+  Press get previousPress => _name('previousPress', Press.values, Press.skip);
+  set previousPress(Press v) => _set('previousPress', v.name);
   double get volume => _number('volume', 1);
   set volume(double v) => _set('volume', v);
 

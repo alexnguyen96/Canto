@@ -5,12 +5,15 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
 
 import '../app.dart';
 import '../core/models.dart';
 import '../core/text.dart';
 import '../data/settings.dart';
+import '../device/device.dart';
 import '../player/player.dart';
+import '../player/video.dart';
 import '../podcasts/models.dart';
 import 'book_page.dart';
 import 'home.dart';
@@ -105,14 +108,17 @@ class _Face extends StatelessWidget {
                       scale: p.playing || p.settings.paper ? 1 : .88,
                       duration: const Duration(milliseconds: 280),
                       curve: Curves.easeOutCubic,
-                      child: Hero(
-                        tag: 'player-cover',
-                        child: CoverView(
-                          p.cover,
-                          title: now.title,
-                          author: now.author,
-                          square: true,
-                          radius: 8,
+                      child: _Picture(
+                        player: p,
+                        child: Hero(
+                          tag: 'player-cover',
+                          child: CoverView(
+                            p.cover,
+                            title: now.title,
+                            author: now.author,
+                            square: true,
+                            radius: 8,
+                          ),
                         ),
                       ),
                     ),
@@ -141,6 +147,130 @@ class _Face extends StatelessWidget {
       );
     },
   );
+}
+
+/// The video of an episode that has one, in place of the cover.
+class _Picture extends StatelessWidget {
+  const _Picture({required this.player, required this.child});
+  final Player player;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final engine = player.engine;
+    if (engine is! SwitchingEngine) return child;
+    return ValueListenableBuilder(
+      valueListenable: engine.video.picture,
+      builder: (context, video, _) => video == null
+          ? child
+          : Center(
+              child: Tap(
+                label: 'Fill the screen',
+                onTap: () => _fillScreen(context, player, video),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: AspectRatio(
+                    aspectRatio: video.value.aspectRatio,
+                    child: VideoPlayer(video),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+Future<void> _fillScreen(
+  BuildContext context,
+  Player player,
+  VideoPlayerController video,
+) => Navigator.of(context, rootNavigator: true).push(
+  PageRouteBuilder<void>(
+    transitionsBuilder: (context, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+    pageBuilder: (context, _, _) => _FullVideo(player, video),
+  ),
+);
+
+/// The video alone on black. A tap shows the controls, and hides them again.
+class _FullVideo extends StatefulWidget {
+  const _FullVideo(this.player, this.video);
+  final Player player;
+  final VideoPlayerController video;
+  @override
+  State<_FullVideo> createState() => _FullVideoState();
+}
+
+class _FullVideoState extends State<_FullVideo> {
+  static const _c = PlayerColors.night;
+  bool _controls = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive));
+  }
+
+  @override
+  void dispose() {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.player;
+    return ColoredBox(
+      color: _c.ground,
+      child: ListenableBuilder(
+        listenable: p,
+        builder: (context, _) => Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _controls = !_controls),
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: widget.video.value.aspectRatio,
+                  child: VideoPlayer(widget.video),
+                ),
+              ),
+            ),
+            if (_controls)
+              SafeArea(
+                child: Column(
+                  children: [
+                    Align(
+                      alignment: Alignment.topLeft,
+                      child: IconTap(
+                        CupertinoIcons.xmark,
+                        label: 'Close',
+                        color: _c.ink,
+                        onTap: () => Navigator.pop(context),
+                      ),
+                    ),
+                    const Spacer(),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Column(
+                          children: [
+                            _Buttons(player: p, c: _c),
+                            _Scrubber(player: p, c: _c),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _Title extends StatelessWidget {
@@ -459,7 +589,9 @@ class _Volume extends StatelessWidget {
   final PlayerColors c;
 
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) => _row(App.of(context).device);
+
+  Widget _row(Device device) => Row(
     children: [
       Icon(CupertinoIcons.speaker_fill, size: 15, color: c.dim),
       const SizedBox(width: 8),
@@ -481,12 +613,18 @@ class _Volume extends StatelessWidget {
                   creationParamsCodec: const StandardMessageCodec(),
                 ),
               )
-            : Bar(
-                value: player.settings.volume,
-                ink: c.dim,
-                thickness: 4,
-                label: 'Volume',
-                onChanged: (v) => player.settings.volume = v,
+            : ValueListenableBuilder(
+                valueListenable:
+                    device.volume ?? ValueNotifier(player.settings.volume),
+                builder: (context, volume, _) => Bar(
+                  value: volume,
+                  ink: c.dim,
+                  thickness: 4,
+                  label: 'Volume',
+                  onChanged: (v) => device.volume != null
+                      ? device.setVolume(v)
+                      : player.settings.volume = v,
+                ),
               ),
       ),
       const SizedBox(width: 8),
@@ -502,7 +640,7 @@ class _Tools extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = player;
+    final p = player, device = App.of(context).device;
     Widget tool(Widget child) => Expanded(child: Center(child: child));
     return SizedBox(
       height: 48,
@@ -573,6 +711,15 @@ class _Tools extends StatelessWidget {
                   creationParams: c.ink.toARGB32(),
                   creationParamsCodec: const StandardMessageCodec(),
                 ),
+              ),
+            ),
+          if (device.listsOutputs)
+            tool(
+              IconTap(
+                CupertinoIcons.hifispeaker,
+                label: 'Speakers and headphones',
+                color: c.ink,
+                onTap: device.chooseOutput,
               ),
             ),
           tool(

@@ -63,6 +63,16 @@ class Home extends StatefulWidget {
     if (navigator != null) unawaited(push(navigator.context, page));
   }
 
+  /// Opens a page on top of the tabs, whatever was there. False while the tabs
+  /// are not on the screen yet.
+  static bool openOver(Widget page) {
+    final context = _key.currentContext;
+    if (context == null) return false;
+    Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+    open(page);
+    return true;
+  }
+
   static void show(int tab) => _key.currentState?._show(tab);
 
   @override

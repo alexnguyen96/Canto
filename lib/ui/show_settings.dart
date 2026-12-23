@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 
 import '../app.dart';
@@ -9,6 +11,21 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// What is chosen for one show.
+/// Notices of new episodes, for which the system has to be asked.
+Future<void> switchNotices(BuildContext context, bool on) async {
+  final app = App.of(context);
+  if (on && !await app.device.askToNotify()) {
+    if (context.mounted) {
+      say(
+        context,
+        "Allow Canto's notifications in the system's settings first",
+      );
+    }
+    return;
+  }
+  app.settings.notify = on;
+}
+
 class ShowSettings extends StatelessWidget {
   const ShowSettings(this.show, {super.key});
   final Show show;
@@ -29,7 +46,7 @@ class ShowSettings extends StatelessWidget {
               if (pods.onNew != null)
                 SwitchRow('Notify Me', p.notify, (v) {
                   set(Pref.notify, v);
-                  if (v) s.notify = true;
+                  if (v) unawaited(switchNotices(context, true));
                 }),
               SwitchRow('Download', p.download, (v) => set(Pref.download, v)),
               Pick(

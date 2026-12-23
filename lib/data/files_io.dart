@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'files_base.dart';
+import 'transfers.dart';
 
 LocalFiles createFiles() => _DiskFiles();
 
@@ -66,6 +67,16 @@ class _DiskFiles implements LocalFiles {
     Cancel? cancel,
   }) async {
     final file = await _file(name);
+    if (Platform.isIOS || Platform.isAndroid) {
+      return Transfers.instance.fetch(
+        name,
+        file,
+        url,
+        headers,
+        onProgress: onProgress,
+        cancel: cancel,
+      );
+    }
     final part = File('${file.path}.part');
     final response = await open(client, url, headers);
     final total = response.contentLength ?? 0;

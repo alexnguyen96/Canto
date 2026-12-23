@@ -142,7 +142,7 @@ class Podcasts extends ChangeNotifier {
       for (final e in history.take(300)) e.id,
       for (final e in _states.entries)
         if (e.value.starred || e.value.isPartly) e.key,
-      for (final k in downloads.keys)
+      for (final k in [...downloads.keys, ...downloads.unfinished])
         if (k.startsWith('episode:')) k.substring(8),
       for (final b in _bookmarks) b.episode,
     };

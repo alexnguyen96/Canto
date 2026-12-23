@@ -10,6 +10,8 @@ dependencies:
   archive: ^4.3.0
   audio_service: ^0.18.19
   audio_session: ^0.2.4
+  background_downloader: ^9.8.1
+  connectivity_plus: ^7.3.2
   crypto: ^3.0.8
   cupertino_icons: ^1.0.9
   file_picker: ^13.6.3
@@ -24,6 +26,7 @@ dependencies:
   screen_brightness: ^2.1.12
   share_plus: ^13.3.1
   url_launcher: ^6.3.3
+  video_player: ^2.14.1
   wakelock_plus: ^1.8.2
   web: ^1.1.2
   xml: ^7.1.0

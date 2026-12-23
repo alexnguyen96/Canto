@@ -10,8 +10,10 @@ import 'data/library.dart';
 import 'data/secrets.dart';
 import 'data/settings.dart';
 import 'data/storage.dart';
+import 'device/device.dart';
 import 'player/engine.dart';
 import 'player/player.dart';
+import 'podcasts/models.dart';
 import 'podcasts/podcasts.dart';
 
 export 'podcasts/podcasts.dart' show EpisodeSound, PocketAccount;
@@ -24,6 +26,7 @@ class Services {
     required this.files,
     required this.client,
     required AudioEngine engine,
+    this.device = const Device(),
   }) {
     settings = Settings(storage);
     downloads = Downloads(storage, files);
@@ -53,12 +56,15 @@ class Services {
       files: files,
       downloads: downloads,
     );
+    podcasts.isMetered = device.isMetered;
+    if (device.canNotify) podcasts.onNew = _tell;
   }
 
   final Storage storage;
   final SecretStore secrets;
   final LocalFiles files;
   final http.Client client;
+  final Device device;
   late final Settings settings;
   late final Downloads downloads;
   late final Covers covers;
@@ -73,10 +79,64 @@ class Services {
     await podcasts.load();
   }
 
+  Future<void>? _refreshing;
+
   /// Everything new from everywhere.
-  Future<void> refresh() async {
+  Future<void> refresh() => _refreshing ??= () async {
     await library.sync();
     await podcasts.refresh();
+  }().whenComplete(() => _refreshing = null);
+
+  /// Goes on with what was on its way when the app was closed.
+  Future<void> finishDownloads() async {
+    final wait = settings.wifiOnly && await device.isMetered();
+    for (final key in downloads.interrupted) {
+      final cut = key.indexOf(':');
+      final kind = key.substring(0, cut), id = key.substring(cut + 1);
+      if (kind == 'episode') {
+        final e = podcasts.episode(id);
+        if (e == null) {
+          downloads.forget(key);
+        } else if (!wait || await podcasts.isFetched(e)) {
+          unawaited(podcasts.download(e));
+        }
+      } else if (library.book(id) case final b?) {
+        unawaited(
+          kind == 'text' ? library.fetchText(b) : library.fetchAudio(b),
+        );
+      } else {
+        downloads.forget(key);
+      }
+    }
+  }
+
+  void _tell(List<(Show, Episode)> fresh) {
+    // Whoever has Canto open sees them come.
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      return;
+    }
+    final shows = <String, List<(Show, Episode)>>{};
+    for (final x in fresh) {
+      (shows[x.$1.id] ??= []).add(x);
+    }
+    unawaited(
+      device.notify([
+        for (final MapEntry(key: id, value: list) in shows.entries)
+          list.length == 1
+              ? Notice(
+                  id: list.first.$2.id,
+                  title: list.first.$1.title,
+                  text: list.first.$2.title,
+                  open: 'episode:${list.first.$2.id}',
+                )
+              : Notice(
+                  id: id,
+                  title: '${list.first.$1.title}: ${list.length} new episodes',
+                  text: [for (final (_, e) in list) e.title].join('\n'),
+                  open: 'show:$id',
+                ),
+      ]),
+    );
   }
 
   Future<void> flush() async {

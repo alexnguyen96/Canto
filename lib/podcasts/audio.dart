@@ -190,6 +190,11 @@ extension EpisodeSound on Podcasts {
         .whenComplete(_changed);
   }
 
+  /// Its file is here, though nobody has looked into it yet.
+  Future<bool> isFetched(Episode e) => files.has(
+    'episodes/${fileName(e.id)}.${_extension(e, Uri.parse(e.url))}',
+  );
+
   static String _extension(Episode e, Uri url) {
     final m = RegExp(r'\.(mp3|m4a|m4b|aac|ogg|opus|wav|mp4|m4v|mov)$')
         .firstMatch(url.path.toLowerCase());

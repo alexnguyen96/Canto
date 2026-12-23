@@ -13,7 +13,7 @@ import '../podcasts/choices.dart';
 import '../servers/api.dart';
 import 'player.dart';
 import 'pocketcasts_page.dart';
-import 'show_settings.dart' show effectRows;
+import 'show_settings.dart' show effectRows, switchNotices;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -81,6 +81,10 @@ class _Root extends StatelessWidget {
               (v) => s.whole = v,
               about: 'Instead of the chapter. The lock screen too.',
             ),
+            GroupRow(
+              'Headphones and Keyboards',
+              onTap: () => push(context, const _PressPage()),
+            ),
           ],
         ),
         Group(
@@ -111,7 +115,7 @@ class _Root extends StatelessWidget {
               SwitchRow(
                 'Notify Me of New Episodes',
                 s.notify,
-                (v) => s.notify = v,
+                (v) => switchNotices(context, v),
                 about: 'For shows that have it on in their settings',
               ),
           ],
@@ -166,6 +170,46 @@ class _Root extends StatelessWidget {
                 applicationVersion: appVersion,
                 useRootNavigator: true,
               ),
+            ),
+          ],
+        ),
+      ]),
+    );
+  }
+}
+
+class _PressPage extends StatelessWidget {
+  const _PressPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = App.of(context).settings;
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) => SheetPage('Headphones and Keyboards', [
+        Group(
+          footer:
+              'On most headphones, two presses mean the next track and three '
+              'the one before.',
+          children: [
+            Pick(
+              'Next Track',
+              {
+                for (final p in Press.values)
+                  p: p == Press.skip ? 'Skip Forward' : p.label,
+              },
+              s.nextPress,
+              (v) => s.nextPress = v,
+            ),
+            Pick(
+              'Previous Track',
+              {
+                for (final p in Press.values)
+                  if (p != Press.episode)
+                    p: p == Press.skip ? 'Skip Back' : p.label,
+              },
+              s.previousPress,
+              (v) => s.previousPress = v,
             ),
           ],
         ),

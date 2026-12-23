@@ -12,6 +12,7 @@ class MainFlutterWindow: NSWindow {
     self.setFrameAutosaveName("Canto")
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    CantoSystem.shared.attach(flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }

@@ -11,6 +11,7 @@ import 'theme.dart';
 /// The player's two colours. Whatever is on it is this ink, or less of it.
 class PlayerColors {
   const PlayerColors(this.ground, this.ink, {this.blurred = false});
+  static const night = PlayerColors(Color(0xff000000), Color(0xffffffff));
   final Color ground;
   final Color ink;
 

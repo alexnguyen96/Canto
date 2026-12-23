@@ -1,11 +1,18 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
 /// Stops a transfer that is under way.
 class Cancel {
-  bool isCancelled = false;
-  void call() => isCancelled = true;
+  final _asked = Completer<void>();
+  bool get isCancelled => _asked.isCompleted;
+
+  /// Completes when it is called.
+  Future<void> get asked => _asked.future;
+  void call() {
+    if (!isCancelled) _asked.complete();
+  }
 }
 
 class Cancelled implements Exception {

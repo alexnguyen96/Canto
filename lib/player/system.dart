@@ -1,8 +1,11 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 
 import '../data/files.dart';
+import '../data/settings.dart';
+import 'browse.dart';
 import 'player.dart';
 
 /// The lock screen, the control centre, headphones, watches and cars.
@@ -17,6 +20,13 @@ class SystemControls extends BaseAudioHandler with SeekHandler {
   /// The cover as a file, which the system can read without a sign-in.
   final Future<Uri?> Function() artFile;
 
+  late final _browser = Browser(player);
+
+  static final _apple =
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
   String _shown = '';
   Uri? _art;
 
@@ -26,11 +36,21 @@ class SystemControls extends BaseAudioHandler with SeekHandler {
     Future<Uri?> Function() artFile,
   ) => AudioService.init(
     builder: () => SystemControls(player, files, artFile),
-    config: const AudioServiceConfig(
+    config: AudioServiceConfig(
       androidNotificationChannelId: 'dev.canto.canto.audio',
       androidNotificationChannelName: 'Playback',
       androidNotificationIcon: 'drawable/ic_notification',
       androidStopForegroundOnPause: true,
+      // The lock screen writes them on its buttons.
+      rewindInterval: Duration(seconds: player.settings.back),
+      fastForwardInterval: Duration(seconds: player.settings.forward),
+      androidBrowsableRootExtras: const {
+        AndroidContentStyle.supportedKey: true,
+        AndroidContentStyle.browsableHintKey:
+            AndroidContentStyle.listItemHintValue,
+        AndroidContentStyle.playableHintKey:
+            AndroidContentStyle.listItemHintValue,
+      },
     ),
   );
 
@@ -72,7 +92,12 @@ class SystemControls extends BaseAudioHandler with SeekHandler {
           p.playing ? MediaControl.pause : MediaControl.play,
           MediaControl.fastForward,
         ],
-        systemActions: const {MediaAction.seek},
+        systemActions: {
+          MediaAction.seek,
+          // Apple's headphones only send what was asked for. Android would show
+          // these in place of the skip buttons, and sends them anyway.
+          if (_apple) ...{MediaAction.skipToNext, MediaAction.skipToPrevious},
+        },
         androidCompactActionIndices: const [0, 1, 2],
         processingState: p.loading
             ? AudioProcessingState.buffering
@@ -108,9 +133,44 @@ class SystemControls extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> fastForward() => player.skip(player.settings.forward);
 
-  // Headphone buttons for the next track mean "a bit further" in a book.
+  // What two and three presses on a headphone send.
   @override
-  Future<void> skipToNext() => fastForward();
+  Future<void> skipToNext() => _press(player.settings.nextPress, next: true);
   @override
-  Future<void> skipToPrevious() => rewind();
+  Future<void> skipToPrevious() =>
+      _press(player.settings.previousPress, next: false);
+
+  Future<void> _press(Press what, {required bool next}) => switch (what) {
+    Press.skip => next ? fastForward() : rewind(),
+    Press.chapter when player.chapters.length > 1 =>
+      next ? player.nextChapter() : player.previousChapter(),
+    Press.chapter => next ? fastForward() : rewind(),
+    Press.episode => player.playNext(),
+    Press.bookmark => player.addBookmark(),
+    Press.none => Future.value(),
+  };
+
+  // Cars
+
+  @override
+  Future<List<MediaItem>> getChildren(
+    String parentMediaId, [
+    Map<String, dynamic>? options,
+  ]) async => _browser.children(parentMediaId);
+
+  @override
+  Future<void> playFromMediaId(
+    String mediaId, [
+    Map<String, dynamic>? extras,
+  ]) => _browser.play(mediaId);
+
+  @override
+  Future<List<MediaItem>> search(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) async => _browser.search(query);
+
+  @override
+  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) =>
+      _browser.playWords(query);
 }
