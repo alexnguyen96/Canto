@@ -1,0 +1,12 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - q2-pocket/**
+    - android/**
+    - ios/**
+    - macos/**
+    - web/**
+    - windows/**
+    - linux/**

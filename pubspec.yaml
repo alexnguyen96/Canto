@@ -1,0 +1,71 @@
+name: canto
+description: "Books, audiobooks and podcasts from your own servers, in one quiet app."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  archive: ^4.3.0
+  audio_service: ^0.18.19
+  audio_session: ^0.2.4
+  crypto: ^3.0.8
+  cupertino_icons: ^1.0.9
+  file_picker: ^13.6.3
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  html: ^0.15.6
+  http: ^1.7.0
+  just_audio: ^0.10.6
+  path_provider: ^2.1.7
+  pdfrx: ^3.0.0
+  screen_brightness: ^2.1.12
+  share_plus: ^13.3.1
+  url_launcher: ^6.3.3
+  wakelock_plus: ^1.8.2
+  web: ^1.1.2
+  xml: ^7.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    # Shown under Settings, Licences.
+    - LICENSE
+    - NOTICE.md
+    - LICENSES/GPL-3.0.txt
+    - assets/fonts/LICENSE.txt
+  shaders:
+    - shaders/page_curl.frag
+  fonts:
+    # The large titles, and one of the reader's fonts.
+    - family: Canto Display
+      fonts:
+        - asset: assets/fonts/SourceSerif4Display-Bold.ttf
+          weight: 700
+    - family: Source Serif
+      fonts:
+        - asset: assets/fonts/SourceSerif4-Regular.ttf
+        - asset: assets/fonts/SourceSerif4-Italic.ttf
+          style: italic
+        - asset: assets/fonts/SourceSerif4-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/SourceSerif4-BoldItalic.ttf
+          weight: 700
+          style: italic
+    # The interface on Android and the web. Apple devices use their own font.
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

@@ -1,0 +1,1347 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
+
+import '../app.dart';
+import '../data/covers.dart';
+import '../servers/server.dart';
+import 'theme.dart';
+
+part 'bar.dart';
+
+/// Anything that can be pressed. Fades a little, as on iOS.
+class Tap extends StatelessWidget {
+  const Tap({
+    super.key,
+    required this.onTap,
+    required this.child,
+    this.label,
+    this.padding = EdgeInsets.zero,
+    this.onLongPress,
+    this.minSize = 0,
+  });
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final Widget child;
+
+  /// For screen readers, when the child is a picture.
+  final String? label;
+  final EdgeInsets padding;
+  final double minSize;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: label,
+    button: true,
+    child: CupertinoButton(
+      padding: padding,
+      minimumSize: Size.square(minSize),
+      onPressed: onTap,
+      onLongPress: onLongPress,
+      child: child,
+    ),
+  );
+}
+
+/// A symbol that can be pressed, with room for a finger.
+class IconTap extends StatelessWidget {
+  const IconTap(
+    this.icon, {
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.size = 24,
+    this.color,
+    this.room = 44,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final double size;
+  final Color? color;
+  final double room;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    label: label,
+    onTap: onTap,
+    minSize: room,
+    child: Icon(icon, size: size, color: color ?? context.colors.ink),
+  );
+}
+
+/// The round button with three dots.
+class MoreButton extends StatelessWidget {
+  const MoreButton({
+    super.key,
+    required this.items,
+    this.color,
+    this.round = false,
+  });
+  final List<MenuItem> Function() items;
+  final Color? color;
+  final bool round;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = color ?? context.colors.ink;
+    return Builder(
+      builder: (context) => Tap(
+        label: 'More',
+        minSize: 36,
+        onTap: () => showMenuAt(context, items()),
+        child: round
+            ? Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: ink.withValues(alpha: .12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(CupertinoIcons.ellipsis, size: 17, color: ink),
+              )
+            : Icon(CupertinoIcons.ellipsis, size: 20, color: ink),
+      ),
+    );
+  }
+}
+
+class MenuItem {
+  const MenuItem(
+    this.title,
+    this.onTap, {
+    this.icon,
+    this.checked = false,
+    this.destructive = false,
+    this.apart = false,
+  });
+  final String title;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final bool checked;
+  final bool destructive;
+
+  /// Begins a new group.
+  final bool apart;
+}
+
+/// The menus that drop out of a button since iOS 14.
+Future<void> showMenuAt(BuildContext anchor, List<MenuItem> items) {
+  final box = anchor.findRenderObject()! as RenderBox;
+  final overlay =
+      Navigator.of(
+            anchor,
+            rootNavigator: true,
+          ).overlay!.context.findRenderObject()!
+          as RenderBox;
+  final rect = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
+  unawaited(HapticFeedback.selectionClick());
+  return Navigator.of(
+    anchor,
+    rootNavigator: true,
+  ).push(_MenuRoute(rect, items, CupertinoTheme.of(anchor)));
+}
+
+class _MenuRoute extends PopupRoute<void> {
+  _MenuRoute(this.anchor, this.items, this.theme);
+  final Rect anchor;
+  final List<MenuItem> items;
+  final CupertinoThemeData theme;
+
+  @override
+  Color? get barrierColor => const Color(0x1f000000);
+  @override
+  bool get barrierDismissible => true;
+  @override
+  String? get barrierLabel => 'Close the menu';
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 220);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondary,
+  ) => CupertinoTheme(
+    data: theme,
+    child: CustomSingleChildLayout(
+      delegate: _MenuPlace(anchor, MediaQuery.paddingOf(context)),
+      child: _Menu(this),
+    ),
+  );
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondary,
+    Widget child,
+  ) {
+    final size = MediaQuery.sizeOf(context);
+    return ScaleTransition(
+      scale: CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeIn,
+      ),
+      alignment: Alignment(
+        (anchor.center.dx / size.width * 2 - 1).clamp(-1, 1),
+        (anchor.center.dy / size.height * 2 - 1).clamp(-1, 1),
+      ),
+      child: FadeTransition(opacity: animation, child: child),
+    );
+  }
+}
+
+class _MenuPlace extends SingleChildLayoutDelegate {
+  const _MenuPlace(this.anchor, this.safe);
+  final Rect anchor;
+  final EdgeInsets safe;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints c) => BoxConstraints(
+    maxWidth: 250,
+    maxHeight: c.maxHeight - safe.vertical - 16,
+  );
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final below = anchor.bottom + 6;
+    final y = below + child.height <= size.height - safe.bottom - 8
+        ? below
+        : math.max(safe.top + 8, anchor.top - 6 - child.height);
+    final x = anchor.center.dx < size.width / 2
+        ? anchor.left
+        : anchor.right - child.width;
+    return Offset(
+      x.clamp(8, math.max(8, size.width - child.width - 8)),
+      y.clamp(
+        safe.top + 8,
+        math.max(safe.top + 8, size.height - child.height - 8),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_MenuPlace old) => old.anchor != anchor;
+}
+
+class _Menu extends StatelessWidget {
+  const _Menu(this.route);
+  final _MenuRoute route;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final checks = route.items.any((i) => i.checked);
+    return SizedBox(
+      width: 250,
+      child: Frosted(
+        radius: 13,
+        color: (c.dark ? const Color(0xff252527) : const Color(0xfff7f7f8))
+            .withValues(alpha: .92),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (n, i) in route.items.indexed) ...[
+                if (n > 0)
+                  Container(
+                    height: i.apart ? 8 : .5,
+                    color: i.apart ? c.ink.withValues(alpha: .08) : c.hair,
+                  ),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  minimumSize: const Size(0, 44),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    i.onTap();
+                  },
+                  child: Row(
+                    children: [
+                      if (checks)
+                        SizedBox(
+                          width: 26,
+                          child: i.checked
+                              ? Icon(
+                                  CupertinoIcons.checkmark,
+                                  size: 16,
+                                  color: c.ink,
+                                )
+                              : null,
+                        ),
+                      Expanded(
+                        child: Text(
+                          i.title,
+                          style: context.body.copyWith(
+                            color: i.destructive ? red : c.ink,
+                          ),
+                        ),
+                      ),
+                      if (i.icon != null)
+                        Icon(
+                          i.icon,
+                          size: 19,
+                          color: i.destructive ? red : c.ink,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Glass over what lies beneath.
+class Frosted extends StatelessWidget {
+  const Frosted({
+    super.key,
+    required this.child,
+    required this.color,
+    this.radius = 0,
+  });
+  final Widget child;
+  final Color color;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = BorderRadius.circular(radius);
+    if (App.of(context).settings.paper) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 1),
+          borderRadius: shape,
+          border: Border.all(color: context.colors.ink),
+        ),
+        child: ClipRRect(borderRadius: shape, child: child),
+      );
+    }
+    return ClipRRect(
+      borderRadius: shape,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: ColoredBox(color: color, child: child),
+      ),
+    );
+  }
+}
+
+/// A sheet that slides up, or stands in the middle of a large window.
+Future<T?> showSheet<T>(
+  BuildContext context,
+  WidgetBuilder builder, {
+  double height = .92,
+  Color? color,
+}) {
+  final theme = CupertinoTheme.of(context);
+  return Navigator.of(context, rootNavigator: true).push<T>(
+    _SheetRoute<T>(
+      (context) => CupertinoTheme(
+        data: theme,
+        child: Builder(builder: builder),
+      ),
+      height,
+      color,
+      App.of(context).settings.paper,
+    ),
+  );
+}
+
+class _SheetRoute<T> extends PopupRoute<T> {
+  _SheetRoute(this.builder, this.height, this.color, this.still);
+  final WidgetBuilder builder;
+  final double height;
+  final Color? color;
+  final bool still;
+  AnimationController get motion => controller!;
+
+  @override
+  Color? get barrierColor => const Color(0x52000000);
+  @override
+  bool get barrierDismissible => true;
+  @override
+  String? get barrierLabel => 'Close';
+  @override
+  Duration get transitionDuration =>
+      still ? Duration.zero : const Duration(milliseconds: 380);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondary,
+  ) => _Sheet(this, builder(context));
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondary,
+    Widget child,
+  ) => SlideTransition(
+    position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(
+      CurvedAnimation(
+        parent: animation,
+        curve: Curves.fastEaseInToSlowEaseOut,
+        reverseCurve: Curves.easeInCubic,
+      ),
+    ),
+    child: child,
+  );
+}
+
+class _Sheet extends StatefulWidget {
+  const _Sheet(this.route, this.child);
+  final _SheetRoute<dynamic> route;
+  final Widget child;
+  @override
+  State<_Sheet> createState() => _SheetState();
+}
+
+class _SheetState extends State<_Sheet> {
+  void _drag(DragUpdateDetails d, double height) {
+    final c = widget.route.motion;
+    c.value -= d.delta.dy / height;
+  }
+
+  void _drop(DragEndDetails d, double height) {
+    final c = widget.route.motion, v = d.velocity.pixelsPerSecond.dy;
+    if (v > 600 || v > -200 && c.value < .65) {
+      Navigator.pop(context);
+    } else {
+      unawaited(c.forward());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final wide = context.isWide;
+    final c = context.colors;
+    final height = wide
+        ? math.min(media.size.height - 80, 760.0)
+        : media.size.height * widget.route.height;
+    final surface = GestureDetector(
+      onVerticalDragUpdate: (d) => _drag(d, height),
+      onVerticalDragEnd: (d) => _drop(d, height),
+      child: Container(
+        height: height + (wide ? 0 : media.viewInsets.bottom * 0),
+        width: wide ? 560 : double.infinity,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: widget.route.color ?? c.card,
+          borderRadius: wide
+              ? BorderRadius.circular(14)
+              : const BorderRadius.vertical(top: Radius.circular(12)),
+        ),
+        child: MediaQuery(
+          data: media.copyWith(
+            padding: wide ? EdgeInsets.zero : media.padding.copyWith(top: 0),
+            viewInsets: media.viewInsets,
+          ),
+          child: widget.child,
+        ),
+      ),
+    );
+    return Align(
+      alignment: wide ? Alignment.center : Alignment.bottomCenter,
+      child: surface,
+    );
+  }
+}
+
+/// The bar at the top of a sheet: a title with something to press beside it.
+class SheetBar extends StatelessWidget {
+  const SheetBar(
+    this.title, {
+    super.key,
+    this.leading,
+    this.done = 'Done',
+    this.onDone,
+  });
+  final String title;
+  final Widget? leading;
+  final String done;
+  final VoidCallback? onDone;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 54,
+    child: NavigationToolbar(
+      leading: Padding(
+        padding: const EdgeInsets.only(left: 16),
+        child: leading ?? const SizedBox(width: 44),
+      ),
+      middle: Text(title, style: context.strong),
+      trailing: Tap(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        minSize: 44,
+        onTap: onDone ?? () => Navigator.pop(context),
+        child: Text(done, style: context.strong),
+      ),
+    ),
+  );
+}
+
+/// A cover, or its title on plain cloth when there is none.
+class CoverView extends StatelessWidget {
+  const CoverView(
+    this.source, {
+    super.key,
+    required this.title,
+    this.author = '',
+    this.radius = 4,
+    this.shadow = true,
+    this.square = false,
+    this.fit = BoxFit.contain,
+  });
+  final CoverSource? source;
+  final String title;
+  final String author;
+  final double radius;
+  final bool shadow;
+
+  /// Audiobooks and podcasts; books are taller.
+  final bool square;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = source;
+    final app = App.of(context);
+    final paper = app.settings.paper;
+    Widget framed(Widget child) => DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: shadow && !paper
+            ? const [
+                BoxShadow(
+                  color: Color(0x3d000000),
+                  blurRadius: 9,
+                  offset: Offset(0, 4),
+                ),
+                BoxShadow(color: Color(0x24000000), blurRadius: 1.5),
+              ]
+            : null,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: child,
+      ),
+    );
+    final plain = AspectRatio(
+      aspectRatio: square ? 1 : 2 / 3,
+      child: framed(_Cloth(title, author)),
+    );
+    if (s == null) return Center(child: plain);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth.isFinite ? box.maxWidth : 300.0;
+        final pixels = (width * MediaQuery.devicePixelRatioOf(context)).ceil();
+        Widget frame(BuildContext _, Widget child, int? frame, bool sync) =>
+            frame == null && !sync
+            ? AspectRatio(
+                aspectRatio: square ? 1 : 2 / 3,
+                child: ColoredBox(color: context.colors.fill),
+              )
+            : framed(child);
+        // Browsers may show pictures of others, but not read them.
+        if (kIsWeb && s.headers == null && !s.url.startsWith('file:')) {
+          return Center(
+            child: Image.network(
+              s.url,
+              fit: fit,
+              webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+              frameBuilder: frame,
+              errorBuilder: (_, _, _) => plain,
+              excludeFromSemantics: true,
+            ),
+          );
+        }
+        return Center(
+          child: Image(
+            image: ResizeImage.resizeIfNeeded(
+              pixels,
+              null,
+              CoverImage(app.covers, s),
+            ),
+            width: fit == BoxFit.cover ? double.infinity : null,
+            height: fit == BoxFit.cover ? double.infinity : null,
+            fit: fit,
+            gaplessPlayback: true,
+            frameBuilder: frame,
+            errorBuilder: (_, _, _) => plain,
+            excludeFromSemantics: true,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Cloth extends StatelessWidget {
+  const _Cloth(this.title, this.author);
+  final String title;
+  final String author;
+
+  static const _shades = [
+    Color(0xff3d4a57), Color(0xff5a4a42), Color(0xff44543f), //
+    Color(0xff5b3f49), Color(0xff4a4660), Color(0xff555555),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    var n = 0;
+    for (final c in title.codeUnits) {
+      n = (n * 31 + c) & 0xffff;
+    }
+    return LayoutBuilder(
+      builder: (context, box) => ColoredBox(
+        color: _shades[n % _shades.length],
+        child: Padding(
+          padding: EdgeInsets.all(box.maxWidth * .1),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.fade,
+                  style: TextStyle(
+                    fontFamily: serif,
+                    fontWeight: FontWeight.w700,
+                    fontSize: math.max(5, box.maxWidth * .13),
+                    height: 1.15,
+                    color: const Color(0xffffffff),
+                  ),
+                ),
+              ),
+              if (author.isNotEmpty && box.maxWidth > 70)
+                Text(
+                  author,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: uiFont,
+                    fontSize: box.maxWidth * .07,
+                    color: const Color(0xccffffff),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A screen with a large serif title that shrinks into its bar.
+class LargePage extends StatelessWidget {
+  const LargePage({
+    super.key,
+    required this.title,
+    required this.slivers,
+    this.trailing,
+    this.onRefresh,
+    this.back = true,
+    this.controller,
+  });
+  final String title;
+  final List<Widget> slivers;
+  final Widget? trailing;
+  final Future<void> Function()? onRefresh;
+  final bool back;
+  final ScrollController? controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors, media = MediaQuery.of(context);
+    return CupertinoPageScaffold(
+      child: CupertinoScrollbar(
+        controller: controller,
+        child: CustomScrollView(
+          controller: controller,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            MediaQuery(
+              // On its side, a screen this wide keeps the large title too.
+              data: context.isWide
+                  ? media.copyWith(
+                      size: Size(media.size.width, media.size.width + 1),
+                    )
+                  : media,
+              child: CupertinoSliverNavigationBar(
+                largeTitle: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: trailing,
+                automaticallyImplyLeading: back,
+                previousPageTitle: back ? 'Back' : null,
+                border: Border(bottom: BorderSide(color: c.hair, width: .5)),
+                automaticBackgroundVisibility: true,
+                transitionBetweenRoutes: false,
+              ),
+            ),
+            if (onRefresh != null)
+              CupertinoSliverRefreshControl(onRefresh: onRefresh),
+            ...slivers,
+            const SliverSafeArea(
+              top: false,
+              sliver: SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A heading within a screen, which may lead to more.
+class SectionTitle extends StatelessWidget {
+  const SectionTitle(
+    this.title, {
+    super.key,
+    this.onTap,
+    this.trailing,
+    this.top = 28,
+  });
+  final String title;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final double top;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Row(
+      children: [
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: context.section,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        if (onTap != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 6, top: 2),
+            child: Icon(
+              CupertinoIcons.chevron_right,
+              size: 16,
+              color: context.colors.dim,
+            ),
+          ),
+        if (trailing != null) ...[const Spacer(), trailing!],
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, top, 20, 10),
+      child: onTap == null ? row : Tap(onTap: onTap, child: row),
+    );
+  }
+}
+
+/// What an empty screen says, and what to do about it.
+class Empty extends StatelessWidget {
+  const Empty(
+    this.title,
+    this.text, {
+    super.key,
+    this.icon,
+    this.action,
+    this.onAction,
+  });
+  final String title;
+  final String text;
+  final IconData? icon;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(40, 48, 40, 24),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 44, color: context.colors.dim),
+          const SizedBox(height: 16),
+        ],
+        Text(title, style: context.section, textAlign: TextAlign.center),
+        const SizedBox(height: 8),
+        Text(
+          text,
+          style: context.small.copyWith(
+            color: context.colors.dim,
+            height: 1.35,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        if (action != null) ...[
+          const SizedBox(height: 22),
+          PillButton(action!, onTap: onAction),
+        ],
+      ],
+    ),
+  );
+}
+
+/// The one button that stands out: ink with paper on it.
+class PillButton extends StatelessWidget {
+  const PillButton(
+    this.text, {
+    super.key,
+    required this.onTap,
+    this.icon,
+    this.quiet = false,
+    this.busy = false,
+    this.wide = false,
+  });
+  final String text;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  /// Beside a louder one.
+  final bool quiet;
+  final bool busy;
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final ink = quiet ? c.ink : c.paper;
+    return Tap(
+      onTap: busy ? null : onTap,
+      child: Container(
+        height: 46,
+        width: wide ? double.infinity : null,
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        decoration: BoxDecoration(
+          color: onTap == null && !busy
+              ? c.fill
+              : quiet
+              ? c.fill
+              : c.ink,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (busy)
+              CupertinoActivityIndicator(color: ink)
+            else ...[
+              if (icon != null) ...[
+                Icon(icon, size: 18, color: ink),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.strong.copyWith(
+                    fontSize: 16,
+                    color: onTap == null ? c.dim : ink,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A thin ring that fills up.
+class Ring extends StatelessWidget {
+  const Ring(
+    this.value, {
+    super.key,
+    this.size = 22,
+    this.stroke = 2.5,
+    this.color,
+    this.child,
+  });
+  final double value;
+  final double size;
+  final double stroke;
+  final Color? color;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CustomPaint(
+      painter: _RingPainter(
+        value.clamp(0, 1),
+        color ?? context.colors.ink,
+        stroke,
+      ),
+      child: Center(child: child),
+    ),
+  );
+}
+
+class _RingPainter extends CustomPainter {
+  const _RingPainter(this.value, this.color, this.stroke);
+  final double value;
+  final Color color;
+  final double stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(stroke / 2);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      rect,
+      0,
+      math.pi * 2,
+      false,
+      p..color = color.withValues(alpha: color.a * .18),
+    );
+    if (value > 0) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        math.pi * 2 * value,
+        false,
+        p..color = color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.value != value || old.color != color;
+}
+
+/// A group of rows on a card, as in Settings.
+class Group extends StatelessWidget {
+  const Group({super.key, this.title, this.footer, required this.children});
+  final String? title;
+  final String? footer;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 7),
+              child: Text(title!, style: context.note),
+            ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: c.fill.withValues(alpha: c.dark ? 1 : .75),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              children: [
+                for (final (i, w) in children.indexed) ...[
+                  if (i > 0)
+                    Container(
+                      margin: const EdgeInsets.only(left: 16),
+                      height: .5,
+                      color: c.hair,
+                    ),
+                  w,
+                ],
+              ],
+            ),
+          ),
+          if (footer != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 7, 16, 0),
+              child: Text(footer!, style: context.note.copyWith(height: 1.3)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class GroupRow extends StatelessWidget {
+  const GroupRow(
+    this.title, {
+    super.key,
+    this.value,
+    this.about,
+    this.onTap,
+    this.trailing,
+    this.leading,
+    this.destructive = false,
+    this.chevron,
+  });
+  final String title;
+  final String? value;
+  final String? about;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final Widget? leading;
+  final bool destructive;
+  final bool? chevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: Row(
+          children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 12)],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: context.body.copyWith(
+                      color: destructive ? red : c.ink,
+                    ),
+                  ),
+                  if (about != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(about!, style: context.note),
+                    ),
+                ],
+              ),
+            ),
+            if (value != null)
+              Expanded(
+                child: Text(
+                  value!,
+                  maxLines: 1,
+                  textAlign: TextAlign.end,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.body.copyWith(color: c.dim),
+                ),
+              ),
+            ?trailing,
+            if (chevron ?? (onTap != null && trailing == null && !destructive))
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Icon(
+                  CupertinoIcons.chevron_right,
+                  size: 15,
+                  color: c.dim.withValues(alpha: .6),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    return onTap == null ? row : Tap(onTap: onTap, child: row);
+  }
+}
+
+class SwitchRow extends StatelessWidget {
+  const SwitchRow(
+    this.title,
+    this.value,
+    this.onChanged, {
+    super.key,
+    this.about,
+  });
+  final String title;
+  final String? about;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: GroupRow(
+      title,
+      about: about,
+      trailing: CupertinoSwitch(
+        value: value,
+        onChanged: onChanged,
+        activeTrackColor: context.colors.ink,
+        thumbColor: value ? context.colors.paper : const Color(0xffffffff),
+      ),
+    ),
+  );
+}
+
+/// A line of text to fill in.
+class Field extends StatelessWidget {
+  const Field(
+    this.controller,
+    this.hint, {
+    super.key,
+    this.obscure = false,
+    this.type,
+    this.onSubmitted,
+    this.autofocus = false,
+    this.fills,
+    this.last = false,
+  });
+  final TextEditingController controller;
+  final String hint;
+  final bool obscure;
+  final TextInputType? type;
+  final ValueChanged<String>? onSubmitted;
+  final bool autofocus;
+  final Iterable<String>? fills;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) => CupertinoTextField(
+    controller: controller,
+    placeholder: hint,
+    obscureText: obscure,
+    keyboardType: type,
+    autocorrect: false,
+    autofocus: autofocus,
+    enableSuggestions: !obscure,
+    autofillHints: fills,
+    textCapitalization: TextCapitalization.none,
+    textInputAction: last ? TextInputAction.done : TextInputAction.next,
+    onSubmitted: onSubmitted,
+    cursorColor: context.colors.ink,
+    style: context.body,
+    placeholderStyle: context.body.copyWith(color: context.colors.dim),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    decoration: null,
+  );
+}
+
+/// Says something for a moment, above everything else.
+void say(BuildContext context, String text) {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final theme = CupertinoTheme.of(context);
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (context) =>
+        CupertinoTheme(data: theme, child: _Toast(text, () => entry.remove())),
+  );
+  overlay.insert(entry);
+}
+
+class _Toast extends StatefulWidget {
+  const _Toast(this.text, this.onDone);
+  final String text;
+  final VoidCallback onDone;
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
+  late final _fade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  );
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_fade.forward());
+    _timer = Timer(
+      Duration(milliseconds: 1800 + widget.text.length * 35),
+      () async {
+        await _fade.reverse();
+        widget.onDone();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Positioned(
+      left: 24,
+      right: 24,
+      bottom: MediaQuery.paddingOf(context).bottom + 130,
+      child: IgnorePointer(
+        child: FadeTransition(
+          opacity: _fade,
+          child: Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 420),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              decoration: BoxDecoration(
+                color: c.dark
+                    ? const Color(0xff3a3a3c)
+                    : const Color(0xff1c1c1e),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  widget.text,
+                  textAlign: TextAlign.center,
+                  style: context.small.copyWith(color: const Color(0xffffffff)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Asks before something that cannot be undone.
+Future<bool> confirm(
+  BuildContext context,
+  String title,
+  String text,
+  String action,
+) async =>
+    await showCupertinoDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (context) => CupertinoAlertDialog(
+        title: Text(title),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(text),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// Asks for a line of text; null when cancelled.
+Future<String?> ask(
+  BuildContext context,
+  String title, {
+  String text = '',
+  String hint = '',
+  String action = 'Save',
+  int lines = 1,
+}) {
+  final controller = TextEditingController(text: text);
+  return showCupertinoDialog<String>(
+    context: context,
+    builder: (context) => CupertinoAlertDialog(
+      title: Text(title),
+      content: Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: CupertinoTextField(
+          controller: controller,
+          placeholder: hint,
+          autofocus: true,
+          maxLines: lines,
+          minLines: 1,
+          cursorColor: context.colors.ink,
+          onSubmitted: lines == 1
+              ? (v) => Navigator.pop(context, v.trim())
+              : null,
+        ),
+      ),
+      actions: [
+        CupertinoDialogAction(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(context, controller.text.trim()),
+          child: Text(action),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Opens a screen on top of the one shown.
+Future<T?> push<T>(BuildContext context, Widget page) =>
+    Navigator.of(context).push<T>(
+      App.of(context).settings.paper
+          ? PageRouteBuilder(
+              pageBuilder: (_, _, _) => page,
+              transitionDuration: Duration.zero,
+              reverseTransitionDuration: Duration.zero,
+            )
+          : CupertinoPageRoute(builder: (_) => page),
+    );
+
+/// One of a few, side by side.
+class Choice<T extends Object> extends StatelessWidget {
+  const Choice({
+    super.key,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+  final T value;
+  final Map<T, String> options;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: CupertinoSlidingSegmentedControl<T>(
+      groupValue: value,
+      backgroundColor: context.colors.ink.withValues(alpha: .07),
+      thumbColor: context.colors.dark
+          ? const Color(0xff636366)
+          : const Color(0xffffffff),
+      children: {
+        for (final MapEntry(:key, value: text) in options.entries)
+          key: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.small.copyWith(
+                fontSize: 13.5,
+                fontWeight: key == value ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+      },
+      onValueChanged: (v) {
+        if (v != null) onChanged(v);
+      },
+    ),
+  );
+}
