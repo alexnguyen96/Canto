@@ -8,6 +8,7 @@ import 'package:canto/data/files.dart';
 import 'package:canto/data/secrets.dart';
 import 'package:canto/data/storage.dart';
 import 'package:canto/player/engine.dart';
+import 'package:canto/podcasts/choices.dart';
 import 'package:flutter/painting.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -16,8 +17,8 @@ import 'epub_test.dart' show makeEpub;
 
 /// Plays nothing, but says what it was told.
 class FakeEngine implements AudioEngine {
-  final _changes = StreamController<void>.broadcast(sync: true);
-  final _failures = StreamController<String>.broadcast(sync: true);
+  final _changes = StreamController<void>.broadcast();
+  final _failures = StreamController<String>.broadcast();
   List<String> urls = [];
   double speed = 1, volume = 1;
 
@@ -42,7 +43,22 @@ class FakeEngine implements AudioEngine {
   void fail(String why) => _failures.add(why);
 
   @override
-  Future<void> open(List<String> u, {int index = 0, double seconds = 0}) async {
+  bool shapes = false;
+  Trim trim = Trim.off;
+  bool boost = false;
+  @override
+  Future<void> setEffects({required Trim trim, required bool boost}) async {
+    this.trim = trim;
+    this.boost = boost;
+  }
+
+  @override
+  Future<void> open(
+    List<String> u, {
+    int index = 0,
+    double seconds = 0,
+    bool video = false,
+  }) async {
     urls = u;
     this.index = index;
     position = seconds;
@@ -503,7 +519,7 @@ void addPodcasts(FakeNet net) {
               '<guid>$art-$i</guid><pubDate>${date(i * 6)}</pubDate>'
               '<itunes:duration>${24 + i * 7}:30</itunes:duration>'
               '<enclosure url="https://cdn.example/$art-$i.mp3" length="9000000" type="audio/mpeg"/>'
-              '<description><![CDATA[<p>Tonight: $n.</p><p>02:10 The first letter</p><p>14:05 An answer</p><p>More at https://night.example/$i.</p>]]></description></item>'].join()}</channel></rss>';
+              '<description><![CDATA[<p>Tonight: $n.</p><p>00:00 The lamp is lit</p><p>02:10 The first letter</p><p>14:05 An answer</p><p>More at https://night.example/$i.</p>]]></description></item>'].join()}</channel></rss>';
   }
 
   net
@@ -557,7 +573,73 @@ void addPodcasts(FakeNet net) {
     )
     ..on(
       'GET',
-      'https://(static|lists).pocketcasts.com/discover/.*json',
-      (_, _) => {'podcasts': []},
+      'https://static.pocketcasts.com/discover/images/webp/480/(\\w+).webp',
+      (_, m) => covers[m[1]],
+    )
+    ..on(
+      'GET',
+      'https://static.pocketcasts.com/discover/ios/content_v2.json',
+      (_, _) => {
+        'regions': {
+          'us': {'name': 'United States', 'code': 'us'},
+          'vn': {'name': 'Vietnam', 'code': 'vn'},
+        },
+        'default_region_code': 'us',
+        'layout': [
+          {
+            'type': 'categories',
+            'source': 'https://lists.pocketcasts.com/categories.json',
+          },
+          for (final (title, style, open, sponsored) in const [
+            ('Featured', 'carousel', 'plain_list', false),
+            ('Paid For', 'single_podcast', 'plain_list', true),
+            ('Trending', 'small_list', 'ranked_list', false),
+            ('Quiet Evenings', 'large_list', 'plain_list', false),
+            ('Popular in [regionName]', 'small_list', 'ranked_list', false),
+          ])
+            {
+              'type': 'podcast_list',
+              'title': title,
+              'summary_style': style,
+              'expanded_style': open,
+              'sponsored': sponsored,
+              'source': 'https://lists.pocketcasts.com/some-[regionCode].json',
+              'regions': ['us', 'vn'],
+            },
+        ],
+      },
+    )
+    ..on(
+      'GET',
+      'https://lists.pocketcasts.com/categories.json',
+      (_, _) => [
+        for (final (i, n) in const [
+          'Arts', 'Business', 'Comedy', 'History', 'Science', 'Fiction', //
+        ].indexed)
+          {
+            'id': i,
+            'name': n,
+            'source': 'https://lists.pocketcasts.com/some-[regionCode].json',
+          },
+      ],
+    )
+    ..on(
+      'GET',
+      'https://lists.pocketcasts.com/some-us.json',
+      (_, _) => {
+        'title': 'Some',
+        'description': 'Shows to end the day with.',
+        'podcasts': [
+          for (final (i, n) in const [
+            'Night Reading', 'Field Notes', 'Slow Engines', 'The Long Way', //
+            'Two Lamps', 'Paper Birds', 'Low Tide', 'A Room of Maps',
+          ].indexed)
+            {
+              'uuid': const ['show', 'show2', 'show3'][i % 3],
+              'title': n,
+              'author': 'Canto Radio',
+            },
+        ],
+      },
     );
 }

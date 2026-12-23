@@ -15,7 +15,7 @@ section 13 of both.
 
 ## q2-pocket: podcasts
 
-`lib/podcasts/ads` and `lib/podcasts/pocketcasts.dart` follow
+`lib/podcasts/ads` and the start of `lib/podcasts/pocketcasts.dart` follow
 [q2-pocket](https://github.com/group-a-study/q2-pocket), rewritten in Dart:
 
 > MIT License
@@ -39,6 +39,14 @@ section 13 of both.
 > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
+
+## Pocket Casts: how its server talks
+
+`lib/podcasts/pocketcasts.dart`, `account.dart` and `playlists.dart` were written
+in Dart after reading [Pocket Casts for iOS](https://github.com/Automattic/pocket-casts-ios),
+copyright Automattic, Inc., which is licensed under the
+[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). They contain none
+of its files, but the names and numbers of the messages come from there.
 
 ## Fonts
 

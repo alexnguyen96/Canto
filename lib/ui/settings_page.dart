@@ -9,101 +9,21 @@ import '../app.dart';
 import '../core/models.dart';
 import '../core/text.dart';
 import '../data/settings.dart';
+import '../podcasts/choices.dart';
 import '../servers/api.dart';
 import 'player.dart';
+import 'pocketcasts_page.dart';
+import 'show_settings.dart' show effectRows;
 import 'theme.dart';
 import 'widgets.dart';
 
 const _source = 'https://github.com/alexnguyen96/Pocket';
 
 Future<void> openSettings(BuildContext context) =>
-    showSheet<void>(context, (_) => const SettingsSheet());
+    showPages(context, const _Root());
 
 Future<void> openSignIn(BuildContext context, {Account? again}) =>
     showSheet<void>(context, (_) => SignInSheet(again: again));
-
-class SettingsSheet extends StatelessWidget {
-  const SettingsSheet({super.key});
-
-  @override
-  Widget build(BuildContext context) => Navigator(
-    onGenerateRoute: (_) =>
-        PageRouteBuilder<void>(pageBuilder: (_, _, _) => const _Root()),
-  );
-}
-
-/// A page within the sheet.
-class _Page extends StatelessWidget {
-  const _Page(this.title, this.children, {this.root = false});
-  final String title;
-  final List<Widget> children;
-  final bool root;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.colors.card,
-    child: Column(
-      children: [
-        SheetBar(
-          title,
-          leading: root
-              ? null
-              : IconTap(
-                  CupertinoIcons.chevron_back,
-                  label: 'Back',
-                  onTap: () => Navigator.pop(context),
-                ),
-          onDone: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.only(
-              top: 8,
-              bottom: 40 + MediaQuery.paddingOf(context).bottom,
-            ),
-            children: children,
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-Future<void> _choose<T>(
-  BuildContext context,
-  Map<T, String> options,
-  T now,
-  ValueChanged<T> onPick,
-) => showMenuAt(context, [
-  for (final e in options.entries)
-    MenuItem(e.value, () => onPick(e.key), checked: e.key == now),
-]);
-
-/// A row that opens a menu of values.
-class _Pick<T> extends StatelessWidget {
-  const _Pick(this.title, this.options, this.now, this.onPick);
-  final String title;
-  final Map<T, String> options;
-  final T now;
-  final ValueChanged<T> onPick;
-
-  @override
-  Widget build(BuildContext context) => Builder(
-    builder: (context) => GroupRow(
-      title,
-      value: options[now] ?? '$now',
-      trailing: Padding(
-        padding: const EdgeInsets.only(left: 6),
-        child: Icon(
-          CupertinoIcons.chevron_up_chevron_down,
-          size: 14,
-          color: context.colors.dim,
-        ),
-      ),
-      onTap: () => _choose(context, options, now, onPick),
-    ),
-  );
-}
 
 class _Root extends StatelessWidget {
   const _Root();
@@ -113,7 +33,7 @@ class _Root extends StatelessWidget {
     final app = App.of(context), s = app.settings, lib = app.library;
     return ListenableBuilder(
       listenable: Listenable.merge([s, lib, app.podcasts, app.downloads]),
-      builder: (context, _) => _Page('Settings', root: true, [
+      builder: (context, _) => SheetPage('Settings', root: true, [
         Group(
           title: 'Servers',
           children: [
@@ -139,7 +59,7 @@ class _Root extends StatelessWidget {
               value: s.paper ? PlayerLook.white.label : s.look.label,
               onTap: () => push(context, const _LookPage()),
             ),
-            _Pick(
+            Pick(
               'Skip Back',
               {
                 for (final n in const [10, 15, 30, 45, 60]) n: '$n seconds',
@@ -147,7 +67,7 @@ class _Root extends StatelessWidget {
               s.back,
               (v) => s.back = v,
             ),
-            _Pick(
+            Pick(
               'Skip Forward',
               {
                 for (final n in const [10, 15, 30, 45, 60]) n: '$n seconds',
@@ -173,39 +93,27 @@ class _Root extends StatelessWidget {
             ),
             GroupRow(
               'Pocket Casts',
-              value: kIsWeb
-                  ? 'Not on the web'
-                  : app.podcasts.pocketCasts.isSignedIn
+              value: app.podcasts.pocketCasts.isSignedIn
                   ? app.podcasts.account ?? 'Signed in'
                   : 'Sign In',
-              onTap: () => push(context, const _PocketCastsPage()),
+              onTap: () => push(context, const PocketCastsPage()),
             ),
-            _Pick(
-              'Keep Offline',
-              {for (final k in KeepOffline.values) k: k.label},
-              s.keep,
-              (v) {
-                s.keep = v;
-                unawaited(app.podcasts.keepOffline());
-              },
+            GroupRow(
+              'Playing',
+              about: 'Speed, silence, volume, what comes next',
+              onTap: () => push(context, const _PlayingPage()),
             ),
-            if (s.keep != KeepOffline.nothing)
-              _Pick(
-                'How Many',
-                {
-                  for (final n in const [3, 5, 10, 20]) n: '$n episodes',
-                },
-                s.keepCount,
-                (v) {
-                  s.keepCount = v;
-                  unawaited(app.podcasts.keepOffline());
-                },
+            GroupRow(
+              'Archive and Downloads',
+              onTap: () => push(context, const _KeepingPage()),
+            ),
+            if (app.podcasts.onNew != null)
+              SwitchRow(
+                'Notify Me of New Episodes',
+                s.notify,
+                (v) => s.notify = v,
+                about: 'For shows that have it on in their settings',
               ),
-            SwitchRow(
-              'Delete Played Downloads',
-              s.deletePlayed,
-              (v) => s.deletePlayed = v,
-            ),
           ],
         ),
         Group(
@@ -214,7 +122,7 @@ class _Root extends StatelessWidget {
               'Paper mode is for e-ink screens: plain black on white, and '
               'nothing moves.',
           children: [
-            _Pick(
+            Pick(
               'Appearance',
               const {
                 ThemeMode.system: 'Automatic',
@@ -270,7 +178,7 @@ class _LookPage extends StatelessWidget {
   const _LookPage();
 
   @override
-  Widget build(BuildContext context) => const _Page('Player Colour', [
+  Widget build(BuildContext context) => const SheetPage('Player Colour', [
     Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 14), child: LookChoice()),
     _LookNote(),
   ]);
@@ -297,7 +205,7 @@ class _AdsPage extends StatelessWidget {
     final s = App.of(context).settings;
     return ListenableBuilder(
       listenable: s,
-      builder: (context, _) => _Page('Skipping Ads', [
+      builder: (context, _) => SheetPage('Skipping Ads', [
         Group(
           footer:
               'Downloaded episodes are checked on this device. The player '
@@ -341,139 +249,113 @@ class _AdsPage extends StatelessWidget {
   }
 }
 
-class _PocketCastsPage extends StatefulWidget {
-  const _PocketCastsPage();
-  @override
-  State<_PocketCastsPage> createState() => _PocketCastsPageState();
-}
-
-class _PocketCastsPageState extends State<_PocketCastsPage> {
-  final _email = TextEditingController(), _password = TextEditingController();
-  bool _busy = false;
-  String? _problem;
-
-  @override
-  void dispose() {
-    _email.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _signIn() async {
-    setState(() {
-      _busy = true;
-      _problem = null;
-    });
-    try {
-      await App.of(context).podcasts.signIn(_email.text, _password.text);
-    } on ServerException catch (e) {
-      _problem = e.status == 401 || e.status == 400
-          ? 'The email or the password is wrong.'
-          : e.message;
-    } catch (e) {
-      _problem = 'Pocket Casts cannot be reached.';
-    }
-    _password.clear();
-    if (mounted) setState(() => _busy = false);
-  }
+class _PlayingPage extends StatelessWidget {
+  const _PlayingPage();
 
   @override
   Widget build(BuildContext context) {
-    final app = App.of(context), pods = app.podcasts, s = app.settings;
-    if (kIsWeb) {
-      return const _Page('Pocket Casts', [
-        Empty(
-          'Not in a browser',
-          'Pocket Casts does not let web pages sign in. The Canto apps for '
-              'iPhone, Android and Mac can. Here you can follow shows by '
-              'searching, or bring an OPML file along.',
-        ),
-      ]);
-    }
+    final app = App.of(context), s = app.settings;
     return ListenableBuilder(
-      listenable: Listenable.merge([pods, s]),
-      builder: (context, _) => _Page('Pocket Casts', [
-        if (pods.pocketCasts.isSignedIn) ...[
-          Group(
-            footer:
-                'Your shows, Up Next and stars go both ways. With this off, '
-                'places and played marks only come from Pocket Casts.',
-            children: [
-              GroupRow('Account', value: pods.account),
-              SwitchRow(
-                'Send Places Too',
-                s.twoWay,
-                (v) => s.twoWay = v,
-                about: 'Tells Pocket Casts what you hear in Canto',
-              ),
-            ],
+      listenable: s,
+      builder: (context, _) => SheetPage('Playing', [
+        Group(
+          title: 'For all shows without their own',
+          footer: app.player.engine.shapes
+              ? null
+              : 'Trimming and boost work on downloaded MP3 files. Streams play '
+                    'as they come.',
+          children: effectRows(
+            speed: s.usualSpeed(podcast: true),
+            trim: s.trim,
+            boost: s.boost,
+            onSpeed: (v) => s.setUsualSpeed(v, podcast: true),
+            onTrim: (v) => s.trim = v,
+            onBoost: (v) => s.boost = v,
           ),
-          Group(
-            children: [
-              GroupRow(
-                'Sign Out',
-                destructive: true,
-                onTap: () => pods.signOut(),
-              ),
-            ],
-          ),
-        ] else ...[
-          Group(
-            footer:
-                'The password goes to Pocket Casts and is not kept. Canto is '
-                'not made by Pocket Casts.',
-            children: [
-              AutofillGroup(
-                child: Column(
-                  children: [
-                    Field(
-                      _email,
-                      'Email',
-                      type: TextInputType.emailAddress,
-                      fills: const [AutofillHints.username],
-                    ),
-                    Container(
-                      height: .5,
-                      margin: const EdgeInsets.only(left: 16),
-                      color: context.colors.hair,
-                    ),
-                    Field(
-                      _password,
-                      'Password',
-                      obscure: true,
-                      last: true,
-                      fills: const [AutofillHints.password],
-                      onSubmitted: (_) => _signIn(),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (_problem != null) _Problem(_problem!),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: PillButton(
-              'Sign In',
-              wide: true,
-              busy: _busy,
-              onTap: _signIn,
+        ),
+        Group(
+          children: [
+            SwitchRow(
+              'Go On with the List',
+              s.autoplay,
+              (v) => s.autoplay = v,
+              about:
+                  'Plays the next one where you started, once Up Next is '
+                  'empty',
             ),
-          ),
-        ],
+            SwitchRow(
+              'Rewind after a Pause',
+              s.rewinds,
+              (v) => s.rewinds = v,
+              about: 'Up to 30 seconds, the longer you were away. Books too',
+            ),
+          ],
+        ),
       ]),
     );
   }
 }
 
-class _Problem extends StatelessWidget {
-  const _Problem(this.text);
-  final String text;
+class _KeepingPage extends StatelessWidget {
+  const _KeepingPage();
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(32, 0, 32, 18),
-    child: Text(text, style: context.small.copyWith(color: red, height: 1.35)),
-  );
+  Widget build(BuildContext context) {
+    final app = App.of(context), s = app.settings, pods = app.podcasts;
+    return ListenableBuilder(
+      listenable: Listenable.merge([s, pods]),
+      builder: (context, _) => SheetPage('Archive and Downloads', [
+        Group(
+          title: 'Archive',
+          footer:
+              'Archived episodes stay with their show but leave every list, '
+              'and their downloads go. Shows can have rules of their own.',
+          children: [
+            Pick(
+              'Played',
+              {for (final a in AfterPlayed.values) a: a.label},
+              s.afterPlayed,
+              (v) => s.afterPlayed = v,
+            ),
+            Pick(
+              'Not Touched',
+              {for (final a in Inactive.values) a: a.label},
+              s.inactive,
+              (v) => s.inactive = v,
+            ),
+            SwitchRow(
+              'Starred Ones Too',
+              s.archiveStarred,
+              (v) => s.archiveStarred = v,
+            ),
+          ],
+        ),
+        Group(
+          title: 'Automatic Downloads',
+          footer:
+              'Shows and playlists can keep episodes offline too; see their '
+              'settings.',
+          children: [
+            Pick(
+              'From Up Next',
+              {
+                0: 'Off',
+                for (final n in const [1, 3, 5, 10, 20])
+                  n: n == 1 ? 'The First' : 'First $n',
+              },
+              s.keepUpNext,
+              (v) {
+                s.keepUpNext = v;
+                unawaited(pods.keepOffline());
+              },
+            ),
+            if (!kIsWeb)
+              SwitchRow('Only on Wi-Fi', s.wifiOnly, (v) => s.wifiOnly = v),
+          ],
+        ),
+      ]),
+    );
+  }
 }
 
 class _AccountPage extends StatefulWidget {
@@ -501,10 +383,10 @@ class _AccountPageState extends State<_AccountPage> {
       listenable: lib,
       builder: (context, _) {
         final a = lib.accounts.where((a) => a.id == widget.id).firstOrNull;
-        if (a == null) return const _Page('', []);
+        if (a == null) return const SheetPage('', []);
         final count = lib.books.where((b) => b.account == a.id).length;
-        return _Page(a.serverName, [
-          if (lib.problems[a.id] case final p?) _Problem(p),
+        return SheetPage(a.serverName, [
+          if (lib.problems[a.id] case final p?) Problem(p),
           Group(
             children: [
               GroupRow('Address', value: a.url),
@@ -605,7 +487,7 @@ class _StoragePage extends StatelessWidget {
           ));
         }
         rows.sort((a, b) => b.$3.compareTo(a.$3));
-        return _Page('Downloads', [
+        return SheetPage('Downloads', [
           Group(
             title: bytes(d.size),
             footer: rows.isEmpty
@@ -772,7 +654,7 @@ class _SignInSheetState extends State<SignInSheet> {
                   ),
                 ],
               ),
-              if (_problem != null) _Problem(_problem!),
+              if (_problem != null) Problem(_problem!),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: PillButton(

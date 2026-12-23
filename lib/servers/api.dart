@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
@@ -114,12 +115,13 @@ class Api {
     Map<String, String> extra = const {},
     bool signed = true,
   }) async {
-    if (signed && (session?.isDue ?? false)) await _renew();
-    var response = await _once(method, uri(path, query), body, extra, signed);
-    if (response.statusCode == 401 && signed && session?.refresh != null) {
-      await _renew();
-      response = await _once(method, uri(path, query), body, extra, signed);
-    }
+    final response = await _answer(
+      method,
+      uri(path, query),
+      body,
+      extra,
+      signed,
+    );
     if (response.statusCode ~/ 100 != 2) throw _failure(response);
     if (response.bodyBytes.isEmpty) return null;
     final text = utf8.decode(response.bodyBytes, allowMalformed: true);
@@ -137,6 +139,37 @@ class Api {
     }
   }
 
+  /// Bytes out, bytes in. Null when the server has nothing newer.
+  Future<Uint8List?> binary(
+    String method,
+    String path, {
+    Uint8List? body,
+    bool signed = true,
+  }) async {
+    const kind = 'application/octet-stream';
+    final r = await _answer(method, uri(path), body, const {
+      'Content-Type': kind,
+      'Accept': kind,
+    }, signed);
+    if (r.statusCode == 304) return null;
+    if (r.statusCode ~/ 100 != 2) throw _failure(r);
+    return r.bodyBytes;
+  }
+
+  Future<http.Response> _answer(
+    String method,
+    Uri url,
+    Object? body,
+    Map<String, String> extra,
+    bool signed,
+  ) async {
+    if (signed && (session?.isDue ?? false)) await _renew();
+    final r = await _once(method, url, body, extra, signed);
+    if (r.statusCode != 401 || !signed || session?.refresh == null) return r;
+    await _renew();
+    return _once(method, url, body, extra, signed);
+  }
+
   Future<http.Response> _once(
     String method,
     Uri url,
@@ -147,7 +180,9 @@ class Api {
     final request = http.Request(method, url)
       ..headers.addAll(signed ? headers : agentHeader)
       ..headers.addAll(extra);
-    if (body != null) {
+    if (body is Uint8List) {
+      request.bodyBytes = body;
+    } else if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }

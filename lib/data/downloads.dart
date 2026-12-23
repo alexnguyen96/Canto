@@ -46,6 +46,9 @@ class Downloads extends ChangeNotifier {
   final LocalFiles files;
 
   final _kept = <String, Kept>{};
+
+  /// Grows whenever something comes or goes.
+  int changes = 0;
   final _progress = <String, double>{};
   final _problems = <String, String>{};
   final _queue = Queue<_Job>();
@@ -71,6 +74,13 @@ class Downloads extends ChangeNotifier {
   String? problem(String key) => _problems[key];
   int get size => _kept.values.fold(0, (n, k) => n + k.size);
   Iterable<String> get keys => _kept.keys;
+
+  /// On their way or waiting, and those that failed.
+  Iterable<String> get active => _progress.keys;
+  Iterable<String> get failed => _problems.keys;
+  void forgetProblem(String key) {
+    if (_problems.remove(key) != null) notifyListeners();
+  }
 
   /// True once it is here; false when it failed or was stopped.
   Future<bool> add(String key, Work work) {
@@ -103,6 +113,7 @@ class Downloads extends ChangeNotifier {
         _progress[job.key] = shown = p;
         notifyListeners();
       }, job.cancel);
+      changes++;
       _saver.soon();
     } on Cancelled {
       // As asked.
@@ -141,6 +152,7 @@ class Downloads extends ChangeNotifier {
     stop(key);
     final kept = _kept.remove(key);
     if (kept == null) return;
+    changes++;
     notifyListeners();
     _saver.soon();
     for (final f in kept.files) {

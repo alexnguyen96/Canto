@@ -37,12 +37,16 @@ class Tap extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     label: label,
     button: true,
-    child: CupertinoButton(
-      padding: padding,
-      minimumSize: Size.square(minSize),
-      onPressed: onTap,
-      onLongPress: onLongPress,
-      child: child,
+    child: GestureDetector(
+      // What a finger holds, a mouse presses with its other button.
+      onSecondaryTap: onLongPress,
+      child: CupertinoButton(
+        padding: padding,
+        minimumSize: Size.square(minSize),
+        onPressed: onTap,
+        onLongPress: onLongPress,
+        child: child,
+      ),
     ),
   );
 }
@@ -654,9 +658,13 @@ class LargePage extends StatelessWidget {
     this.onRefresh,
     this.back = true,
     this.controller,
+    this.footer,
   });
   final String title;
   final List<Widget> slivers;
+
+  /// Stays at the bottom, over the page.
+  final Widget? footer;
   final Widget? trailing;
   final Future<void> Function()? onRefresh;
   final bool back;
@@ -666,47 +674,83 @@ class LargePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors, media = MediaQuery.of(context);
     return CupertinoPageScaffold(
-      child: CupertinoScrollbar(
-        controller: controller,
-        child: CustomScrollView(
+      child: WithFooter(
+        footer: footer,
+        child: CupertinoScrollbar(
           controller: controller,
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          slivers: [
-            MediaQuery(
-              // On its side, a screen this wide keeps the large title too.
-              data: context.isWide
-                  ? media.copyWith(
-                      size: Size(media.size.width, media.size.width + 1),
-                    )
-                  : media,
-              child: CupertinoSliverNavigationBar(
-                largeTitle: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          child: CustomScrollView(
+            controller: controller,
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            slivers: [
+              MediaQuery(
+                // On its side, a screen this wide keeps the large title too.
+                data: context.isWide
+                    ? media.copyWith(
+                        size: Size(media.size.width, media.size.width + 1),
+                      )
+                    : media,
+                child: CupertinoSliverNavigationBar(
+                  largeTitle: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: trailing,
+                  automaticallyImplyLeading: back,
+                  previousPageTitle: back ? 'Back' : null,
+                  border: Border(bottom: BorderSide(color: c.hair, width: .5)),
+                  automaticBackgroundVisibility: true,
+                  transitionBetweenRoutes: false,
                 ),
-                trailing: trailing,
-                automaticallyImplyLeading: back,
-                previousPageTitle: back ? 'Back' : null,
-                border: Border(bottom: BorderSide(color: c.hair, width: .5)),
-                automaticBackgroundVisibility: true,
-                transitionBetweenRoutes: false,
               ),
-            ),
-            if (onRefresh != null)
-              CupertinoSliverRefreshControl(onRefresh: onRefresh),
-            ...slivers,
-            const SliverSafeArea(
-              top: false,
-              sliver: SliverPadding(padding: EdgeInsets.only(bottom: 24)),
-            ),
-          ],
+              if (onRefresh != null)
+                CupertinoSliverRefreshControl(onRefresh: onRefresh),
+              ...slivers,
+              const SliverSafeArea(
+                top: false,
+                sliver: SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// A page with something that stays at its bottom.
+class WithFooter extends StatelessWidget {
+  const WithFooter({super.key, required this.child, this.footer});
+  final Widget child;
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) => footer == null
+      ? child
+      : Column(
+          children: [
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: true,
+                child: child,
+              ),
+            ),
+            footer!,
+          ],
+        );
+}
+
+/// While something is on its way.
+class Waiting extends StatelessWidget {
+  const Waiting({super.key});
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(60),
+    child: Center(child: CupertinoActivityIndicator()),
+  );
 }
 
 /// A heading within a screen, which may lead to more.
@@ -728,6 +772,7 @@ class SectionTitle extends StatelessWidget {
     final row = Row(
       children: [
         Flexible(
+          fit: trailing == null ? FlexFit.loose : FlexFit.tight,
           child: Semantics(
             header: true,
             child: Text(
@@ -747,7 +792,7 @@ class SectionTitle extends StatelessWidget {
               color: context.colors.dim,
             ),
           ),
-        if (trailing != null) ...[const Spacer(), trailing!],
+        ?trailing,
       ],
     );
     return Padding(
@@ -1344,4 +1389,284 @@ class Choice<T extends Object> extends StatelessWidget {
       },
     ),
   );
+}
+
+/// A row that opens a menu of values.
+class Pick<T> extends StatelessWidget {
+  const Pick(
+    this.title,
+    this.options,
+    this.now,
+    this.onPick, {
+    super.key,
+    this.about,
+  });
+  final String title;
+  final String? about;
+  final Map<T, String> options;
+  final T now;
+  final ValueChanged<T>? onPick;
+
+  @override
+  Widget build(BuildContext context) => Builder(
+    builder: (context) => GroupRow(
+      title,
+      about: about,
+      value: options[now] ?? '$now',
+      trailing: Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: Icon(
+          CupertinoIcons.chevron_up_chevron_down,
+          size: 14,
+          color: context.colors.dim,
+        ),
+      ),
+      onTap: onPick == null
+          ? null
+          : () => showMenuAt(context, [
+              for (final e in options.entries)
+                MenuItem(e.value, () => onPick!(e.key), checked: e.key == now),
+            ]),
+    ),
+  );
+}
+
+/// A row with a value between less and more.
+class StepRow extends StatelessWidget {
+  const StepRow(
+    this.title,
+    this.value, {
+    super.key,
+    this.about,
+    required this.onLess,
+    required this.onMore,
+  });
+  final String title;
+  final String value;
+  final String? about;
+  final VoidCallback? onLess;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) => GroupRow(
+    title,
+    about: about,
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconTap(
+          CupertinoIcons.minus_circle,
+          label: 'Less',
+          size: 25,
+          room: 36,
+          color: onLess == null ? context.colors.dim : null,
+          onTap: onLess,
+        ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 58),
+          child: Text(
+            value,
+            textAlign: TextAlign.center,
+            style: context.body.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        IconTap(
+          CupertinoIcons.plus_circle,
+          label: 'More',
+          size: 25,
+          room: 36,
+          color: onMore == null ? context.colors.dim : null,
+          onTap: onMore,
+        ),
+      ],
+    ),
+  );
+}
+
+/// A page within a sheet.
+class SheetPage extends StatelessWidget {
+  const SheetPage(
+    this.title,
+    this.children, {
+    super.key,
+    this.root = false,
+    this.done = 'Done',
+    this.onDone,
+    this.slivers,
+  });
+  final String title;
+  final List<Widget> children;
+
+  /// The first page has no way back.
+  final bool root;
+  final String done;
+  final VoidCallback? onDone;
+
+  /// Instead of [children], for long lists.
+  final List<Widget>? slivers;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.colors.card,
+    child: Column(
+      children: [
+        SheetBar(
+          title,
+          leading: root
+              ? null
+              : IconTap(
+                  CupertinoIcons.chevron_back,
+                  label: 'Back',
+                  onTap: () => Navigator.pop(context),
+                ),
+          done: done,
+          onDone:
+              onDone ?? () => Navigator.of(context, rootNavigator: true).pop(),
+        ),
+        Expanded(
+          child: slivers != null
+              ? CustomScrollView(
+                  slivers: [
+                    ...slivers!,
+                    SliverPadding(
+                      padding: EdgeInsets.only(bottom: 40 + _under(context)),
+                    ),
+                  ],
+                )
+              : ListView(
+                  padding: EdgeInsets.only(
+                    top: 8,
+                    bottom: 40 + _under(context),
+                  ),
+                  children: children,
+                ),
+        ),
+      ],
+    ),
+  );
+
+  static double _under(BuildContext context) => math.max(
+    MediaQuery.paddingOf(context).bottom,
+    MediaQuery.viewInsetsOf(context).bottom,
+  );
+}
+
+/// A sheet with pages of its own.
+Future<void> showPages(BuildContext context, Widget first) => showSheet<void>(
+  context,
+  (_) => Navigator(
+    onGenerateRoute: (_) =>
+        PageRouteBuilder<void>(pageBuilder: (_, _, _) => first),
+  ),
+);
+
+/// What a swipe along a row does.
+class SwipeAction {
+  const SwipeAction(this.icon, this.label, this.act);
+  final IconData icon;
+  final String label;
+  final VoidCallback act;
+}
+
+/// A row that can be pushed aside. The further it goes, the further along the
+/// list is the action that letting go does.
+class Swipe extends StatefulWidget {
+  const Swipe({
+    super.key,
+    this.right = const [],
+    this.left = const [],
+    required this.child,
+  });
+
+  /// Nearest first.
+  final List<SwipeAction> right;
+  final List<SwipeAction> left;
+  final Widget child;
+  @override
+  State<Swipe> createState() => _SwipeState();
+}
+
+class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
+  static const _step = 76.0;
+  late final AnimationController _back = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+  )..addListener(() => setState(() => _dx = _from * (1 - _back.value)));
+  double _dx = 0, _from = 0;
+  int _armed = 0;
+
+  List<SwipeAction> get _side => _dx > 0 ? widget.right : widget.left;
+  int _at(double dx) => (dx.abs() / _step).floor().clamp(0, _side.length);
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  void _move(DragUpdateDetails d) {
+    var dx = _dx + d.delta.dx;
+    if (dx > 0 && widget.right.isEmpty || dx < 0 && widget.left.isEmpty) {
+      dx = 0;
+    }
+    setState(() => _dx = dx);
+    final armed = _at(dx);
+    if (armed != _armed) unawaited(HapticFeedback.selectionClick());
+    _armed = armed;
+  }
+
+  void _end([DragEndDetails? _]) {
+    if (_dx == 0) return;
+    final n = _at(_dx), act = n == 0 ? null : _side[n - 1].act;
+    _armed = 0;
+    _from = _dx;
+    unawaited(_back.forward(from: 0));
+    act?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final n = _at(_dx);
+    final shown = _dx == 0 || _side.isEmpty ? null : _side[n == 0 ? 0 : n - 1];
+    return GestureDetector(
+      onHorizontalDragUpdate: _move,
+      onHorizontalDragEnd: _end,
+      onHorizontalDragCancel: _end,
+      child: Stack(
+        children: [
+          if (shown != null)
+            Positioned.fill(
+              child: ColoredBox(
+                color: n == 0 ? c.fill : c.ink,
+                child: Align(
+                  alignment: _dx > 0
+                      ? Alignment.centerLeft
+                      : Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Semantics(
+                      label: shown.label,
+                      child: Icon(
+                        shown.icon,
+                        size: 24,
+                        color: n == 0 ? c.ink : c.paper,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Transform.translate(
+            offset: Offset(_dx, 0),
+            child: _dx == 0
+                ? widget.child
+                : ColoredBox(color: c.paper, child: widget.child),
+          ),
+        ],
+      ),
+    );
+  }
 }

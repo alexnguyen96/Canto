@@ -4,6 +4,8 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../podcasts/choices.dart';
+
 /// What makes the sound. A row of files plays as one.
 abstract class AudioEngine {
   /// Fires when anything below changes, the position aside.
@@ -26,7 +28,17 @@ abstract class AudioEngine {
   /// Of the file playing, once known.
   double? get duration;
 
-  Future<void> open(List<String> urls, {int index = 0, double seconds = 0});
+  /// It can trim silence and boost the volume as it plays. Others need a file
+  /// that was made that way.
+  bool get shapes;
+  Future<void> setEffects({required Trim trim, required bool boost});
+
+  Future<void> open(
+    List<String> urls, {
+    int index = 0,
+    double seconds = 0,
+    bool video = false,
+  });
   Future<void> play();
   Future<void> pause();
   Future<void> seek(int index, double seconds);
@@ -51,7 +63,14 @@ class JustAudioEngine implements AudioEngine {
     });
   }
 
-  final _player = AudioPlayer();
+  static final _android =
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  final _louder = AndroidLoudnessEnhancer();
+  late final _player = AudioPlayer(
+    audioPipeline: _android
+        ? AudioPipeline(androidAudioEffects: [_louder])
+        : null,
+  );
   final _changes = StreamController<void>.broadcast();
   final _failures = StreamController<String>.broadcast();
 
@@ -94,14 +113,43 @@ class JustAudioEngine implements AudioEngine {
   };
 
   @override
+  bool get shapes => _android;
+
+  @override
+  Future<void> setEffects({required Trim trim, required bool boost}) async {
+    if (!_android) return;
+    // Android has one strength only.
+    await _player.setSkipSilenceEnabled(trim != Trim.off);
+    await _louder.setTargetGain(5);
+    await _louder.setEnabled(boost);
+  }
+
+  /// Files on the device are searched exactly, so that a skip lands where the
+  /// ad ends. Asking that of a stream would load it to the end first.
+  static AudioSource _source(String url) => url.startsWith('file:')
+      ? ProgressiveAudioSource(
+          Uri.parse(url),
+          options: const ProgressiveAudioSourceOptions(
+            androidExtractorOptions: AndroidExtractorOptions(
+              mp3Flags: AndroidExtractorOptions.flagMp3EnableIndexSeeking,
+            ),
+            darwinAssetOptions: DarwinAssetOptions(
+              preferPreciseDurationAndTiming: true,
+            ),
+          ),
+        )
+      : AudioSource.uri(Uri.parse(url));
+
+  @override
   Future<void> open(
     List<String> urls, {
     int index = 0,
     double seconds = 0,
+    bool video = false,
   }) async {
     try {
       await _player.setAudioSources(
-        [for (final u in urls) AudioSource.uri(Uri.parse(u))],
+        [for (final u in urls) _source(u)],
         initialIndex: index,
         initialPosition: _duration(seconds),
       );
@@ -136,4 +184,17 @@ class JustAudioEngine implements AudioEngine {
   Future<void> setVolume(double v) => _player.setVolume(v);
   @override
   Future<void> stop() => _player.stop();
+}
+
+/// How long the audio at an address is, 0 when nobody can tell.
+Future<double> lengthOfAudio(Uri uri) async {
+  final player = AudioPlayer();
+  try {
+    final d = await player.setUrl('$uri').timeout(const Duration(seconds: 20));
+    return (d?.inMilliseconds ?? 0) / 1000;
+  } catch (_) {
+    return 0;
+  } finally {
+    await player.dispose();
+  }
 }

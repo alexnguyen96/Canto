@@ -14,6 +14,8 @@ class Show {
     this.feed,
     this.link = '',
     this.account,
+    this.category = '',
+    this.support = '',
   });
 
   factory Show.fromJson(Json j) => Show(
@@ -26,6 +28,8 @@ class Show {
     feed: j['f'] as String?,
     link: j['l'] as String? ?? '',
     account: j['acc'] as String?,
+    category: j['c'] as String? ?? '',
+    support: j['s'] as String? ?? '',
   );
 
   /// Pocket Casts' id, the server's, or one made from the feed's address.
@@ -40,6 +44,10 @@ class Show {
 
   /// The server it is on, for [ShowSource.server].
   final String? account;
+  final String category;
+
+  /// Where its makers take donations.
+  final String support;
 
   Json toJson() => {
     'id': id,
@@ -51,6 +59,8 @@ class Show {
     'f': ?feed,
     if (link.isNotEmpty) 'l': link,
     'acc': ?account,
+    if (category.isNotEmpty) 'c': category,
+    if (support.isNotEmpty) 's': support,
   };
 }
 
@@ -117,6 +127,24 @@ class Episode {
   final String? chapters;
   final List<TranscriptLink> transcripts;
 
+  Episode withoutNotes() => Episode(
+    id: id,
+    show: show,
+    title: title,
+    url: url,
+    published: published,
+    duration: duration,
+    size: size,
+    mime: mime,
+    art: art,
+    link: link,
+    season: season,
+    number: number,
+    trailer: trailer,
+  );
+
+  bool get isVideo => mime.startsWith('video/');
+
   Episode copyWith({
     String? notes,
     String? art,
@@ -178,49 +206,88 @@ class EpisodeState {
     this.seconds = 0,
     this.played = false,
     this.starred = false,
+    this.archived = false,
     this.heardAt,
-    this.synced = 0,
+    this.touchedAt,
+    this.without = const {},
+    this.dirty = const {},
   });
-  factory EpisodeState.fromJson(Json j) => EpisodeState(
-    seconds: (j['s'] as num?)?.toDouble() ?? 0,
-    played: j['p'] as bool? ?? false,
-    starred: j['x'] as bool? ?? false,
-    heardAt: j['h'] == null
-        ? null
-        : DateTime.fromMillisecondsSinceEpoch(j['h'] as int),
-    synced: (j['y'] as num?)?.toDouble() ?? 0,
-  );
+  factory EpisodeState.fromJson(Json j) {
+    DateTime? at(String k) =>
+        j[k] == null ? null : DateTime.fromMillisecondsSinceEpoch(j[k] as int);
+    return EpisodeState(
+      seconds: (j['s'] as num?)?.toDouble() ?? 0,
+      played: j['p'] as bool? ?? false,
+      starred: j['x'] as bool? ?? false,
+      archived: j['a'] as bool? ?? false,
+      heardAt: at('h'),
+      touchedAt: at('t'),
+      without: {...?(j['c'] as List?)?.cast<int>()},
+      dirty: {...?(j['d'] as Json?)?.cast<String, int>()},
+    );
+  }
 
   final double seconds;
   final bool played;
   final bool starred;
 
-  /// When it was last played here.
+  /// Put away: it stays with its show, but out of every list.
+  final bool archived;
+
+  /// When it was last played, on any device.
   final DateTime? heardAt;
 
-  /// The place Pocket Casts had at the last sync, to tell who moved since.
-  final double synced;
+  /// When it was last taken back out of the archive.
+  final DateTime? touchedAt;
+
+  /// Chapters that are passed over, by their place.
+  final Set<int> without;
+
+  /// When each part was changed here, until Pocket Casts knows: `place`,
+  /// `status`, `star`, `archive` and `chapters`.
+  final Map<String, int> dirty;
+
+  bool get isPartly => !played && seconds > 0;
 
   EpisodeState copyWith({
     double? seconds,
     bool? played,
     bool? starred,
+    bool? archived,
     DateTime? heardAt,
-    double? synced,
+    DateTime? touchedAt,
+    Set<int>? without,
+    Map<String, int>? dirty,
   }) => EpisodeState(
     seconds: seconds ?? this.seconds,
     played: played ?? this.played,
     starred: starred ?? this.starred,
+    archived: archived ?? this.archived,
     heardAt: heardAt ?? this.heardAt,
-    synced: synced ?? this.synced,
+    touchedAt: touchedAt ?? this.touchedAt,
+    without: without ?? this.without,
+    dirty: dirty ?? this.dirty,
+  );
+
+  EpisodeState unheard() => EpisodeState(
+    seconds: seconds,
+    played: played,
+    starred: starred,
+    archived: archived,
+    touchedAt: touchedAt,
+    without: without,
+    dirty: dirty,
   );
 
   Json toJson() => {
-    if (seconds > 0) 's': seconds,
+    if (seconds > 0) 's': seconds.round(),
     if (played) 'p': true,
     if (starred) 'x': true,
+    if (archived) 'a': true,
     'h': ?heardAt?.millisecondsSinceEpoch,
-    if (synced > 0) 'y': synced,
+    't': ?touchedAt?.millisecondsSinceEpoch,
+    if (without.isNotEmpty) 'c': without.toList(),
+    if (dirty.isNotEmpty) 'd': dirty,
   };
 }
 

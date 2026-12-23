@@ -14,6 +14,8 @@ import 'player/engine.dart';
 import 'player/player.dart';
 import 'podcasts/podcasts.dart';
 
+export 'podcasts/podcasts.dart' show EpisodeSound, PocketAccount;
+
 /// Everything the screens work with.
 class Services {
   Services({

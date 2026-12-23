@@ -41,8 +41,9 @@ computers, so you need neither a Mac nor any tools.
 
 ### iPhone and iPad
 
-**With updates.** Every run on the default branch also publishes the app as a
-release with an app repository. Add its address once in FlareStore, under
+**With updates.** Every run on the default branch also publishes a
+[release](https://github.com/alexnguyen96/Pocket/releases/latest) with all the
+apps, and an app repository for the iPhone. Add its address once in FlareStore, under
 **Repos, Add Repository**, and new versions show up there:
 
 ```
@@ -140,9 +141,17 @@ a show with each other, and by reading transcripts, chapters and show notes for
 sponsor messages. This works on downloaded episodes and can miss ads or, more
 rarely, skip something else. Every skip is listed on the episode's page.
 
-**Pocket Casts.** Sign in under **Settings, Pocket Casts** to use your shows,
-stars and Up Next. Pocket Casts offers no official interface, so this can stop
-working. It does not let web pages in, so it is missing in the browser.
+**Pocket Casts.** Canto can take the place of the Pocket Casts app. Sign in under
+**Settings, Pocket Casts**, with a password or, for Google and Apple accounts, with
+a browser. From then on your shows, folders, playlists, Up Next, places, stars,
+archive, bookmarks, history, files and the settings of each show are kept the same
+on both sides. Folders and bookmarks travel with Pocket Casts Plus only; in Canto
+they work without it. Without an account everything stays on the device.
+
+Pocket Casts offers no official interface for other apps, so this can stop working.
+
+**Silence and volume.** Trimming silence and boosting voices work on downloaded MP3
+files, and on Android also while streaming.
 
 ## Development
 

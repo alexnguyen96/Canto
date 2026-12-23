@@ -18,12 +18,19 @@ import '../servers/audiobookshelf.dart';
 import '../servers/server.dart';
 import 'ads/check.dart';
 import 'ads/sponsor.dart';
+import 'choices.dart';
 import 'directory.dart';
+import 'effects.dart';
 import 'feed.dart';
 import 'models.dart';
+import 'playlists.dart';
 import 'pocketcasts.dart';
+import 'stats.dart';
 
-/// A show with its episodes, as last fetched.
+part 'account.dart';
+part 'audio.dart';
+
+/// A show with its episodes, newest first, as last fetched.
 class ShowPage {
   ShowPage(this.show, this.episodes, {this.etag});
   factory ShowPage.fromJson(Json j) => ShowPage(
@@ -37,17 +44,7 @@ class ShowPage {
   Json toJson() => {'show': show, 'episodes': episodes, 'etag': ?etag};
 }
 
-/// What the player needs for an episode.
-class EpisodeAudio {
-  const EpisodeAudio(
-    this.url, {
-    this.chapters = const [],
-    this.skips = const [],
-  });
-  final String url;
-  final List<Chapter> chapters;
-  final List<Skip> skips;
-}
+int _ms() => DateTime.now().millisecondsSinceEpoch;
 
 /// Shows followed through their feeds, through Pocket Casts and on
 /// Audiobookshelf, and what was heard of them.
@@ -61,7 +58,10 @@ class Podcasts extends ChangeNotifier {
     required this.downloads,
     required this.library,
   }) : directory = Directory(client),
-       checker = AdChecker(client, files, storage);
+       checker = AdChecker(client, files, storage),
+       stats = Stats(storage) {
+    downloads.addListener(_onDownloads);
+  }
 
   final Storage storage;
   final SecretStore secrets;
@@ -72,57 +72,108 @@ class Podcasts extends ChangeNotifier {
   final Library library;
   final Directory directory;
   final AdChecker checker;
+  final Stats stats;
   late PocketCasts pocketCasts = PocketCasts(client, null);
   String? account;
+  Membership membership = const Membership();
 
-  /// Followed shows, by title.
-  List<Show> shows = [];
+  // Followed shows, by title, and all shows by id
+  List<Show> _shows = [];
+  final _others = <String, Show>{};
+  Map<String, Show> _followed = {};
+  final _prefs = <String, ShowPrefs>{};
+  List<Folder> _folders = [];
+  List<Playlist> _playlists = [...Playlist.starters];
+  List<Bookmark> _bookmarks = [];
+
   final _states = <String, EpisodeState>{};
   List<String> _upNext = [];
-  List<String> _fresh = [];
 
-  /// Episodes that a list names, without their notes.
-  final _pool = <String, Episode>{};
-
-  /// Titles and art of shows that are not followed.
-  final _others = <String, Show>{};
+  /// Episodes by id: those of the pages in memory and those a list names.
+  final _known = <String, Episode>{};
   final _pages = <String, ShowPage>{};
   final _notes = <String, Map<String, Episode Function(Episode)>>{};
 
-  /// What Pocket Casts has not heard yet.
-  List<Json> _outbox = [];
+  /// Follows and unfollows that Pocket Casts has not heard of, with their time.
+  final _newFollows = <String, int>{};
+  List<Json> _lineChanges = [], _historyChanges = [];
+  int _since = 0, _lineStamp = 0, _historyStamp = 0, _statsTold = 0;
 
   bool refreshing = false;
+
+  /// False until every show's episodes were read from the disk.
+  bool isReady = false;
   String? problem;
+
+  /// `Bringing your shows, 12 of 40`, while it takes long.
+  String? step;
 
   /// What a check for ads is doing, by episode.
   final steps = <String, String>{};
 
+  /// What the player has open; it knows its own place best.
+  String? nowPlaying;
+
+  /// Tells the player that its episode was moved on another device.
+  void Function(String episode, double seconds)? onMoved;
+
+  /// Tells of new episodes, for a notification.
+  void Function(List<(Show, Episode)>)? onNew;
+
+  /// Whether the network costs money right now.
+  Future<bool> Function() isMetered = () async => false;
+
+  /// Grows with everything that can change what a list shows.
+  int _turn = 0;
+
   late final _saver = Saver(storage, 'podcasts', _toJson);
 
+  /// States that changed since the big document was written.
+  final _recent = <String>{};
+  late final _stateSaver = Saver(storage, 'heard-new', () {
+    return {for (final id in _recent) id: _states[id] ?? const EpisodeState()};
+  });
+
+  // Keeping it all
+
   Json _toJson() {
-    // Only what some list still names.
     final named = {
       ..._upNext,
-      ..._fresh,
-      for (final e in history.take(200)) e.id,
+      for (final e in history.take(300)) e.id,
       for (final e in _states.entries)
-        if (e.value.starred || e.value.seconds > 0 && !e.value.played) e.key,
+        if (e.value.starred || e.value.isPartly) e.key,
       for (final k in downloads.keys)
         if (k.startsWith('episode:')) k.substring(8),
+      for (final b in _bookmarks) b.episode,
     };
-    _pool.removeWhere((id, _) => !named.contains(id));
-    final used = {for (final e in _pool.values) e.show};
+    // The pages of followed shows are kept by themselves.
+    final pool = [for (final id in named) ?_known[id]];
+    final used = {
+      for (final e in pool) e.show,
+      for (final p in _playlists)
+        for (final e in p.entries) e.episode.show,
+      for (final (id, _) in stats.top(366)) id,
+    };
     _others.removeWhere((id, _) => !used.contains(id));
     return {
-      'shows': shows,
+      'shows': _shows,
       'others': _others.values.toList(),
-      'states': _states,
+      'prefs': {
+        for (final e in _prefs.entries)
+          if (_followed.containsKey(e.key)) e.key: e.value,
+      },
+      'folders': _folders,
+      'playlists': _playlists,
+      'bookmarks': _bookmarks,
       'upNext': _upNext,
-      'fresh': _fresh,
-      'pool': _pool.values.toList(),
-      'outbox': _outbox,
+      'pool': pool,
       'account': account,
+      'paid': membership.paid,
+      'tier': membership.tier,
+      'follows': _newFollows,
+      'line': _lineChanges,
+      'history': _historyChanges,
+      'stamps': [_since, _lineStamp, _historyStamp, _statsTold],
     };
   }
 
@@ -131,83 +182,495 @@ class Podcasts extends ChangeNotifier {
     if (text != null) {
       final j = jsonDecode(text) as Json;
       List<T> list<T>(String key, T Function(Json) make) => [
-        for (final x in j[key] as List) make(x as Json),
+        for (final x in j[key] as List? ?? const []) make(x as Json),
       ];
-      shows = list('shows', Show.fromJson);
+      _setShows(list('shows', Show.fromJson));
       for (final s in list('others', Show.fromJson)) {
         _others[s.id] = s;
       }
-      (j['states'] as Json).forEach(
-        (k, v) => _states[k] = EpisodeState.fromJson(v as Json),
+      (j['prefs'] as Json? ?? const {}).forEach(
+        (k, v) => _prefs[k] = ShowPrefs.fromJson(v as Json),
       );
-      _upNext = (j['upNext'] as List).cast<String>();
-      _fresh = (j['fresh'] as List).cast<String>();
-      for (final e in list('pool', Episode.fromJson)) {
-        _pool[e.id] = e;
+      _folders = list('folders', Folder.fromJson);
+      if (j['playlists'] != null) {
+        _playlists = list('playlists', Playlist.fromJson);
       }
-      _outbox = (j['outbox'] as List).cast<Json>().toList();
+      _bookmarks = list('bookmarks', Bookmark.fromJson);
+      _upNext = (j['upNext'] as List).cast<String>();
+      for (final e in list('pool', Episode.fromJson)) {
+        _known[e.id] = e;
+      }
       account = j['account'] as String?;
+      membership = Membership(
+        paid: j['paid'] as bool? ?? false,
+        tier: j['tier'] as String? ?? '',
+      );
+      _newFollows.addAll((j['follows'] as Json? ?? const {}).cast());
+      _lineChanges = list('line', (x) => x);
+      _historyChanges = list('history', (x) => x);
+      if (j['stamps'] case [
+        final int a,
+        final int b,
+        final int c,
+        final int d,
+      ]) {
+        _since = a;
+        _lineStamp = b;
+        _historyStamp = c;
+        _statsTold = d;
+      }
+      // Where the first version kept them.
+      _readStates(j['states'] as Json?);
     }
+    for (final name in const ['heard', 'heard-new']) {
+      final t = await storage.read(name);
+      if (t != null) _readStates(jsonDecode(t) as Json);
+    }
+    await stats.load();
     final session = await secrets.read('pocketcasts');
-    if (session != null && !kIsWeb) {
+    if (session != null) {
       _connect(Session.fromJson(jsonDecode(session) as Json));
     }
+    _touched();
+    unawaited(_readPages());
+  }
+
+  void _readStates(Json? j) =>
+      j?.forEach((k, v) => _states[k] = EpisodeState.fromJson(v as Json));
+
+  /// Reads every followed show's episodes, a few shows at a time.
+  Future<void> _readPages() async {
+    final ids = [
+      for (final s in _shows)
+        if (!_pages.containsKey(s.id)) s.id,
+    ];
+    const atOnce = kIsWeb ? 1 : 8;
+    for (var i = 0; i < ids.length; i += atOnce) {
+      final texts = [
+        for (final id in ids.skip(i).take(atOnce))
+          ?await storage.read('show-${fileName(id)}'),
+      ];
+      for (final page in await compute(_readAll, texts)) {
+        _pages.putIfAbsent(page.show.id, () {
+          _learn(page);
+          return page;
+        });
+      }
+    }
+    isReady = true;
+    _touched();
+  }
+
+  static List<ShowPage> _readAll(List<String> texts) => [
+    for (final t in texts) ShowPage.fromJson(jsonDecode(t) as Json),
+  ];
+
+  void _learn(ShowPage page) {
+    for (final e in page.episodes) {
+      _known[e.id] = e;
+    }
+  }
+
+  /// Something changed that lists show.
+  void _touched() {
+    _turn++;
     notifyListeners();
   }
 
-  void _connect(Session? session) => pocketCasts = PocketCasts(
-    client,
-    session,
-    onSession: (s) => secrets.write('pocketcasts', jsonEncode(s)),
-  );
+  void _redraw() => notifyListeners();
+
+  void _changed() {
+    _saver.soon();
+    _touched();
+  }
+
+  int _downloadChanges = 0;
+  void _onDownloads() {
+    if (_downloadChanges == downloads.changes) return;
+    _downloadChanges = downloads.changes;
+    _changed();
+  }
+
+  void _setState(String id, EpisodeState s) {
+    _states[id] = s;
+    _recent.add(id);
+    if (_recent.length > 400) {
+      _recent.clear();
+      // The short document goes second: until then it repeats the long one.
+      unawaited(
+        storage
+            .write('heard', jsonEncode(_states))
+            .then((_) => _stateSaver.now()),
+      );
+    } else {
+      _stateSaver.soon();
+    }
+  }
+
+  Future<void> flush() async {
+    await _saver.flush();
+    await _stateSaver.flush();
+    await stats.flush();
+    if (_hasNews) await syncSoon(now: true);
+  }
 
   // Looking things up
 
-  Show? show(String id) =>
-      shows.where((s) => s.id == id).firstOrNull ??
-      _others[id] ??
-      _pages[id]?.show;
-  bool follows(String id) => shows.any((s) => s.id == id);
+  List<Show> get shows => _shows;
+  void _setShows(List<Show> list) {
+    _shows = list
+      ..sort((a, b) => sortTitle(a.title).compareTo(sortTitle(b.title)));
+    _followed = {for (final s in list) s.id: s};
+  }
+
+  Show? show(String id) => _followed[id] ?? _others[id] ?? _pages[id]?.show;
+  bool follows(String id) => _followed.containsKey(id);
+  bool followsShow(Show s) =>
+      follows(s.id) || s.feed != null && _shows.any((x) => x.feed == s.feed);
   EpisodeState state(String episode) =>
       _states[episode] ?? const EpisodeState();
-  Episode? episode(String id) => _pool[id];
+  Episode? episode(String id) => _known[id];
+  ShowPrefs prefs(String show) => _prefs[show] ?? const ShowPrefs();
 
   List<Episode> _named(Iterable<String> ids) => [
-    for (final id in ids) ?_pool[id],
+    for (final id in ids) ?_known[id],
   ];
   List<Episode> get upNext => _named(_upNext);
   bool isQueued(String id) => _upNext.contains(id);
+  bool isDownloaded(String id) => downloads.has('episode:$id');
 
-  List<Episode> get newReleases => [
-    for (final e in _named(_fresh))
-      if (!state(e.id).played) e,
+  final _lists = <String, (int, List<Episode>)>{};
+
+  /// A list that is only put together again after something changed.
+  List<Episode> _cached(String key, List<Episode> Function() make) {
+    final c = _lists[key];
+    if (c != null && c.$1 == _turn) return c.$2;
+    final list = make();
+    _lists[key] = (_turn, list);
+    return list;
+  }
+
+  List<Episode> get starred => _cached(
+    'starred',
+    () => _named([
+      for (final e in _states.entries)
+        if (e.value.starred) e.key,
+    ])..sort((a, b) => b.published.compareTo(a.published)),
+  );
+
+  List<Episode> get history => _cached('history', () {
+    final heard = [
+      for (final e in _states.entries)
+        if (e.value.heardAt case final at?) (e.key, at),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    return _named([for (final (id, _) in heard) id]);
+  });
+
+  List<Episode> get downloaded => _cached(
+    'downloads',
+    () => _named([
+      for (final k in downloads.keys)
+        if (k.startsWith('episode:')) k.substring(8),
+    ])..sort((a, b) => b.published.compareTo(a.published)),
+  );
+
+  // Playlists
+
+  List<Playlist> get playlists => [
+    for (final p in _playlists)
+      if (!p.gone) p,
+  ]..sort((a, b) => a.position.compareTo(b.position));
+  Playlist? playlist(String id) =>
+      _playlists.where((p) => p.id == id && !p.gone).firstOrNull;
+
+  List<Episode> episodesOf(Playlist p) => _cached('playlist:${p.id}', () {
+    return pickedBy(p);
+  });
+
+  /// What a playlist's rules pick, also while it is still being made.
+  List<Episode> pickedBy(Playlist p) {
+    if (p.byHand) {
+      final list = [
+        for (final e in p.entries)
+          if (p.archived || !state(e.episode.id).archived)
+            _known[e.episode.id] ?? e.episode,
+      ];
+      return p.order == ListOrder.own ? list : (list..sort(p.compare));
+    }
+    final now = DateTime.now();
+    return [
+      for (final s in _shows)
+        if (p.shows.isEmpty || p.shows.contains(s.id))
+          for (final e in _pages[s.id]?.episodes ?? const <Episode>[])
+            if (p.takes(
+              e,
+              state(e.id),
+              isDownloaded:
+                  p.downloaded != p.notDownloaded && isDownloaded(e.id),
+              now: now,
+            ))
+              e,
+    ]..sort(p.compare);
+  }
+
+  /// Keeps a playlist as given, whether it is new or changed.
+  void savePlaylist(Playlist p) {
+    final next = p.copyWith(dirty: _ms());
+    final at = _playlists.indexWhere((x) => x.id == p.id);
+    _playlists = at < 0
+        ? [..._playlists, next.copyWith(position: playlists.length)]
+        : [..._playlists.take(at), next, ..._playlists.skip(at + 1)];
+    _changed();
+    syncSoon();
+  }
+
+  void deletePlaylist(Playlist p) => savePlaylist(p.copyWith(gone: true));
+
+  void movePlaylist(int from, int to) {
+    final list = playlists;
+    list.insert(to, list.removeAt(from));
+    for (final (i, p) in list.indexed) {
+      if (p.position != i) savePlaylist(p.copyWith(position: i));
+    }
+  }
+
+  void addTo(Playlist p, Iterable<Episode> episodes) {
+    final there = {for (final e in p.entries) e.episode.id};
+    episodes.forEach(_remember);
+    savePlaylist(
+      p.copyWith(
+        entries: [
+          ...p.entries,
+          for (final e in episodes)
+            if (there.add(e.id)) Entry(_bare(e), _ms()),
+        ],
+      ),
+    );
+  }
+
+  void removeFrom(Playlist p, Episode e) => savePlaylist(
+    p.copyWith(
+      entries: [
+        for (final x in p.entries)
+          if (x.episode.id != e.id) x,
+      ],
+    ),
+  );
+
+  void moveWithin(Playlist p, int from, int to) {
+    final shown = episodesOf(p);
+    final ids = [for (final e in shown) e.id];
+    ids.insert(to, ids.removeAt(from));
+    final by = {for (final e in p.entries) e.episode.id: e};
+    savePlaylist(
+      p.copyWith(
+        order: ListOrder.own,
+        entries: [for (final id in ids) ?by.remove(id), ...by.values],
+      ),
+    );
+  }
+
+  /// The list named by a key such as `playlist:…`, for playing on from it.
+  List<Episode> listOf(String key) {
+    final [kind, ...rest] = key.split(':');
+    final id = rest.join(':');
+    return switch (kind) {
+      'playlist' => switch (playlist(id)) {
+        final p? => episodesOf(p),
+        null => const [],
+      },
+      'show' => shown(id),
+      'starred' => starred,
+      'downloads' => downloaded,
+      _ => const [],
+    };
+  }
+
+  /// What follows [e] in the list it was started from.
+  Episode? after(Episode e, String key) {
+    final list = listOf(key), at = list.indexWhere((x) => x.id == e.id);
+    bool good(Episode x) =>
+        x.id != e.id && !state(x.id).played && !state(x.id).archived;
+    if (at < 0) return list.where(good).firstOrNull;
+    // A show listed newest first goes on with the newer one.
+    final id = key.startsWith('show:') ? key.substring(5) : null;
+    if (id != null && prefs(id).order == EpisodeOrder.newest) {
+      return list.take(at).toList().reversed.where(good).firstOrNull;
+    }
+    return list.skip(at + 1).where(good).firstOrNull;
+  }
+
+  // Shows and folders
+
+  List<Folder> get folders => [
+    for (final f in _folders)
+      if (!f.gone) f,
+  ];
+  Folder? folder(String id) =>
+      _folders.where((f) => f.id == id && !f.gone).firstOrNull;
+  Folder? folderOf(Show s) => folder(prefs(s.id).folder);
+
+  /// Shows and folders for the first page, in the chosen order.
+  List<Object> get home => _ordered(settings.showOrder, [
+    ...folders,
+    for (final s in _shows)
+      if (folderOf(s) == null) s,
+  ]);
+
+  List<Show> showsIn(Folder f) => _ordered(f.order, [
+    for (final s in _shows)
+      if (prefs(s.id).folder == f.id) s,
+  ]).cast<Show>();
+
+  static final _never = DateTime(1970);
+
+  DateTime _latest(Show s) =>
+      _pages[s.id]?.episodes.firstOrNull?.published ?? _never;
+
+  List<Object> _ordered(ShowOrder order, List<Object> list) {
+    String title(Object x) =>
+        sortTitle(x is Show ? x.title : (x as Folder).name);
+    List<Show> inside(Folder f) => [
+      for (final s in _shows)
+        if (prefs(s.id).folder == f.id) s,
+    ];
+    DateTime most(Object x, DateTime Function(Show) of) => x is Show
+        ? of(x)
+        : inside(x as Folder)
+              .map(of)
+              .fold(_never, (a, b) => b.isAfter(a) ? b : a);
+    if (order == ShowOrder.played) {
+      final heard = <String, DateTime>{};
+      for (final e in history) {
+        heard.putIfAbsent(e.show, () => state(e.id).heardAt!);
+      }
+      return list..sort((a, b) {
+        DateTime of(Show s) => heard[s.id] ?? _never;
+        final n = most(b, of).compareTo(most(a, of));
+        return n != 0 ? n : title(a).compareTo(title(b));
+      });
+    }
+    int place(Object x) =>
+        x is Show ? prefs(x.id).position : (x as Folder).position;
+    int added(Object x) => x is Show ? prefs(x.id).added : (x as Folder).added;
+    return list..sort((a, b) {
+      final n = switch (order) {
+        ShowOrder.latest => most(b, _latest).compareTo(most(a, _latest)),
+        ShowOrder.custom => place(a).compareTo(place(b)),
+        ShowOrder.added => added(a).compareTo(added(b)),
+        _ => 0,
+      };
+      return n != 0 ? n : title(a).compareTo(title(b));
+    });
+  }
+
+  /// Puts shows and folders in an order of their own.
+  void arrange(List<Object> list, {Folder? within}) {
+    final at = _ms();
+    for (final (i, x) in list.indexed) {
+      if (x is Show) {
+        _prefs[x.id] = prefs(x.id).put(Pref.position, i, at: at);
+      } else if (x is Folder) {
+        _replaceFolder(x.copyWith(position: i, dirty: at));
+      }
+    }
+    if (within == null) {
+      settings.showOrder = ShowOrder.custom;
+    } else {
+      _replaceFolder(folder(within.id)!.copyWith(order: ShowOrder.custom));
+    }
+    _changed();
+    syncSoon();
+  }
+
+  void _replaceFolder(Folder f) => _folders = [
+    for (final x in _folders)
+      if (x.id != f.id) x,
+    f,
   ];
 
-  List<Episode> get inProgress => _named([
-    for (final e in _byHeard)
-      if (e.value.seconds > 0 && !e.value.played) e.key,
-  ]);
+  void saveFolder(Folder f, [Iterable<String>? shows]) {
+    final at = _ms();
+    _replaceFolder(f.copyWith(dirty: at));
+    if (shows != null) {
+      final inside = shows.toSet();
+      for (final s in _shows) {
+        final now = prefs(s.id).folder;
+        final next = inside.contains(s.id)
+            ? f.id
+            : now == f.id
+            ? ''
+            : now;
+        if (next != now) {
+          _prefs[s.id] = prefs(s.id).put(Pref.folder, next, at: at);
+        }
+      }
+    }
+    _changed();
+    syncSoon();
+  }
 
-  List<Episode> get starred => _named([
-    for (final e in _states.entries)
-      if (e.value.starred) e.key,
-  ])..sort((a, b) => b.published.compareTo(a.published));
+  void deleteFolder(Folder f) => saveFolder(f.copyWith(gone: true), const []);
 
-  List<Episode> get history => _named([
-    for (final e in _byHeard)
-      if (e.value.heardAt != null) e.key,
-  ]);
+  void moveTo(Show s, Folder? f) => choose(s.id, Pref.folder, f?.id ?? '');
 
-  List<Episode> get downloaded => _named([
-    for (final k in downloads.keys)
-      if (k.startsWith('episode:')) k.substring(8),
-  ])..sort((a, b) => b.published.compareTo(a.published));
+  void choose(String show, Pref p, Object v) {
+    if (prefs(show)[p] == v) return;
+    _prefs[show] = prefs(show).put(p, v, at: _ms());
+    if (p == Pref.download && v == true) unawaited(keepOffline());
+    _changed();
+    syncSoon();
+  }
 
-  Iterable<MapEntry<String, EpisodeState>> get _byHeard {
-    final never = DateTime(1970);
-    return _states.entries.toList()..sort(
-      (a, b) => (b.value.heardAt ?? never).compareTo(a.value.heardAt ?? never),
-    );
+  Map<String, int> _unplayed = const {};
+  int _unplayedAt = -1;
+
+  /// How many episodes of a show wait, or with [Badges.latest] whether its
+  /// newest does.
+  int badge(Show s) {
+    if (settings.badges == Badges.off) return 0;
+    if (settings.badges == Badges.latest) {
+      final e = _pages[s.id]?.episodes.firstOrNull;
+      return e == null || state(e.id).played || state(e.id).archived ? 0 : 1;
+    }
+    if (_unplayedAt != _turn) {
+      _unplayedAt = _turn;
+      _unplayed = {
+        for (final s in _shows)
+          s.id: [
+            for (final e in _pages[s.id]?.episodes ?? const <Episode>[])
+              if (state(e.id) case final x when !x.played && !x.archived) e,
+          ].length,
+      };
+    }
+    return _unplayed[s.id] ?? 0;
+  }
+
+  /// A show's episodes in its own order, without what was put away.
+  List<Episode> shown(String show) => _cached('show:$show', () {
+    final p = prefs(show);
+    return sorted([
+      for (final e in _pages[show]?.episodes ?? const <Episode>[])
+        if (p.showArchived || !state(e.id).archived) e,
+    ], p.order);
+  });
+
+  static List<Episode> sorted(List<Episode> list, EpisodeOrder order) {
+    int serial(Episode e) => e.season * 100000 + e.number;
+    return switch (order) {
+      EpisodeOrder.newest => list,
+      EpisodeOrder.oldest => list.reversed.toList(),
+      EpisodeOrder.shortest =>
+        list..sort((a, b) => a.duration.compareTo(b.duration)),
+      EpisodeOrder.longest =>
+        list..sort((a, b) => b.duration.compareTo(a.duration)),
+      EpisodeOrder.titleUp =>
+        list..sort((a, b) => sortTitle(a.title).compareTo(sortTitle(b.title))),
+      EpisodeOrder.titleDown =>
+        list..sort((a, b) => sortTitle(b.title).compareTo(sortTitle(a.title))),
+      EpisodeOrder.serial =>
+        list..sort((a, b) => serial(a).compareTo(serial(b))),
+    };
   }
 
   /// The art of an episode, or else of its show.
@@ -223,7 +686,7 @@ class Podcasts extends ChangeNotifier {
     return url == null || url.isEmpty ? null : CoverSource(url, url);
   }
 
-  // Shows and their episodes
+  // Fetching shows
 
   /// A show's episodes: those kept, or else fetched.
   Future<ShowPage> page(Show s, {bool fresh = false}) async {
@@ -232,68 +695,98 @@ class Podcasts extends ChangeNotifier {
     return _fetch(s, known);
   }
 
+  ShowPage? pageNow(String show) => _pages[show];
+
   Future<ShowPage?> _stored(String id) async {
+    if (!follows(id)) return null;
     final text = await storage.read('show-${fileName(id)}');
     if (text == null) return null;
-    return _pages[id] = await compute(_readPage, text);
+    final [page] = await compute(_readAll, [text]);
+    _learn(page);
+    return _pages[id] = page;
   }
 
-  static ShowPage _readPage(String text) =>
-      ShowPage.fromJson(jsonDecode(text) as Json);
-
-  static const _most = 600;
+  static const _most = 3000;
 
   Future<ShowPage> _fetch(Show s, ShowPage? known) async {
     final ShowPage page;
     switch (s.source) {
       case ShowSource.pocketcasts:
-        final (show, episodes) = await pocketCasts.full(s.id);
-        page = ShowPage(show, episodes.take(_most).toList());
+        final got = await pocketCasts.full(
+          s.id,
+          etag: kIsWeb ? null : known?.etag,
+        );
+        if (got == null) return known!;
+        final (show, episodes, etag) = got;
+        page = ShowPage(show, episodes.take(_most).toList(), etag: etag);
       case ShowSource.server:
         page = await _fromServer(s);
       case ShowSource.feed:
-        final http.Response r;
-        try {
-          r = await client
-              .get(
-                Uri.parse(s.feed!),
-                headers: {
-                  ...agentHeader,
-                  if (!kIsWeb) 'If-None-Match': ?known?.etag,
-                },
-              )
-              .timeout(const Duration(seconds: 30));
-        } on Exception {
-          throw ServerException(
-            kIsWeb
-                ? 'This feed cannot be read in a browser. The Canto apps can.'
-                : 'The feed of ${s.title.isEmpty ? 'this show' : s.title} '
-                      'cannot be reached.',
-          );
-        }
-        if (r.statusCode == 304 && known != null) return known;
-        if (r.statusCode != 200) {
-          throw ServerException(
-            'The feed answered ${r.statusCode}.',
-            status: r.statusCode,
-          );
-        }
-        final (show, episodes) = await compute(_readFeed, (
-          utf8.decode(r.bodyBytes, allowMalformed: true),
-          s.feed!,
-        ));
-        page = ShowPage(
-          show,
-          episodes.take(_most).toList(),
-          etag: r.headers['etag'],
-        );
+        final fetched = await _fromFeed(s, known);
+        if (fetched == null) return known!;
+        page = fetched;
     }
-    _pages[s.id] = page;
+    // Shows whose notes come along keep them apart, out of memory.
+    if (page.episodes.any((e) => e.notes.isNotEmpty)) {
+      await storage.write(
+        'notes-${fileName(s.id)}',
+        jsonEncode({for (final e in page.episodes) e.id: e}),
+      );
+      _notes.remove(s.id);
+    }
+    final bare = ShowPage(page.show, [
+      for (final e in page.episodes) _bare(e),
+    ], etag: page.etag);
+    _pages[s.id] = bare;
+    _learn(bare);
     if (follows(s.id)) {
-      shows = [for (final x in shows) x.id == s.id ? page.show : x];
-      unawaited(storage.write('show-${fileName(s.id)}', jsonEncode(page)));
+      _setShows([for (final x in _shows) x.id == s.id ? bare.show : x]);
+      unawaited(storage.write('show-${fileName(s.id)}', jsonEncode(bare)));
+      if (known != null) _onNewEpisodes(s, known, bare);
     }
-    return page;
+    _touched();
+    return bare;
+  }
+
+  static Episode _bare(Episode e) => e.notes.isEmpty ? e : e.withoutNotes();
+
+  Future<ShowPage?> _fromFeed(Show s, ShowPage? known) async {
+    final http.Response r;
+    try {
+      r = await client
+          .get(
+            Uri.parse(s.feed!),
+            headers: {
+              ...agentHeader,
+              if (!kIsWeb) 'If-None-Match': ?known?.etag,
+            },
+          )
+          .timeout(const Duration(seconds: 30));
+    } on Exception {
+      throw ServerException(
+        kIsWeb
+            ? 'This feed cannot be read in a browser. See Web in the README '
+                  'for the small server that helps.'
+            : 'The feed of ${s.title.isEmpty ? 'this show' : s.title} cannot '
+                  'be reached.',
+      );
+    }
+    if (r.statusCode == 304 && known != null) return null;
+    if (r.statusCode != 200) {
+      throw ServerException(
+        'The feed answered ${r.statusCode}.',
+        status: r.statusCode,
+      );
+    }
+    final (show, episodes) = await compute(_readFeed, (
+      utf8.decode(r.bodyBytes, allowMalformed: true),
+      s.feed!,
+    ));
+    return ShowPage(
+      show,
+      episodes.take(_most).toList(),
+      etag: r.headers['etag'],
+    );
   }
 
   static (Show, List<Episode>) _readFeed((String, String) input) =>
@@ -351,83 +844,87 @@ class Podcasts extends ChangeNotifier {
 
   /// An episode with its notes, chapters and transcripts.
   Future<Episode> full(Episode e) async {
-    final s = show(e.show);
-    if (s?.source == ShowSource.pocketcasts || s == null) {
-      try {
-        final notes = _notes[e.show] ??= await pocketCasts.notes(e.show);
-        return notes[e.id]?.call(e) ?? e;
-      } on Exception {
-        return e;
-      }
-    }
     if (e.notes.isNotEmpty) return e;
+    final s = show(e.show);
     try {
-      final p = await page(s);
-      return p.episodes.where((x) => x.id == e.id).firstOrNull ?? e;
+      var notes = _notes[e.show];
+      if (notes == null) {
+        if (s == null || s.source == ShowSource.pocketcasts) {
+          notes = await pocketCasts.notes(e.show);
+        } else {
+          final name = 'notes-${fileName(e.show)}';
+          var text = await storage.read(name);
+          if (text == null) {
+            await _fetch(s, null);
+            text = await storage.read(name);
+          }
+          notes = {
+            for (final x in (jsonDecode(text ?? '{}') as Json).entries)
+              x.key: (_) => Episode.fromJson(x.value as Json),
+          };
+        }
+        _notes[e.show] = notes;
+      }
+      return notes[e.id]?.call(e) ?? e;
     } on Exception {
       return e;
     }
   }
 
-  void _pooled(Episode e) {
-    _pool[e.id] = Episode.fromJson(e.toJson()..remove('n'));
+  /// Keeps an episode that a list is about to name.
+  void _remember(Episode e) {
+    _known.putIfAbsent(e.id, () => _bare(e));
     if (!follows(e.show)) {
       final s = show(e.show);
       if (s != null) _others[s.id] = s;
     }
   }
 
-  void _changed() {
-    _saver.soon();
-    notifyListeners();
+  /// Names a show that is not followed, for what lists its episodes.
+  void meet(Show s, [Episode? e]) {
+    if (show(s.id) == null) _others[s.id] = s;
+    if (e != null) _remember(e);
   }
+
+  // Following
 
   Future<void> follow(Show s) async {
     var target = s;
     if (pocketCasts.isSignedIn && s.source == ShowSource.feed) {
       target = await _onPocketCasts(s) ?? s;
     }
-    if (!follows(target.id)) {
-      shows = [...shows, target];
-      _sortShows();
-      _changed();
-    }
-    if (target.source == ShowSource.pocketcasts && pocketCasts.isSignedIn) {
-      unawaited(_tell({'do': 'follow', 'show': target.id}));
-    }
-    await _refreshOne(target);
+    if (!follows(target.id)) _add(target);
     _changed();
+    final page = await _fetch(target, null);
+    if (prefs(target.id).download) {
+      page.episodes.take(1).forEach((e) => unawaited(download(e)));
+    }
+    _changed();
+    syncSoon();
   }
 
-  /// The same show as Pocket Casts knows it.
-  Future<Show?> _onPocketCasts(Show s) async {
-    try {
-      final found = await pocketCasts.search(s.feed!);
-      return found.firstOrNull;
-    } on Exception {
-      return null;
-    }
+  void _add(Show s) {
+    _setShows([..._shows, s]);
+    final at = _ms();
+    _prefs[s.id] = const ShowPrefs()
+        .put(Pref.added, at)
+        .put(Pref.position, _shows.length);
+    if (s.source == ShowSource.pocketcasts) _newFollows[s.id] = at;
   }
 
   void unfollow(Show s) {
-    shows = [
-      for (final x in shows)
+    final gone = _followed[s.id];
+    if (gone == null) return;
+    _setShows([
+      for (final x in _shows)
         if (x.id != s.id) x,
-    ];
-    _fresh = [
-      for (final id in _fresh)
-        if (_pool[id]?.show != s.id) id,
-    ];
-    _others[s.id] = s;
+    ]);
+    _others[s.id] = gone;
+    _prefs.remove(s.id);
+    if (s.source == ShowSource.pocketcasts) _newFollows[s.id] = _ms();
     _changed();
     unawaited(storage.delete('show-${fileName(s.id)}'));
-    if (s.source == ShowSource.pocketcasts && pocketCasts.isSignedIn) {
-      unawaited(_tell({'do': 'unfollow', 'show': s.id}));
-    }
-  }
-
-  void _sortShows() {
-    shows.sort((a, b) => sortTitle(a.title).compareTo(sortTitle(b.title)));
+    syncSoon();
   }
 
   /// The show at a feed's address.
@@ -452,7 +949,7 @@ class Podcasts extends ChangeNotifier {
   Future<int> importOpml(String source) async {
     final added = [
       for (final f in parseOpml(source))
-        if (!shows.any((s) => s.feed == f.url))
+        if (!_shows.any((s) => s.feed == f.url))
           Show(
             id: hashId(f.url),
             source: ShowSource.feed,
@@ -461,26 +958,29 @@ class Podcasts extends ChangeNotifier {
           ),
     ];
     if (added.isEmpty) return 0;
-    if (pocketCasts.isSignedIn) {
-      for (final s in added) {
-        await follow(s).catchError((Object _) {});
-      }
-    } else {
-      shows = [...shows, ...added];
-      _sortShows();
-      _changed();
-      unawaited(refresh());
+    for (final (i, s) in added.indexed) {
+      step = 'Adding ${s.title}, ${i + 1} of ${added.length}';
+      notifyListeners();
+      final theirs = pocketCasts.isSignedIn ? await _onPocketCasts(s) : null;
+      if (!follows((theirs ?? s).id)) _add(theirs ?? s);
     }
+    step = null;
+    _changed();
+    syncSoon();
+    unawaited(refresh());
     return added.length;
   }
 
-  Future<List<Show>> search(String term) => pocketCasts.isSignedIn
-      ? pocketCasts.search(term)
-      : directory.search(term);
+  /// Shows and episodes that fit some words.
+  Future<(List<Show>, List<(Episode, Show)>)> search(String term) async {
+    try {
+      return await pocketCasts.search(term);
+    } on ServerException {
+      return (await directory.search(term), const <(Episode, Show)>[]);
+    }
+  }
 
   // Refreshing
-
-  static const _isFresh = Duration(days: 21);
 
   Future<void> refresh() async {
     if (refreshing) return;
@@ -489,15 +989,24 @@ class Podcasts extends ChangeNotifier {
     notifyListeners();
     try {
       await _fromServers();
-      if (pocketCasts.isSignedIn) await _syncPocketCasts();
-      final queue = [...shows];
+      final latest = pocketCasts.isSignedIn
+          ? await _syncAll()
+          : const <String, String>{};
+      final queue = [
+        for (final s in _shows.reversed)
+          // The account knows which shows have something new.
+          if (_pages[s.id] == null ||
+              latest[s.id] == null ||
+              _known[latest[s.id]] == null)
+            s,
+      ];
       await Future.wait([
         for (var i = 0; i < 6; i++)
           Future(() async {
             while (queue.isNotEmpty) {
               final s = queue.removeLast();
               try {
-                await _refreshOne(s);
+                await _fetch(s, _pages[s.id] ?? await _stored(s.id));
               } catch (e) {
                 debugPrint('${s.title}: $e');
               }
@@ -510,25 +1019,45 @@ class Podcasts extends ChangeNotifier {
           : e.message;
     } finally {
       refreshing = false;
+      step = null;
       _changed();
     }
+    _tellNew();
+    tidy();
     unawaited(keepOffline());
   }
 
-  Future<void> _refreshOne(Show s) async {
-    final page = await _fetch(s, _pages[s.id] ?? await _stored(s.id));
-    final since = DateTime.now().subtract(_isFresh);
-    final fresh = [
-      for (final e in page.episodes.take(15))
-        if (e.published.isAfter(since)) e,
-    ];
-    fresh.forEach(_pooled);
-    final old = _fresh.where(
-      (id) => _pool[id] != null && _pool[id]!.show != s.id,
+  final _arrived = <(Show, Episode)>[];
+
+  void _onNewEpisodes(Show s, ShowPage before, ShowPage now) {
+    if (before.episodes.isEmpty) return;
+    final had = {for (final e in before.episodes) e.id};
+    final since = before.episodes.first.published.subtract(
+      const Duration(days: 1),
     );
-    _fresh = [...old, for (final e in fresh) e.id]
-      ..sort((a, b) => _pool[b]!.published.compareTo(_pool[a]!.published));
-    notifyListeners();
+    final fresh = [
+      for (final e in now.episodes)
+        if (!had.contains(e.id) &&
+            e.published.isAfter(since) &&
+            !state(e.id).played &&
+            !state(e.id).archived)
+          e,
+    ];
+    final p = prefs(s.id);
+    // The oldest goes first, so that they end up in their order.
+    for (final e in fresh.reversed) {
+      if (p.queue && !isQueued(e.id)) {
+        queue(e, p.queueFirst ? 'next' : 'last');
+      }
+      if (p.download) unawaited(_downloadIfFree(e));
+    }
+    if (p.notify) _arrived.addAll([for (final e in fresh) (s, e)]);
+  }
+
+  void _tellNew() {
+    if (_arrived.isEmpty) return;
+    if (settings.notify) onNew?.call([..._arrived]);
+    _arrived.clear();
   }
 
   /// The podcasts on Audiobookshelf are followed by being there.
@@ -540,206 +1069,46 @@ class Podcasts extends ChangeNotifier {
         final theirs = [
           for (final item in await server.podcasts()) serverShow(id, item),
         ];
-        shows = [
-          for (final s in shows)
+        _setShows([
+          for (final s in _shows)
             if (s.account != id) s,
           ...theirs,
-        ];
+        ]);
+        for (final s in theirs) {
+          _prefs[s.id] ??= const ShowPrefs().put(Pref.added, _ms());
+        }
         final places = theirs.isEmpty
             ? const <String, Place>{}
             : await server.episodePlaces();
         places.forEach((episode, p) {
           final mine = state(episode);
           if (mine.heardAt != null && !p.updated.isAfter(mine.heardAt!)) return;
-          _states[episode] = mine.copyWith(
-            seconds: p.seconds,
-            played: p.finished,
-            heardAt: p.updated,
+          _setState(
+            episode,
+            mine.copyWith(
+              seconds: p.seconds,
+              played: p.finished,
+              heardAt: p.updated,
+            ),
           );
         });
       } on ServerException {
         // Its shows stay as they were.
       }
     }
-    final gone = {
-      for (final s in shows)
-        if (s.account != null && !library.servers.containsKey(s.account)) s.id,
-    };
-    shows = [
-      for (final s in shows)
-        if (!gone.contains(s.id)) s,
-    ];
-    _sortShows();
-  }
-
-  // Pocket Casts
-
-  Future<void> signIn(String email, String password) async {
-    final session = await PocketCasts.signIn(client, email, password);
-    await secrets.write('pocketcasts', jsonEncode(session));
-    _connect(session);
-    account = email.trim();
-    // Shows followed here so far go along.
-    for (final s in shows.where((s) => s.source == ShowSource.feed).toList()) {
-      final theirs = await _onPocketCasts(s);
-      if (theirs == null) continue;
-      shows = [
-        for (final x in shows)
-          if (x.id != s.id) x,
-        if (!follows(theirs.id)) theirs,
-      ];
-      await _tell({'do': 'follow', 'show': theirs.id});
-    }
-    _changed();
-    unawaited(refresh());
-  }
-
-  /// Signs out. The shows stay followed, through Pocket Casts' open pages.
-  Future<void> signOut() async {
-    await secrets.write('pocketcasts', null);
-    _connect(null);
-    account = null;
-    _outbox = [];
-    _changed();
-  }
-
-  void _listed(Iterable<ListedEpisode> list) {
-    for (final l in list) {
-      final e = l.episode;
-      _pool[e.id] ??= e;
-      if (!follows(e.show) && !_others.containsKey(e.show)) {
-        _others[e.show] = Show(
-          id: e.show,
-          source: ShowSource.pocketcasts,
-          title: l.showTitle,
-          art: e.show == PocketCasts.filesShow ? null : PocketCasts.art(e.show),
-        );
-      }
-      final mine = state(e.id);
-      // Whoever moved since the last sync is right; both moved, it is here.
-      final moved = (l.seconds - mine.synced).abs() > 1;
-      final movedHere = (mine.seconds - mine.synced).abs() > 1;
-      _states[e.id] = mine.copyWith(
-        seconds: moved && !movedHere ? l.seconds : mine.seconds,
-        synced: l.seconds,
-        played: l.status == 0 ? mine.played : l.played || mine.played,
-        starred: l.starred || mine.starred,
-      );
-    }
-  }
-
-  Future<void> _syncPocketCasts() async {
-    await _flush();
-    final followed = await pocketCasts.shows();
-    shows = [
-      for (final s in shows)
-        if (s.source != ShowSource.pocketcasts) s,
-      ...followed,
-    ];
-    _sortShows();
-    final next = await pocketCasts.upNext();
-    _listed(next);
-    _upNext = [
-      for (final l in next) l.episode.id,
-      // Episodes that Pocket Casts cannot know stay in line.
-      for (final e in upNext)
-        if (show(e.show)?.source != ShowSource.pocketcasts) e.id,
-    ];
-    notifyListeners();
-    final [progress, stars, heard] = await Future.wait([
-      pocketCasts.list('in_progress'),
-      pocketCasts.list('starred'),
-      pocketCasts.list('history'),
+    _setShows([
+      for (final s in _shows)
+        if (s.account == null || library.servers.containsKey(s.account)) s,
     ]);
-    _listed(progress);
-    _listed(heard.take(100));
-    final starredThere = {for (final l in stars) l.episode.id};
-    for (final e in _states.entries.toList()) {
-      final theirs = show(_pool[e.key]?.show ?? '')?.source;
-      if (e.value.starred &&
-          theirs == ShowSource.pocketcasts &&
-          !starredThere.contains(e.key)) {
-        _states[e.key] = e.value.copyWith(starred: false);
-      }
-    }
-    _listed([
-      for (final l in stars)
-        ListedEpisode(l.episode, l.showTitle, l.seconds, l.status, true),
-    ]);
-    // History has an order but no times; keeps it in that order.
-    final now = DateTime.now();
-    for (final (i, l) in heard.take(100).indexed) {
-      final mine = state(l.episode.id);
-      if (mine.heardAt == null) {
-        _states[l.episode.id] = mine.copyWith(
-          heardAt: now.subtract(Duration(hours: i + 1)),
-        );
-      }
-    }
   }
 
-  /// The user's own files on Pocket Casts.
-  Future<List<Episode>> pocketFiles() async {
-    final list = await pocketCasts.files();
-    _others[PocketCasts.filesShow] = const Show(
-      id: PocketCasts.filesShow,
-      source: ShowSource.pocketcasts,
-      title: 'Files',
-    );
-    _listed(list);
-    _changed();
-    return [for (final l in list) l.episode];
-  }
-
-  /// Tells Pocket Casts now, or once it answers again.
-  Future<void> _tell(Json what) async {
-    if (!pocketCasts.isSignedIn) return;
-    _outbox.add(what);
-    _saver.soon();
-    try {
-      await _flush();
-    } on ServerException catch (e) {
-      debugPrint('$e');
-    }
-  }
-
-  Future<void>? _flushing;
-  Future<void> _flush() =>
-      _flushing ??= _doFlush().whenComplete(() => _flushing = null);
-
-  Future<void> _doFlush() async {
-    while (_outbox.isNotEmpty) {
-      final job = _outbox.first;
-      try {
-        await _do(job);
-      } on ServerException catch (e) {
-        if (e.isOffline || e.isSignedOut || e.status >= 500) rethrow;
-        debugPrint('Pocket Casts: $e');
-      }
-      _outbox.remove(job);
-      _saver.soon();
-    }
-  }
-
-  Future<void> _do(Json job) {
-    Episode e() => Episode.fromJson(job['episode'] as Json);
-    return switch (job['do']) {
-      'follow' => pocketCasts.subscribe(job['show'] as String, true),
-      'unfollow' => pocketCasts.subscribe(job['show'] as String, false),
-      'queue' => pocketCasts.queue(e(), job['where'] as String),
-      'unqueue' => pocketCasts.unqueue([e().id]),
-      'star' => pocketCasts.star(e(), job['on'] as bool),
-      'place' => pocketCasts.savePlace(e(), (job['at'] as num).toDouble()),
-      'played' => pocketCasts.setPlayed(e(), job['on'] as bool),
-      'heard' => pocketCasts.listened(e()),
-      _ => Future.value(),
-    };
-  }
+  // Up Next
 
   bool _theirs(Episode e) =>
-      pocketCasts.isSignedIn &&
       (show(e.show)?.source ?? ShowSource.pocketcasts) ==
-          ShowSource.pocketcasts;
+          ShowSource.pocketcasts &&
+      PocketCasts.knows(e) &&
+      e.show != PocketCasts.filesShow;
 
   Json _short(Episode e) => Episode(
     id: e.id,
@@ -749,25 +1118,50 @@ class Podcasts extends ChangeNotifier {
     published: e.published,
   ).toJson();
 
-  // Up Next
+  void _tellLine(LineChange what, List<Episode> list) {
+    if (!pocketCasts.isSignedIn) return;
+    final theirs = [
+      for (final e in list)
+        if (_theirs(e)) _short(e),
+    ];
+    if (what == LineChange.all) {
+      // Whatever was said before is in it.
+      _lineChanges = [];
+    } else if (theirs.isEmpty) {
+      return;
+    }
+    _lineChanges.add({'do': what.name, 'at': _ms(), 'e': theirs});
+    syncSoon();
+  }
 
   /// Puts an episode in line: [where] is `now`, `next` or `last`.
   void queue(Episode e, String where) {
-    _pooled(e);
+    _remember(e);
+    if (where == 'now' && _upNext.firstOrNull == e.id) return;
     final rest = [
       for (final id in _upNext)
         if (id != e.id) id,
     ];
-    _upNext = switch (where) {
-      'now' => [e.id, ...rest],
-      'next' => [...rest.take(1), e.id, ...rest.skip(1)],
+    final what = where == 'now' || rest.isEmpty
+        ? LineChange.first
+        : where == 'next'
+        ? LineChange.next
+        : LineChange.last;
+    _upNext = switch (what) {
+      LineChange.first => [e.id, ...rest],
+      LineChange.next => [rest.first, e.id, ...rest.skip(1)],
       _ => [...rest, e.id],
     };
+    if (state(e.id).archived) _archive([e], false);
     _changed();
-    if (_theirs(e)) {
-      unawaited(_tell({'do': 'queue', 'where': where, 'episode': _short(e)}));
-    }
+    _tellLine(what, [e]);
     unawaited(keepOffline());
+  }
+
+  void queueAll(List<Episode> list, String where) {
+    for (final e in where == 'next' ? list.reversed : list) {
+      queue(e, where);
+    }
   }
 
   void unqueue(Episode e) {
@@ -777,295 +1171,303 @@ class Podcasts extends ChangeNotifier {
         if (id != e.id) id,
     ];
     _changed();
-    if (_theirs(e)) unawaited(_tell({'do': 'unqueue', 'episode': _short(e)}));
+    _tellLine(LineChange.remove, [e]);
+  }
+
+  /// Empties the line but for what plays.
+  void clearLine() => setLine([
+    for (final e in upNext)
+      if (e.id == nowPlaying) e,
+  ]);
+
+  /// Puts the whole line anew.
+  void setLine(List<Episode> line) {
+    line.forEach(_remember);
+    _upNext = [for (final e in line) e.id];
+    _changed();
+    _tellLine(LineChange.all, line);
+    unawaited(keepOffline());
   }
 
   /// Moves an episode within Up Next.
   void move(int from, int to) {
     final line = [...upNext];
-    final e = line.removeAt(from);
-    line.insert(to, e);
-    _upNext = [for (final e in line) e.id];
-    _changed();
-    if (!pocketCasts.isSignedIn) return;
-    // Pocket Casts can only put one first in line, so the ones up to it follow
-    // in reverse.
-    for (final x in line.skip(1).take(to < 1 ? 0 : to).toList().reversed) {
-      if (_theirs(x)) {
-        unawaited(
-          _tell({'do': 'queue', 'where': 'next', 'episode': _short(x)}),
-        );
-      }
-    }
-    if (to == 0 && _theirs(e)) {
-      unawaited(_tell({'do': 'queue', 'where': 'now', 'episode': _short(e)}));
-    }
+    line.insert(to, line.removeAt(from));
+    setLine(line);
   }
 
   // What was heard
 
-  void star(Episode e, bool on) {
-    _pooled(e);
-    _states[e.id] = state(e.id).copyWith(starred: on);
-    _changed();
-    if (_theirs(e)) {
-      unawaited(_tell({'do': 'star', 'on': on, 'episode': _short(e)}));
+  /// Notes for Pocket Casts that a part of an episode's state changed here.
+  EpisodeState _marked(Episode e, EpisodeState s, List<String> parts) {
+    if ((show(e.show)?.source ?? ShowSource.pocketcasts) !=
+        ShowSource.pocketcasts) {
+      return s;
     }
+    final at = _ms();
+    return s.copyWith(dirty: {...s.dirty, for (final p in parts) p: at});
+  }
+
+  void star(Episode e, bool on) => starAll([e], on);
+  void starAll(List<Episode> list, bool on) {
+    for (final e in list) {
+      _remember(e);
+      _setState(
+        e.id,
+        _marked(e, state(e.id).copyWith(starred: on), const ['star']),
+      );
+    }
+    _changed();
+    syncSoon();
+  }
+
+  void archive(List<Episode> list, bool on) {
+    _archive(list, on);
+    _changed();
+    syncSoon();
+  }
+
+  void _archive(List<Episode> list, bool on) {
+    for (final e in list) {
+      if (state(e.id).archived == on) continue;
+      _remember(e);
+      _setState(
+        e.id,
+        _marked(
+          e,
+          state(e.id)
+              .copyWith(archived: on, touchedAt: on ? null : DateTime.now()),
+          const ['archive'],
+        ),
+      );
+      if (on) {
+        unqueue(e);
+        unawaited(removeDownload(e));
+      }
+    }
+  }
+
+  void leaveOut(Episode e, Set<int> chapters) {
+    _remember(e);
+    _setState(
+      e.id,
+      _marked(e, state(e.id).copyWith(without: chapters), const ['chapters']),
+    );
+    _changed();
+    syncSoon();
   }
 
   /// Keeps the place in an episode; [note] tells the others too, which is not
   /// needed for every tick of the clock.
   void savePlace(Episode e, double seconds, {bool note = false}) {
-    if (!_pool.containsKey(e.id)) _pooled(e);
+    _remember(e);
     final before = state(e.id);
-    _states[e.id] = before.copyWith(
-      seconds: seconds,
-      played: false,
-      heardAt: DateTime.now(),
+    final started = before.seconds <= 0 || before.played;
+    _setState(
+      e.id,
+      _marked(
+        e,
+        before.copyWith(
+          seconds: seconds,
+          played: false,
+          heardAt: DateTime.now(),
+        ),
+        ['place', if (started) 'status'],
+      ),
     );
-    _saver.soon();
+    if (started) _turn++;
     if (!note) return;
     notifyListeners();
     unawaited(_tellPlace(e, seconds));
   }
 
-  Future<void> _tellPlace(Episode e, double seconds) async {
+  Future<void> _tellPlace(Episode e, double seconds, [bool? played]) async {
     final s = show(e.show);
-    if (s?.source == ShowSource.server) {
-      final [_, account, item] = s!.id.split(':');
-      final server = library.servers[account];
-      if (server is! Audiobookshelf) return;
-      try {
-        await server.saveEpisode(item, e.id, seconds, e.duration, null);
-      } on ServerException {
-        // The next one gets through, or the one after.
-      }
-    } else if (settings.twoWay && _theirs(e)) {
-      _outbox.removeWhere(
-        (o) => o['do'] == 'place' && (o['episode'] as Json)['id'] == e.id,
-      );
-      await _tell({'do': 'place', 'at': seconds, 'episode': _short(e)});
+    if (s?.source != ShowSource.server) return syncSoon(idle: played == null);
+    final [_, account, item] = s!.id.split(':');
+    final server = library.servers[account];
+    if (server is! Audiobookshelf) return;
+    try {
+      await server.saveEpisode(item, e.id, seconds, e.duration, played);
+    } on ServerException {
+      // The next one gets through, or the one after.
     }
   }
 
   /// Notes that an episode was started, for the history.
   void started(Episode e) {
-    if (settings.twoWay && _theirs(e) && e.show != PocketCasts.filesShow) {
-      unawaited(_tell({'do': 'heard', 'episode': _short(e)}));
-    }
+    if (!pocketCasts.isSignedIn || !_theirs(e)) return;
+    _historyChanges.add({'do': 'add', 'episode': _short(e), 'at': _ms()});
+    syncSoon();
   }
 
-  void setPlayed(Episode e, bool played) {
-    _pooled(e);
-    _states[e.id] = state(e.id).copyWith(
-      played: played,
-      seconds: 0,
-      synced: 0,
-      heardAt: played ? DateTime.now() : null,
-    );
-    if (played) {
-      unqueue(e);
-      if (settings.deletePlayed) unawaited(removeDownload(e));
+  void forget(Episode e) {
+    _setState(e.id, state(e.id).unheard());
+    if (pocketCasts.isSignedIn && _theirs(e)) {
+      _historyChanges.add({'do': 'remove', 'episode': _short(e), 'at': _ms()});
     }
     _changed();
-    final s = show(e.show);
-    if (s?.source == ShowSource.server) {
-      final [_, account, item] = s!.id.split(':');
-      final server = library.servers[account];
-      if (server is Audiobookshelf) {
-        unawaited(
-          server
-              .saveEpisode(item, e.id, 0, e.duration, played)
-              .catchError((Object _) {}),
-        );
-      }
-    } else if (settings.twoWay && _theirs(e)) {
-      unawaited(_tell({'do': 'played', 'on': played, 'episode': _short(e)}));
+    syncSoon();
+  }
+
+  void forgetAll() {
+    for (final e in _states.entries.toList()) {
+      if (e.value.heardAt != null) _setState(e.key, e.value.unheard());
     }
-  }
-
-  // Audio
-
-  /// Where an episode can be fetched right now.
-  Future<String> _address(Episode e) async {
-    final s = show(e.show);
-    if (e.show == PocketCasts.filesShow) return pocketCasts.fileUrl(e.id);
-    if (s?.source == ShowSource.server) {
-      final [_, account, item] = s!.id.split(':');
-      final server = library.servers[account];
-      if (server is! Audiobookshelf) {
-        throw const ServerException('Not signed in to that server.');
-      }
-      final l = await server.play(item, e.id);
-      return l.recording.tracks.first.url;
-    }
-    return e.url;
-  }
-
-  Future<EpisodeAudio> audio(Episode e) async {
-    final kept = downloads['episode:${e.id}'];
-    if (kept != null) {
-      final info = kept.info ?? const {};
-      return EpisodeAudio(
-        await files.url(kept.files.first),
-        chapters: [
-          for (final c in info['chapters'] as List? ?? const [])
-            Chapter.fromJson(c as List),
-        ],
-        skips: report(e.id)?.skips ?? const [],
-      );
-    }
-    return EpisodeAudio(await _address(e));
-  }
-
-  /// The publisher's chapters, for an episode that is streamed.
-  Future<List<Chapter>> chapters(Episode e, double duration) async {
-    final f = await full(e);
-    final own = await checker.chapters(f.copyWith(duration: duration));
-    if (own.isNotEmpty) return own;
-    return chaptersOf(notesChapters(plain(f.notes)), duration);
-  }
-
-  AdReport? report(String episode) {
-    final info = downloads['episode:$episode']?.info;
-    final r = info?['report'] as Json?;
-    return r == null ? null : AdReport.fromJson(r);
-  }
-
-  Future<List<Cue>> transcript(Episode e) async {
-    final kept = await files.read('episodes/${fileName(e.id)}.cues');
-    if (kept != null) {
-      return [
-        for (final c in jsonDecode(utf8.decode(kept)) as List)
-          Cue(
-            ((c as List)[0] as num).toDouble(),
-            (c[1] as num).toDouble(),
-            c[2] as String,
-            speaker: c[3] as String,
-          ),
+    if (pocketCasts.isSignedIn) {
+      _historyChanges = [
+        {'do': 'clear', 'at': _ms()},
       ];
     }
-    return checker.transcript(await full(e));
+    _changed();
+    syncSoon();
   }
 
-  Future<bool> download(Episode e) {
-    _pooled(e);
-    return downloads
-        .add('episode:${e.id}', (onProgress, cancel) async {
-          final url = Uri.parse(await _address(e));
-          final name = 'episodes/${fileName(e.id)}.${_extension(e, url)}';
-          final size = await files.fetch(
-            name,
-            client,
-            url,
-            agentHeader,
-            onProgress: (got, total) {
-              final all = total > 0 ? total : e.size;
-              onProgress(all > 0 ? (got / all).clamp(0, 1) : 0);
-            },
-            cancel: cancel,
-          );
-          try {
-            final info = await _check(e, name, cancel);
-            return Kept(
-              [name, 'episodes/${fileName(e.id)}.cues'],
-              size,
-              info: info,
-            );
-          } on Cancelled {
-            await files.remove(name);
-            rethrow;
-          } finally {
-            steps.remove(e.id);
-          }
-        })
-        .whenComplete(_changed);
+  void setPlayed(Episode e, bool played) => setAllPlayed([e], played);
+
+  void setAllPlayed(List<Episode> list, bool played) {
+    for (final e in list) {
+      _remember(e);
+      final before = state(e.id);
+      _setState(
+        e.id,
+        _marked(
+          e,
+          before.copyWith(
+            played: played,
+            seconds: 0,
+            heardAt: played ? before.heardAt ?? DateTime.now() : null,
+          ),
+          ['status', if (!played) 'place'],
+        ),
+      );
+      if (played) {
+        unqueue(e);
+        final p = prefs(e.show);
+        final rule = p.ownArchive ? p.afterPlayed : settings.afterPlayed;
+        if (rule == AfterPlayed.atOnce &&
+            (!before.starred || settings.archiveStarred)) {
+          _archive([e], true);
+        }
+      } else if (before.archived) {
+        _archive([e], false);
+      }
+      unawaited(_tellPlace(e, 0, played));
+    }
+    _changed();
+    syncSoon();
   }
 
-  static String _extension(Episode e, Uri url) {
-    final m = RegExp(r'\.(mp3|m4a|m4b|aac|ogg|opus|wav)$')
-        .firstMatch(url.path.toLowerCase());
-    if (m != null) return m[1]!;
-    return e.mime.contains('mp4') || e.mime.contains('m4a') ? 'm4a' : 'mp3';
-  }
-
-  /// What the player should know of a downloaded file.
-  Future<Json> _check(Episode e, String name, Cancel? cancel) async {
-    final f = await full(e);
-    final result = await checker.check(
-      show(e.show) ?? Show(id: e.show, source: ShowSource.feed, title: ''),
-      f,
-      name,
-      AdWishes(
-        ads: settings.skipAds,
-        sponsors: settings.skipSponsors,
-        promos: settings.skipPromos,
-        // A server at home has one copy only.
-        secondCopy: settings.secondCopy && f.url.startsWith('http'),
-      ),
-      cancel: cancel,
-      onStep: (s) {
-        steps[e.id] = s;
-        notifyListeners();
-      },
-    );
-    if (result.cues.isNotEmpty) {
-      await files.put(
-        'episodes/${fileName(e.id)}.cues',
-        utf8.encode(
-          jsonEncode([
-            for (final c in result.cues) [c.from, c.to, c.text, c.speaker],
-          ]),
+  /// Puts away what the rules say is over.
+  void tidy() {
+    final now = DateTime.now(), line = _upNext.toSet();
+    final out = <Episode>[];
+    for (final s in _shows) {
+      final page = _pages[s.id];
+      if (page == null) continue;
+      final p = prefs(s.id);
+      final rules = ArchiveRules(
+        played: p.ownArchive ? p.afterPlayed : settings.afterPlayed,
+        inactive: p.ownArchive ? p.inactive : settings.inactive,
+        limit: p.limit,
+        starredToo: settings.archiveStarred,
+      );
+      out.addAll(
+        rules.outdated(
+          page.episodes,
+          state,
+          (id) => id == nowPlaying || line.contains(id),
+          now,
         ),
       );
     }
-    var chapters = result.chapters;
-    // Publishers time theirs without the ads; only sure when there are none.
-    if (chapters.isEmpty && result.report.skips.every((s) => s.kind != 'ad')) {
-      chapters = await checker.chapters(f);
-      if (chapters.isEmpty) {
-        chapters = chaptersOf(
-          notesChapters(plain(f.notes)),
-          result.report.length,
-        );
-      }
-    }
-    return {
-      if (settings.skipAds || settings.skipSponsors)
-        'report': result.report.toJson(),
-      'chapters': [for (final c in chapters) c.toJson()],
-    };
+    if (out.isNotEmpty) archive(out, true);
   }
 
-  /// Looks for ads again, with today's settings.
-  Future<void> checkAgain(Episode e) async {
-    final key = 'episode:${e.id}', kept = downloads[key];
-    if (kept == null) return;
+  // Bookmarks
+
+  List<Bookmark> get bookmarks => [
+    for (final b in _bookmarks)
+      if (!b.gone) b,
+  ]..sort((a, b) => b.created.compareTo(a.created));
+
+  List<Bookmark> bookmarksOf(String episode) => [
+    for (final b in _bookmarks)
+      if (!b.gone && b.episode == episode) b,
+  ]..sort((a, b) => a.seconds.compareTo(b.seconds));
+
+  Bookmark mark(Episode e, double seconds, String title) {
+    _remember(e);
+    final b = Bookmark(
+      id: newId(),
+      show: e.show,
+      episode: e.id,
+      seconds: seconds.round(),
+      title: title,
+      created: _ms(),
+      dirty: _ms(),
+    );
+    _bookmarks.add(b);
+    _changed();
+    syncSoon();
+    return b;
+  }
+
+  void renameMark(Bookmark b, String title) =>
+      _replaceMark(b.copyWith(title: title, dirty: _ms()));
+  void deleteMark(Bookmark b) =>
+      _replaceMark(b.copyWith(gone: true, dirty: _ms()));
+
+  void _replaceMark(Bookmark b) {
+    _bookmarks = [
+      for (final x in _bookmarks)
+        if (x.id != b.id) x,
+      b,
+    ];
+    _changed();
+    syncSoon();
+  }
+
+  // The account, see account.dart
+
+  /// What uploaded files are shown under.
+  static const filesShow = Show(
+    id: PocketCasts.filesShow,
+    source: ShowSource.pocketcasts,
+    title: 'Files',
+  );
+
+  Future<void>? _syncing;
+  Timer? _syncTimer;
+  DateTime _syncedAt = DateTime(1970);
+
+  /// Tells Pocket Casts a moment after the last change, so that a burst goes
+  /// in one. [idle] changes, the place of what plays, wait for a minute.
+  Future<void> syncSoon({bool now = false, bool idle = false}) async {
+    if (!pocketCasts.isSignedIn || _since == 0) return;
+    if (idle &&
+        (_syncTimer != null ||
+            DateTime.now().difference(_syncedAt).inSeconds < 60)) {
+      return;
+    }
+    _syncTimer?.cancel();
+    if (!now) {
+      _syncTimer = Timer(const Duration(seconds: 4), () => syncSoon(now: true));
+      return;
+    }
+    _syncTimer = null;
     try {
-      final info = await _check(e, kept.files.first, null);
-      downloads.replace(key, Kept(kept.files, kept.size, info: info));
-    } finally {
-      steps.remove(e.id);
-      _changed();
+      await sync();
+    } on ServerException catch (e) {
+      // Everything stays marked, and goes along the next time.
+      debugPrint('Pocket Casts: $e');
     }
   }
 
-  Future<void> removeDownload(Episode e) => downloads.remove('episode:${e.id}');
-
-  /// Fetches what the settings say to have offline.
-  Future<void> keepOffline() async {
-    final wanted = switch (settings.keep) {
-      KeepOffline.nothing => const <Episode>[],
-      KeepOffline.upNext => upNext,
-      KeepOffline.latest => newReleases,
-    };
-    for (final e in wanted.take(settings.keepCount).toList()) {
-      if (!downloads.has('episode:${e.id}') &&
-          downloads.problem('episode:${e.id}') == null) {
-        unawaited(download(e));
-      }
-    }
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    downloads.removeListener(_onDownloads);
+    super.dispose();
   }
-
-  Future<void> flush() => _saver.flush();
 }

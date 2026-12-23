@@ -2,278 +2,107 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
 import '../core/text.dart';
+import '../podcasts/choices.dart';
 import '../podcasts/models.dart';
+import '../podcasts/pocketcasts.dart';
 import '../podcasts/podcasts.dart';
 import 'book_page.dart' show LongText;
-import 'home.dart';
+import 'episodes.dart';
+import 'show_settings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// `Today, 42 min left`.
-String episodeLine(Podcasts pods, Episode e) {
-  final s = pods.state(e.id);
-  final length = pods.report(e.id)?.length ?? e.duration;
-  final long = length <= 0
-      ? ''
-      : s.seconds > 0 && s.seconds < length
-      ? '${span(length - s.seconds)} left'
-      : span(length);
-  return [
-    if (e.published.year > 1970) day(e.published),
-    if (long.isNotEmpty) long,
-  ].join(', ');
+Future<void> openLink(String url) =>
+    launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+
+/// Follows a show, or stops, without leaving the list it is in.
+class FollowTap extends StatefulWidget {
+  const FollowTap(this.show, {super.key});
+  final Show show;
+  @override
+  State<FollowTap> createState() => _FollowTapState();
 }
 
-List<MenuItem> episodeMenu(BuildContext context, Episode e) {
-  final app = App.of(context), pods = app.podcasts;
-  final s = pods.state(e.id), queued = pods.isQueued(e.id);
-  final key = 'episode:${e.id}', kept = app.downloads.has(key);
-  final show = pods.show(e.show);
-  return [
-    MenuItem('Play Next', () {
-      pods.queue(e, 'next');
-      say(context, 'Plays next');
-    }, icon: CupertinoIcons.text_insert),
-    queued
-        ? MenuItem(
-            'Remove from Up Next',
-            () => pods.unqueue(e),
-            icon: CupertinoIcons.minus_circle,
-          )
-        : MenuItem('Play Last', () {
-            pods.queue(e, 'last');
-            say(context, 'Added to Up Next');
-          }, icon: CupertinoIcons.text_append),
-    MenuItem(
-      s.starred ? 'Remove Star' : 'Star',
-      () => pods.star(e, !s.starred),
-      icon: s.starred ? CupertinoIcons.star_slash : CupertinoIcons.star,
-      apart: true,
-    ),
-    MenuItem(
-      s.played ? 'Mark as Unplayed' : 'Mark as Played',
-      () => pods.setPlayed(e, !s.played),
-      icon: s.played
-          ? CupertinoIcons.arrow_counterclockwise
-          : CupertinoIcons.checkmark_circle,
-    ),
-    if (show != null)
-      MenuItem(
-        'Go to Show',
-        () => Home.open(ShowScreen(show)),
-        icon: CupertinoIcons.antenna_radiowaves_left_right,
-      ),
-    if (e.link.isNotEmpty || e.url.startsWith('http'))
-      MenuItem(
-        'Share…',
-        () => SharePlus.instance.share(
-          ShareParams(
-            text: '${e.title}\n${e.link.isNotEmpty ? e.link : e.url}',
-            sharePositionOrigin: const Rect.fromLTWH(100, 100, 10, 10),
-          ),
-        ),
-        icon: CupertinoIcons.share,
-      ),
-    kept
-        ? MenuItem(
-            'Remove Download',
-            () => pods.removeDownload(e),
-            icon: CupertinoIcons.trash,
-            destructive: true,
-            apart: true,
-          )
-        : MenuItem(
-            'Download',
-            () => fetchEpisode(context, e),
-            icon: CupertinoIcons.cloud_download,
-            apart: true,
-          ),
-  ];
-}
+class _FollowTapState extends State<FollowTap> {
+  bool _busy = false;
 
-Future<void> fetchEpisode(BuildContext context, Episode e) async {
-  final app = App.of(context);
-  if (await app.podcasts.download(e) || !context.mounted) return;
-  final problem = app.downloads.problem('episode:${e.id}');
-  if (problem != null) say(context, problem);
-}
-
-/// The round button that plays an episode and shows how far it is.
-class PlayDot extends StatelessWidget {
-  const PlayDot(this.episode, {super.key, this.size = 34});
-  final Episode episode;
-  final double size;
+  Future<void> _press(Podcasts pods, bool follows) async {
+    setState(() => _busy = true);
+    await follow(context, widget.show, !follows);
+    if (mounted) setState(() => _busy = false);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final app = App.of(context), p = app.player, c = context.colors;
+    final pods = App.of(context).podcasts;
     return ListenableBuilder(
-      listenable: p,
+      listenable: pods,
       builder: (context, _) {
-        final now = p.isNow(episode.id);
-        final s = app.podcasts.state(episode.id);
-        return Tap(
-          label: now && p.playing ? 'Pause' : 'Play ${episode.title}',
-          minSize: 44,
-          onTap: () => now ? p.toggle() : unawaited(p.playEpisode(episode)),
-          child: Ring(
-            episode.duration > 0 ? s.seconds / episode.duration : 0,
-            size: size,
-            stroke: 2,
-            child: now && p.loading
-                ? CupertinoActivityIndicator(radius: size * .22, color: c.ink)
-                : Icon(
-                    now && p.playing
-                        ? CupertinoIcons.pause_fill
-                        : CupertinoIcons.play_fill,
-                    size: size * .46,
-                    color: s.played ? c.dim : c.ink,
-                  ),
-          ),
-        );
+        final on = pods.followsShow(widget.show);
+        return _busy
+            ? const SizedBox(width: 44, child: CupertinoActivityIndicator())
+            : IconTap(
+                on ? CupertinoIcons.checkmark : CupertinoIcons.plus_circle,
+                label: on
+                    ? 'Stop following ${widget.show.title}'
+                    : 'Follow ${widget.show.title}',
+                size: on ? 18 : 23,
+                color: on ? context.colors.dim : null,
+                onTap: () => _press(pods, on),
+              );
       },
     );
   }
 }
 
-/// An episode in a list.
-class EpisodeTile extends StatelessWidget {
-  const EpisodeTile(this.episode, {super.key, this.art = true});
-  final Episode episode;
-
-  /// Off on the page of its show, where all look the same.
-  final bool art;
-
-  @override
-  Widget build(BuildContext context) {
-    final app = App.of(context), pods = app.podcasts;
-    final e = episode, s = pods.state(e.id), c = context.colors;
-    final show = pods.show(e.show);
-    final key = 'episode:${e.id}';
-    final on = app.downloads.progress(key);
-    final step = pods.steps[e.id];
-    final report = pods.report(e.id);
-    final notes = e.notes.isEmpty || art ? '' : plain(e.notes);
-    return Tap(
-      onTap: () => push(context, EpisodePage(e)),
-      onLongPress: () => showMenuAt(context, episodeMenu(context, e)),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 12, 10, 12),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: c.hair, width: .5)),
-        ),
-        child: Row(
-          children: [
-            if (art) ...[
-              SizedBox(
-                width: 56,
-                height: 56,
-                child: CoverView(
-                  pods.art(show, e),
-                  title: show?.title ?? e.title,
-                  square: true,
-                  shadow: false,
-                ),
-              ),
-              const SizedBox(width: 14),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    [
-                      if (art && show != null) show.title,
-                      if (!art) episodeLine(pods, e),
-                    ].join(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.note,
-                  ),
-                  Text(
-                    e.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.strong.copyWith(
-                      fontSize: 15.5,
-                      height: 1.25,
-                      color: s.played ? c.dim : c.ink,
-                    ),
-                  ),
-                  if (notes.isNotEmpty)
-                    Text(
-                      notes.replaceAll('\n', ' '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.note,
-                    ),
-                  if (art ||
-                      step != null ||
-                      on != null ||
-                      s.starred ||
-                      app.downloads.has(key) ||
-                      pods.isQueued(e.id))
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            step ??
-                                (on != null
-                                    ? 'Downloading, ${(on * 100).round()}%'
-                                    : art
-                                    ? episodeLine(pods, e)
-                                    : report?.summary ?? ''),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.note,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        for (final (yes, icon) in [
-                          (s.starred, CupertinoIcons.star_fill),
-                          (
-                            app.downloads.has(key),
-                            CupertinoIcons.arrow_down_circle_fill,
-                          ),
-                          (pods.isQueued(e.id), CupertinoIcons.text_append),
-                          (s.played, CupertinoIcons.checkmark_alt),
-                        ])
-                          if (yes)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 5),
-                              child: Icon(icon, size: 13, color: c.dim),
-                            ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-            PlayDot(e),
-          ],
-        ),
-      ),
-    );
+Future<void> follow(BuildContext context, Show show, bool on) async {
+  final pods = App.of(context).podcasts;
+  if (!on) {
+    final mine = pods.shows
+        .where((s) => s.id == show.id || s.feed != null && s.feed == show.feed)
+        .firstOrNull;
+    if (mine == null) return;
+    if (await confirm(
+      context,
+      'Stop following ${mine.title}?',
+      'Its settings are forgotten. Downloads and what you heard stay.',
+      'Unfollow',
+    )) {
+      pods.unfollow(mine);
+    }
+    return;
+  }
+  try {
+    await pods.follow(show);
+  } catch (e) {
+    if (context.mounted) say(context, '$e');
   }
 }
 
 /// A show in a list.
 class ShowRow extends StatelessWidget {
-  const ShowRow(this.show, {super.key, this.rank});
+  const ShowRow(this.show, {super.key, this.rank, this.follow = true});
   final Show show;
   final int? rank;
+
+  /// Off among the shows that are followed anyway.
+  final bool follow;
 
   @override
   Widget build(BuildContext context) {
     final pods = App.of(context).podcasts;
+    final waiting = follow ? 0 : pods.badge(show);
     return Tap(
       onTap: () => push(context, ShowScreen(show)),
+      onLongPress: follow
+          ? null
+          : () => showMenuAt(context, showMenu(context, show)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
         child: Row(
           children: [
             SizedBox(
@@ -316,11 +145,18 @@ class ShowRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(
-              CupertinoIcons.chevron_right,
-              size: 15,
-              color: context.colors.dim,
-            ),
+            if (follow)
+              FollowTap(show)
+            else ...[
+              if (waiting > 0) Badge(waiting),
+              const SizedBox(width: 8),
+              Icon(
+                CupertinoIcons.chevron_right,
+                size: 15,
+                color: context.colors.dim,
+              ),
+              const SizedBox(width: 8),
+            ],
           ],
         ),
       ),
@@ -328,7 +164,87 @@ class ShowRow extends StatelessWidget {
   }
 }
 
-enum _Filter { all, unplayed, downloaded }
+/// How many episodes wait; a dot when only the newest counts.
+class Badge extends StatelessWidget {
+  const Badge(this.count, {super.key});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final dot = App.of(context).settings.badges == Badges.latest;
+    return Container(
+      height: dot ? 13 : 20,
+      constraints: BoxConstraints(minWidth: dot ? 13 : 20),
+      padding: EdgeInsets.symmetric(horizontal: dot ? 0 : 5),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: c.ink,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.paper, width: 1.5),
+      ),
+      child: dot
+          ? null
+          : Text(
+              count > 999 ? '999+' : '$count',
+              style: context.note.copyWith(
+                fontSize: 11,
+                height: 1.1,
+                fontWeight: FontWeight.w600,
+                color: c.paper,
+              ),
+            ),
+    );
+  }
+}
+
+/// What holding a followed show offers.
+List<MenuItem> showMenu(BuildContext context, Show show) {
+  final pods = App.of(context).podcasts;
+  List<Episode> waiting() => [
+    for (final e in pods.pageNow(show.id)?.episodes ?? const <Episode>[])
+      if (!pods.state(e.id).played && !pods.state(e.id).archived) e,
+  ];
+  return [
+    MenuItem('Play Newest', () {
+      final e = pods.pageNow(show.id)?.episodes.firstOrNull;
+      if (e != null) {
+        unawaited(
+          App.of(context).player.playEpisode(e, from: 'show:${show.id}'),
+        );
+      }
+    }, icon: CupertinoIcons.play),
+    MenuItem(
+      'Mark All as Played',
+      () => markPlayed(context, waiting(), true),
+      icon: CupertinoIcons.checkmark_circle,
+    ),
+    if (show.source == ShowSource.pocketcasts || show.link.isNotEmpty)
+      MenuItem(
+        'Share…',
+        () => shareText(
+          context,
+          show.source == ShowSource.pocketcasts
+              ? PocketCasts.linkTo(show)
+              : show.link,
+        ),
+        icon: CupertinoIcons.share,
+      ),
+    MenuItem(
+      'Settings…',
+      () => showPages(context, ShowSettings(show)),
+      icon: CupertinoIcons.gear,
+      apart: true,
+    ),
+    if (show.source != ShowSource.server)
+      MenuItem(
+        'Unfollow…',
+        () => follow(context, show, false),
+        icon: CupertinoIcons.minus_circle,
+        destructive: true,
+      ),
+  ];
+}
 
 /// A show and its episodes.
 class ShowScreen extends StatefulWidget {
@@ -339,13 +255,12 @@ class ShowScreen extends StatefulWidget {
 }
 
 class _ShowScreenState extends State<ShowScreen> {
-  ShowPage? _page;
+  Show? _show;
   String? _problem;
-  _Filter _filter = _Filter.all;
-  bool _oldFirst = false;
-  bool _asked = false;
-  bool _busy = false;
+  bool _asked = false, _busy = false;
+  (double, int)? _rating;
   final _text = TextEditingController();
+  final _selection = Selection();
 
   @override
   void didChangeDependencies() {
@@ -353,11 +268,13 @@ class _ShowScreenState extends State<ShowScreen> {
     if (_asked) return;
     _asked = true;
     unawaited(_load());
+    unawaited(_rate());
   }
 
   @override
   void dispose() {
     _text.dispose();
+    _selection.dispose();
     super.dispose();
   }
 
@@ -365,48 +282,84 @@ class _ShowScreenState extends State<ShowScreen> {
     final pods = App.of(context).podcasts;
     try {
       final p = await pods.page(widget.show);
-      if (mounted) setState(() => _page = p);
+      if (mounted) setState(() => _show = p.show);
       // What was kept shows at once; what is new follows.
       final fresh = await pods.page(widget.show, fresh: true);
-      if (mounted) setState(() => _page = fresh);
+      if (mounted) setState(() => _show = fresh.show);
     } catch (e) {
-      if (mounted && _page == null) setState(() => _problem = '$e');
+      if (mounted && _show == null) setState(() => _problem = '$e');
     }
   }
 
-  Future<void> _follow(Podcasts pods, Show show, bool follows) async {
-    if (follows) return pods.unfollow(show);
-    setState(() => _busy = true);
+  Future<void> _rate() async {
+    if (widget.show.source != ShowSource.pocketcasts) return;
     try {
-      await pods.follow(show);
-    } catch (e) {
-      if (mounted) say(context, '$e');
+      final r = await App.of(context).podcasts.pocketCasts
+          .rating(widget.show.id);
+      if (mounted && r.$2 > 0) setState(() => _rating = r);
+    } catch (_) {
+      // It is only a number.
     }
+  }
+
+  Future<void> _follow(Show show, bool follows) async {
+    setState(() => _busy = true);
+    await follow(context, show, !follows);
     if (mounted) setState(() => _busy = false);
+  }
+
+  /// Headings, as text, with the episodes under each.
+  List<Object> _grouped(Podcasts pods, List<Episode> list, Grouping by) {
+    String of(Episode e) {
+      final s = pods.state(e.id);
+      return switch (by) {
+        Grouping.downloaded =>
+          pods.isDownloaded(e.id) ? 'Downloaded' : 'Not Downloaded',
+        Grouping.unplayed =>
+          s.played
+              ? 'Played'
+              : s.isPartly
+              ? 'In Progress'
+              : 'Unplayed',
+        Grouping.season => e.season > 0 ? 'Season ${e.season}' : 'No Season',
+        Grouping.starred => s.starred ? 'Starred' : 'Not Starred',
+        Grouping.none => '',
+      };
+    }
+
+    const first = ['Downloaded', 'In Progress', 'Unplayed', 'Starred'];
+    final groups = {for (final n in first) n: <Episode>[]};
+    for (final e in list) {
+      (groups[of(e)] ??= []).add(e);
+    }
+    return [
+      for (final g in groups.entries)
+        if (g.value.isNotEmpty) ...[if (g.key.isNotEmpty) g.key, ...g.value],
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     final app = App.of(context), pods = app.podcasts;
     return ListenableBuilder(
-      listenable: Listenable.merge([pods, app.downloads]),
+      listenable: Listenable.merge([pods, app.downloads, _selection]),
       builder: (context, _) {
-        final show = _page?.show ?? widget.show, c = context.colors;
-        final follows = pods.shows.any(
-          (s) => s.id == show.id || s.feed != null && s.feed == show.feed,
-        );
-        var list = _page?.episodes ?? const <Episode>[];
+        final show = _show ?? widget.show, c = context.colors;
+        final follows = pods.followsShow(show), prefs = pods.prefs(show.id);
+        final all = pods.pageNow(show.id)?.episodes ?? const <Episode>[];
         final q = _text.text.trim();
-        list = [
-          for (final e in _oldFirst ? list.reversed : list)
-            if (switch (_filter) {
-                  _Filter.all => true,
-                  _Filter.unplayed => !pods.state(e.id).played,
-                  _Filter.downloaded => app.downloads.has('episode:${e.id}'),
-                } &&
-                (q.isEmpty || matches(q, e.title)))
-              e,
-        ];
+        final list = q.isEmpty
+            ? pods.shown(show.id)
+            : Podcasts.sorted([
+                for (final e in all)
+                  if (matches(q, e.title)) e,
+              ], prefs.order);
+        final rows = q.isEmpty
+            ? _grouped(pods, list, prefs.group)
+            : list.cast<Object>();
+        final away = prefs.showArchived || q.isNotEmpty
+            ? 0
+            : all.length - list.length;
         return CupertinoPageScaffold(
           navigationBar: CupertinoNavigationBar(
             previousPageTitle: 'Back',
@@ -416,135 +369,390 @@ class _ShowScreenState extends State<ShowScreen> {
             border: null,
             trailing: MoreButton(
               round: true,
-              items: () => [
-                for (final f in _Filter.values)
-                  MenuItem(
-                    switch (f) {
-                      _Filter.all => 'All Episodes',
-                      _Filter.unplayed => 'Unplayed',
-                      _Filter.downloaded => 'Downloaded',
-                    },
-                    () => setState(() => _filter = f),
-                    checked: _filter == f,
+              items: () => _menu(pods, show, list, all),
+            ),
+          ),
+          child: WithFooter(
+            footer: _selection.on ? SelectionBar(_selection, list) : null,
+            child: CustomScrollView(
+              slivers: [
+                SliverSafeArea(
+                  bottom: false,
+                  sliver: SliverList.list(
+                    children: [
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        height: 200,
+                        child: CoverView(
+                          pods.art(show),
+                          title: show.title,
+                          square: true,
+                          radius: 8,
+                        ),
+                      ),
+                      _head(show, follows),
+                      if (show.about.isNotEmpty)
+                        LongText(plain(show.about), lines: 3),
+                      if (all.length > 20)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                          child: CupertinoSearchTextField(
+                            controller: _text,
+                            placeholder: 'Search Episodes',
+                            style: context.body,
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      SectionTitle(
+                        q.isEmpty
+                            ? 'Episodes'
+                            : plural(list.length, 'match', 'matches'),
+                        top: 18,
+                        trailing: all.length < 2
+                            ? null
+                            : Builder(
+                                builder: (context) => Tap(
+                                  label: 'Order',
+                                  minSize: 32,
+                                  onTap: () => showMenuAt(
+                                    context,
+                                    _orders(pods, show.id, prefs),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        prefs.order.label,
+                                        style: context.note,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        CupertinoIcons.arrow_up_arrow_down,
+                                        size: 13,
+                                        color: c.dim,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                      ),
+                      if (all.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.all(36),
+                          child: Center(
+                            child: _problem == null && _show == null
+                                ? const CupertinoActivityIndicator()
+                                : Text(
+                                    _problem ?? 'No episodes yet.',
+                                    textAlign: TextAlign.center,
+                                    style: context.small.copyWith(color: c.dim),
+                                  ),
+                          ),
+                        ),
+                    ],
                   ),
-                MenuItem(
-                  _oldFirst ? 'Newest First' : 'Oldest First',
-                  () => setState(() => _oldFirst = !_oldFirst),
-                  icon: CupertinoIcons.arrow_up_arrow_down,
-                  apart: true,
                 ),
-                if (show.link.isNotEmpty)
-                  MenuItem(
-                    'Open Website',
-                    () => launchUrl(
-                      Uri.parse(show.link),
-                      mode: LaunchMode.externalApplication,
+                SliverList.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (_, i) => switch (rows[i]) {
+                    final Episode e => EpisodeTile(
+                      e,
+                      key: ValueKey(e.id),
+                      art: false,
+                      from: 'show:${show.id}',
+                      selection: _selection,
                     ),
-                    icon: CupertinoIcons.globe,
+                    final title => Padding(
+                      padding: EdgeInsets.fromLTRB(20, i == 0 ? 0 : 22, 20, 6),
+                      child: Text(
+                        '$title',
+                        style: context.note.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  },
+                ),
+                if (away > 0)
+                  SliverToBoxAdapter(
+                    child: Tap(
+                      padding: const EdgeInsets.all(18),
+                      onTap: () =>
+                          pods.choose(show.id, Pref.showArchived, true),
+                      child: Text(
+                        'Show $away archived',
+                        style: context.small.copyWith(color: c.dim),
+                      ),
+                    ),
                   ),
+                const SliverSafeArea(
+                  top: false,
+                  sliver: SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+                ),
               ],
             ),
           ),
-          child: CustomScrollView(
-            slivers: [
-              SliverSafeArea(
-                bottom: false,
-                sliver: SliverList.list(
-                  children: [
-                    const SizedBox(height: 14),
-                    SizedBox(
-                      height: 200,
-                      child: CoverView(
-                        pods.art(show),
-                        title: show.title,
-                        square: true,
-                        radius: 8,
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
-                      child: Column(
-                        children: [
-                          Text(
-                            show.title,
-                            textAlign: TextAlign.center,
-                            style: context.headline.copyWith(fontSize: 25),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            show.author,
-                            textAlign: TextAlign.center,
-                            style: context.small.copyWith(color: c.dim),
-                          ),
-                          const SizedBox(height: 16),
-                          if (show.source != ShowSource.server)
-                            PillButton(
-                              follows ? 'Following' : 'Follow',
-                              icon: follows
-                                  ? CupertinoIcons.checkmark
-                                  : CupertinoIcons.plus,
-                              quiet: follows,
-                              busy: _busy,
-                              onTap: () => _follow(pods, show, follows),
-                            ),
-                          const SizedBox(height: 16),
-                        ],
-                      ),
-                    ),
-                    if (show.about.isNotEmpty)
-                      LongText(plain(show.about), lines: 3),
-                    if ((_page?.episodes.length ?? 0) > 20)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-                        child: CupertinoSearchTextField(
-                          controller: _text,
-                          placeholder: 'Search Episodes',
-                          style: context.body,
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
-                    SectionTitle(switch (_filter) {
-                      _Filter.all => 'Episodes',
-                      _Filter.unplayed => 'Unplayed',
-                      _Filter.downloaded => 'Downloaded',
-                    }, top: 18),
-                    if (_page == null)
-                      Padding(
-                        padding: const EdgeInsets.all(36),
-                        child: Center(
-                          child: _problem == null
-                              ? const CupertinoActivityIndicator()
-                              : Text(
-                                  _problem!,
-                                  textAlign: TextAlign.center,
-                                  style: context.small.copyWith(color: c.dim),
-                                ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              SliverList.builder(
-                itemCount: list.length,
-                itemBuilder: (_, i) =>
-                    EpisodeTile(list[i], key: ValueKey(list[i].id), art: false),
-              ),
-              const SliverSafeArea(
-                top: false,
-                sliver: SliverPadding(padding: EdgeInsets.only(bottom: 24)),
-              ),
-            ],
-          ),
         );
       },
+    );
+  }
+
+  Widget _head(Show show, bool follows) {
+    final c = context.colors;
+    final about = [
+      if (show.category.isNotEmpty) show.category,
+      if (_rating case final r?)
+        '★ ${r.$1.toStringAsFixed(1)} (${thousands(r.$2)})',
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 20, 28, 16),
+      child: Column(
+        children: [
+          Text(
+            show.title,
+            textAlign: TextAlign.center,
+            style: context.headline.copyWith(fontSize: 25),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            show.author,
+            textAlign: TextAlign.center,
+            style: context.small.copyWith(color: c.dim),
+          ),
+          if (about.isNotEmpty)
+            Tap(
+              padding: const EdgeInsets.only(top: 5),
+              onTap: _rating == null
+                  ? null
+                  : () => showSheet<void>(
+                      context,
+                      (_) => RateSheet(show),
+                      height: .42,
+                    ),
+              child: Text(about.join('  '), style: context.note),
+            ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (show.source != ShowSource.server)
+                PillButton(
+                  follows ? 'Following' : 'Follow',
+                  icon: follows
+                      ? CupertinoIcons.checkmark
+                      : CupertinoIcons.plus,
+                  quiet: follows,
+                  busy: _busy,
+                  onTap: () => _follow(show, follows),
+                ),
+              if (follows) ...[
+                const SizedBox(width: 10),
+                Tap(
+                  label: 'Settings for this show',
+                  onTap: () => showPages(context, ShowSettings(show)),
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: c.fill,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(CupertinoIcons.gear, size: 21, color: c.ink),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<MenuItem> _orders(Podcasts pods, String id, ShowPrefs prefs) => [
+    for (final o in EpisodeOrder.shown)
+      MenuItem(
+        o.label,
+        () => pods.choose(id, Pref.order, o.index),
+        checked: prefs.order == o,
+      ),
+    for (final g in Grouping.values)
+      MenuItem(
+        g == Grouping.none ? 'No Groups' : 'Group by ${g.label}',
+        () => pods.choose(id, Pref.group, g.index),
+        checked: prefs.group == g,
+        apart: g == Grouping.none,
+      ),
+  ];
+
+  List<MenuItem> _menu(
+    Podcasts pods,
+    Show show,
+    List<Episode> list,
+    List<Episode> all,
+  ) {
+    final prefs = pods.prefs(show.id);
+    final played = [
+      for (final e in list)
+        if (pods.state(e.id).played && !pods.state(e.id).archived) e,
+    ];
+    final unplayed = [
+      for (final e in list)
+        if (!pods.state(e.id).played) e,
+    ];
+    return [
+      if (list.isNotEmpty)
+        MenuItem(
+          'Select Episodes',
+          _selection.start,
+          icon: CupertinoIcons.checkmark_circle,
+        ),
+      if (unplayed.isNotEmpty)
+        MenuItem('Mark All as Played', () async {
+          if (await confirm(
+                context,
+                'Mark ${plural(unplayed.length, 'episode')} as played?',
+                'All of ${show.title} that is listed here.',
+                'Mark as Played',
+              ) &&
+              mounted) {
+            markPlayed(context, unplayed, true);
+          }
+        }, icon: CupertinoIcons.checkmark_alt),
+      if (played.isNotEmpty)
+        MenuItem(
+          'Archive All Played',
+          () => pods.archive(played, true),
+          icon: CupertinoIcons.archivebox,
+        ),
+      if (all.any((e) => pods.state(e.id).archived))
+        MenuItem(
+          prefs.showArchived ? 'Hide Archived' : 'Show Archived',
+          () => pods.choose(show.id, Pref.showArchived, !prefs.showArchived),
+          icon: prefs.showArchived
+              ? CupertinoIcons.eye_slash
+              : CupertinoIcons.eye,
+        ),
+      if (show.source == ShowSource.pocketcasts || show.link.isNotEmpty)
+        MenuItem(
+          'Share…',
+          () => shareText(
+            context,
+            show.source == ShowSource.pocketcasts
+                ? PocketCasts.linkTo(show)
+                : show.link,
+          ),
+          icon: CupertinoIcons.share,
+          apart: true,
+        ),
+      if (show.link.isNotEmpty)
+        MenuItem(
+          'Open Website',
+          () => openLink(show.link),
+          icon: CupertinoIcons.globe,
+        ),
+      if (show.support.isNotEmpty)
+        MenuItem(
+          'Support the Show',
+          () => openLink(show.support),
+          icon: CupertinoIcons.heart,
+        ),
+      if (pods.followsShow(show))
+        MenuItem(
+          'Settings…',
+          () => showPages(context, ShowSettings(show)),
+          icon: CupertinoIcons.gear,
+          apart: true,
+        ),
+    ];
+  }
+}
+
+/// Stars for a show, given on Pocket Casts.
+class RateSheet extends StatefulWidget {
+  const RateSheet(this.show, {super.key});
+  final Show show;
+  @override
+  State<RateSheet> createState() => _RateSheetState();
+}
+
+class _RateSheetState extends State<RateSheet> {
+  int _stars = 0;
+  bool _asked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final p = App.of(context).podcasts.pocketCasts;
+    if (_asked || !p.isSignedIn) return;
+    _asked = true;
+    unawaited(
+      p.myRating(widget.show.id).then((n) {
+        if (mounted && _stars == 0) setState(() => _stars = n);
+      }, onError: (_) {}),
+    );
+  }
+
+  Future<void> _give(int n) async {
+    final before = _stars;
+    setState(() => _stars = n);
+    try {
+      await App.of(context).podcasts.pocketCasts.rate(widget.show.id, n);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _stars = before);
+      say(context, '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = App.of(context).podcasts.pocketCasts.isSignedIn;
+    return Column(
+      children: [
+        const SheetBar('Rate This Show'),
+        const SizedBox(height: 18),
+        Text(
+          widget.show.title,
+          textAlign: TextAlign.center,
+          style: context.section,
+        ),
+        const SizedBox(height: 18),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var i = 1; i <= 5; i++)
+              IconTap(
+                i <= _stars ? CupertinoIcons.star_fill : CupertinoIcons.star,
+                label: plural(i, 'star'),
+                size: 32,
+                room: 52,
+                onTap: signedIn ? () => _give(i) : null,
+              ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(40, 16, 40, 0),
+          child: Text(
+            signedIn
+                ? 'Goes to Pocket Casts, which takes ratings once you have '
+                      'heard a little of the show.'
+                : 'Sign in to Pocket Casts in Settings to rate it too.',
+            textAlign: TextAlign.center,
+            style: context.note.copyWith(height: 1.4),
+          ),
+        ),
+      ],
     );
   }
 }
 
 /// An episode with its notes.
 class EpisodePage extends StatefulWidget {
-  const EpisodePage(this.episode, {super.key});
+  const EpisodePage(this.episode, {super.key, this.from});
   final Episode episode;
+
+  /// The list to go on with, see Podcasts.listOf.
+  final String? from;
   @override
   State<EpisodePage> createState() => _EpisodePageState();
 }
@@ -581,7 +789,15 @@ class _EpisodePageState extends State<EpisodePage> {
         final key = 'episode:${_e.id}';
         final kept = app.downloads.has(key), on = app.downloads.progress(key);
         final report = pods.report(_e.id), step = pods.steps[_e.id];
-        final notes = plain(_e.notes);
+        final notes = plain(_e.notes), marks = pods.bookmarksOf(_e.id);
+        final facts = [
+          episodeLine(pods, _e),
+          if (_e.season > 0 && _e.number > 0)
+            'Season ${_e.season}, episode ${_e.number}'
+          else if (_e.number > 0)
+            'Episode ${_e.number}',
+          if (_e.size > 0) bytes(_e.size),
+        ];
         return CupertinoPageScaffold(
           navigationBar: CupertinoNavigationBar(
             previousPageTitle: 'Back',
@@ -619,7 +835,7 @@ class _EpisodePageState extends State<EpisodePage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(episodeLine(pods, _e), style: context.note),
+                        for (final f in facts) Text(f, style: context.note),
                         if (show != null)
                           Tap(
                             onTap: () => push(context, ShowScreen(show)),
@@ -643,15 +859,16 @@ class _EpisodePageState extends State<EpisodePage> {
                     child: PillButton(
                       now && p.playing
                           ? 'Pause'
-                          : s.seconds > 0
+                          : s.isPartly
                           ? 'Continue'
                           : 'Play',
                       icon: now && p.playing
                           ? CupertinoIcons.pause_fill
                           : CupertinoIcons.play_fill,
                       wide: true,
-                      onTap: () =>
-                          now ? p.toggle() : unawaited(p.playEpisode(_e)),
+                      onTap: () => now
+                          ? p.toggle()
+                          : unawaited(p.playEpisode(_e, from: widget.from)),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -680,12 +897,66 @@ class _EpisodePageState extends State<EpisodePage> {
                   ),
                 ],
               ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    IconTap(
+                      s.starred
+                          ? CupertinoIcons.star_fill
+                          : CupertinoIcons.star,
+                      label: s.starred ? 'Remove star' : 'Star',
+                      size: 22,
+                      onTap: () => pods.star(_e, !s.starred),
+                    ),
+                    IconTap(
+                      pods.isQueued(_e.id)
+                          ? CupertinoIcons.text_badge_minus
+                          : CupertinoIcons.text_append,
+                      label: pods.isQueued(_e.id)
+                          ? 'Remove from Up Next'
+                          : 'Add to Up Next',
+                      size: 22,
+                      onTap: () => pods.isQueued(_e.id)
+                          ? pods.unqueue(_e)
+                          : pods.queue(_e, 'last'),
+                    ),
+                    IconTap(
+                      s.played
+                          ? CupertinoIcons.checkmark_circle_fill
+                          : CupertinoIcons.checkmark_circle,
+                      label: s.played ? 'Mark as unplayed' : 'Mark as played',
+                      size: 22,
+                      onTap: () => markPlayed(context, [_e], !s.played),
+                    ),
+                    IconTap(
+                      s.archived
+                          ? CupertinoIcons.archivebox_fill
+                          : CupertinoIcons.archivebox,
+                      label: s.archived ? 'Unarchive' : 'Archive',
+                      size: 22,
+                      onTap: () => archive(context, [_e], !s.archived),
+                    ),
+                    if (addressOf(pods, _e) case final address?)
+                      Builder(
+                        builder: (context) => IconTap(
+                          CupertinoIcons.share,
+                          label: 'Share',
+                          size: 22,
+                          onTap: () =>
+                              shareText(context, '${_e.title}\n$address'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
               if (report != null || step != null)
                 Tap(
                   onTap: () =>
                       showSheet<void>(context, (_) => AdSheet(_e), height: .7),
                   child: Padding(
-                    padding: const EdgeInsets.only(top: 14),
+                    padding: const EdgeInsets.only(top: 10),
                     child: Row(
                       children: [
                         Icon(CupertinoIcons.scissors, size: 17, color: c.dim),
@@ -705,11 +976,37 @@ class _EpisodePageState extends State<EpisodePage> {
                     ),
                   ),
                 ),
+              if (marks.isNotEmpty) ...[
+                const SizedBox(height: 22),
+                Text(
+                  'Bookmarks',
+                  style: context.section.copyWith(fontSize: 19),
+                ),
+                for (final m in marks)
+                  Tap(
+                    onTap: () => p.playEpisode(_e, at: m.seconds.toDouble()),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(m.title, style: context.body)),
+                          const SizedBox(width: 12),
+                          Text(
+                            clock(m.seconds.toDouble()),
+                            style: context.note,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
               const SizedBox(height: 22),
               if (notes.isNotEmpty)
                 NotesText(notes, onTime: (t) => p.playEpisode(_e, at: t))
               else if (!_ready)
-                const CupertinoActivityIndicator(),
+                const CupertinoActivityIndicator()
+              else
+                Text('This episode has no notes.', style: context.note),
             ],
           ),
         );
@@ -720,9 +1017,10 @@ class _EpisodePageState extends State<EpisodePage> {
 
 /// Notes whose addresses open, and whose times play from there.
 class NotesText extends StatefulWidget {
-  const NotesText(this.text, {super.key, required this.onTime});
+  const NotesText(this.text, {super.key, required this.onTime, this.color});
   final String text;
   final ValueChanged<double> onTime;
+  final Color? color;
   @override
   State<NotesText> createState() => _NotesTextState();
 }
@@ -758,9 +1056,7 @@ class _NotesTextState extends State<NotesText> {
       _taps.add(tap);
       tap.onTap = () {
         if (m[1] case final url?) {
-          unawaited(
-            launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-          );
+          unawaited(openLink(url));
         } else {
           widget.onTime(
             m[2]!.split(':').fold(0, (n, p) => n * 60 + int.parse(p)),
@@ -778,7 +1074,11 @@ class _NotesTextState extends State<NotesText> {
     spans.add(TextSpan(text: widget.text.substring(at)));
     return Text.rich(
       TextSpan(children: spans),
-      style: context.body.copyWith(fontSize: 16, height: 1.45),
+      style: context.body.copyWith(
+        fontSize: 16,
+        height: 1.45,
+        color: widget.color,
+      ),
     );
   }
 }

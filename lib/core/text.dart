@@ -61,8 +61,18 @@ String day(DateTime d, {DateTime? now}) {
   return d.year == t.year ? text : '$text ${d.year}';
 }
 
+/// The same within a sentence: `today`, `12 March`.
+String dayWithin(DateTime d) {
+  final t = day(d);
+  return t == 'Today' || t == 'Yesterday' ? t.toLowerCase() : t;
+}
+
 String plural(int n, String one, [String? many]) =>
     n == 1 ? '1 $one' : '$n ${many ?? '${one}s'}';
+
+/// `1,234`.
+String thousands(int n) =>
+    '$n'.replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
 
 /// The text of a description, with its paragraphs kept.
 String plain(String source) {

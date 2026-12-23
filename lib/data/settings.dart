@@ -5,6 +5,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/foundation.dart';
 
 import '../core/models.dart';
+import '../podcasts/choices.dart';
 import 'storage.dart';
 
 /// How the player is painted. Each look uses one ink on one ground.
@@ -40,16 +41,6 @@ enum BookSort {
   series('Series');
 
   const BookSort(this.label);
-  final String label;
-}
-
-/// Which episodes come to the device by themselves.
-enum KeepOffline {
-  nothing('Nothing'),
-  upNext('Up Next'),
-  latest('New Releases');
-
-  const KeepOffline(this.label);
   final String label;
 }
 
@@ -111,9 +102,16 @@ class Settings extends ChangeNotifier {
   PlayerLook get look => _name('look', PlayerLook.values, PlayerLook.match);
   set look(PlayerLook v) => _set('look', v.name);
   int get back => _get('back', 15);
-  set back(int v) => _set('back', v);
+  set back(int v) {
+    if (v != back) untold = [...untold, 'back'];
+    _set('back', v);
+  }
+
   int get forward => _get('forward', 15);
-  set forward(int v) => _set('forward', v);
+  set forward(int v) {
+    if (v != forward) untold = [...untold, 'forward'];
+    _set('forward', v);
+  }
 
   /// The scrubber and the lock screen show the whole book, not the chapter.
   bool get whole => _get('whole', false);
@@ -121,13 +119,14 @@ class Settings extends ChangeNotifier {
   double get volume => _number('volume', 1);
   set volume(double v) => _set('volume', v);
 
-  /// Speeds are kept for each book and show, then for each kind.
-  double speed(String? key, {bool podcast = false}) {
-    final own = (_values['speeds'] as Json?)?[key] as num?;
-    return own?.toDouble() ??
-        _number(podcast ? 'podcastSpeed' : 'bookSpeed', 1);
+  /// Books keep theirs one by one. Shows have theirs in Podcasts.prefs.
+  double bookSpeed(String book) {
+    final own = (_values['speeds'] as Json?)?[book] as num?;
+    return own?.toDouble() ?? usualSpeed(podcast: false);
   }
 
+  double usualSpeed({required bool podcast}) =>
+      _number(podcast ? 'podcastSpeed' : 'bookSpeed', 1);
   void setSpeed(String key, double v) =>
       _set('speeds', {...?(_values['speeds'] as Json?), key: v});
   void setUsualSpeed(double v, {required bool podcast}) =>
@@ -170,15 +169,80 @@ class Settings extends ChangeNotifier {
   set skipPromos(bool v) => _set('skipPromos', v);
   bool get secondCopy => _get('secondCopy', true);
   set secondCopy(bool v) => _set('secondCopy', v);
-  KeepOffline get keep =>
-      _name('keep', KeepOffline.values, KeepOffline.nothing);
-  set keep(KeepOffline v) => _set('keep', v.name);
-  int get keepCount => _get('keepCount', 5);
-  set keepCount(int v) => _set('keepCount', v);
-  bool get deletePlayed => _get('deletePlayed', true);
-  set deletePlayed(bool v) => _set('deletePlayed', v);
 
-  /// Sends places and played marks to Pocket Casts too.
-  bool get twoWay => _get('twoWay', false);
-  set twoWay(bool v) => _set('twoWay', v);
+  /// How many of Up Next are kept offline.
+  int get keepUpNext => _get('keepUpNext', 0);
+  set keepUpNext(int v) => _set('keepUpNext', v);
+
+  /// Automatic downloads wait for a network that costs nothing.
+  bool get wifiOnly => _get('wifiOnly', true);
+  set wifiOnly(bool v) => _set('wifiOnly', v);
+
+  AfterPlayed get afterPlayed =>
+      _name('afterPlayed', AfterPlayed.values, AfterPlayed.atOnce);
+  set afterPlayed(AfterPlayed v) => _set('afterPlayed', v.name);
+  Inactive get inactive => _name('inactive', Inactive.values, Inactive.never);
+  set inactive(Inactive v) => _set('inactive', v.name);
+  bool get archiveStarred => _get('archiveStarred', false);
+  set archiveStarred(bool v) => _set('archiveStarred', v);
+
+  Trim get trim => _name('trim', Trim.values, Trim.off);
+  set trim(Trim v) => _set('trim', v.name);
+  bool get boost => _get('boost', false);
+  set boost(bool v) => _set('boost', v);
+
+  /// Goes back a little after a long pause.
+  bool get rewinds => _get('rewinds', true);
+  set rewinds(bool v) => _set('rewinds', v);
+
+  /// Goes on with the list an episode came from once Up Next is empty.
+  bool get autoplay => _get('autoplay', true);
+  set autoplay(bool v) => _set('autoplay', v);
+
+  ShowOrder get showOrder =>
+      _name('showOrder', ShowOrder.values, ShowOrder.title);
+  set showOrder(ShowOrder v) {
+    if (v != showOrder) untold = [...untold, 'order'];
+    _set('showOrder', v.name);
+  }
+
+  Badges get badges => _name('badges', Badges.values, Badges.unplayed);
+  set badges(Badges v) => _set('badges', v.name);
+  bool get showList => _get('showList', false);
+  set showList(bool v) => _set('showList', v);
+
+  /// Tells of new episodes of the shows that have it switched on.
+  bool get notify => _get('notify', false);
+  set notify(bool v) => _set('notify', v);
+
+  /// The last words searched for, newest first.
+  List<String> get searches => _get<List>('searches', const []).cast<String>();
+  void searched(String words) {
+    if (words.length < 2) return;
+    _set(
+      'searches',
+      [
+        words,
+        for (final s in searches)
+          if (s.toLowerCase() != words.toLowerCase()) s,
+      ].take(8).toList(),
+    );
+  }
+
+  void forgetSearches() => _set('searches', null);
+
+  /// Empty for the device's own country.
+  String get region => _get('region', '');
+  set region(String v) => _set('region', v);
+
+  /// Takes over what was chosen on another device.
+  void heard({int? back, int? forward, ShowOrder? order}) {
+    if (back != null && back > 0) _set('back', back);
+    if (forward != null && forward > 0) _set('forward', forward);
+    if (order != null) _set('showOrder', order.name);
+  }
+
+  /// What Pocket Casts has not heard yet: `back`, `forward` and `order`.
+  List<String> get untold => _get<List>('untold', const []).cast<String>();
+  set untold(List<String> v) => _set('untold', v.isEmpty ? null : v);
 }

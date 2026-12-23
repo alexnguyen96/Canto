@@ -16,6 +16,7 @@ import 'book_page.dart';
 import 'home.dart';
 import 'paint.dart';
 import 'player_sheets.dart';
+import 'episodes.dart';
 import 'podcast_pages.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -226,7 +227,7 @@ class _Title extends StatelessWidget {
         final kept = app.downloads.has('episode:${episode.id}');
         return [
           MenuItem(
-            'Show Notes',
+            'Go to Episode',
             () => leaveFor(EpisodePage(episode)),
             icon: CupertinoIcons.doc_text,
           ),
@@ -240,17 +241,49 @@ class _Title extends StatelessWidget {
             starred ? 'Remove Star' : 'Star',
             () => app.podcasts.star(episode, !starred),
             icon: starred ? CupertinoIcons.star_slash : CupertinoIcons.star,
+            apart: true,
           ),
+          MenuItem(
+            'Add Bookmark',
+            () => markHere(context, p),
+            icon: CupertinoIcons.bookmark,
+          ),
+          MenuItem(
+            'Add to Playlist…',
+            () => addToPlaylist(context, [episode]),
+            icon: CupertinoIcons.text_badge_plus,
+          ),
+          if (addressOf(app.podcasts, episode) case final address?) ...[
+            MenuItem(
+              'Share Episode…',
+              () => shareText(context, '${episode.title}\n$address'),
+              icon: CupertinoIcons.share,
+            ),
+            if (addressOf(app.podcasts, episode, p.position.value)
+                case final here? when here != address)
+              MenuItem(
+                'Share from ${clock(p.position.value)}…',
+                () => shareText(context, '${episode.title}\n$here'),
+                icon: CupertinoIcons.clock,
+              ),
+          ],
           if (!kept)
             MenuItem(
               'Download and Check for Ads',
-              () => app.podcasts.download(episode),
+              () => fetchEpisode(context, episode),
               icon: CupertinoIcons.cloud_download,
+              apart: true,
             ),
           MenuItem(
             'Mark as Played',
             p.markPlayed,
             icon: CupertinoIcons.checkmark_circle,
+            apart: kept,
+          ),
+          MenuItem(
+            'Archive',
+            () => archive(context, [episode], true),
+            icon: CupertinoIcons.archivebox,
           ),
           look,
           close,
@@ -493,7 +526,7 @@ class _Tools extends StatelessWidget {
               builder: (context) => Tap(
                 label: 'Sleep timer',
                 minSize: 44,
-                onTap: () => showMenuAt(context, _sleep(p)),
+                onTap: () => showMenuAt(context, _sleep(context, p)),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -510,9 +543,11 @@ class _Tools extends StatelessWidget {
                         child: ValueListenableBuilder(
                           valueListenable: p.position,
                           builder: (context, _, _) => Text(
-                            p.sleepLeft == null
-                                ? 'End'
-                                : clock(p.sleepLeft!.inSeconds.toDouble()),
+                            p.sleepLeft != null
+                                ? clock(p.sleepLeft!.inSeconds.toDouble())
+                                : p.sleepIn > 1
+                                ? '${p.sleepIn}'
+                                : 'End',
                             style: context.note.copyWith(
                               color: c.ink,
                               fontFeatures: const [
@@ -573,38 +608,72 @@ class _Tools extends StatelessWidget {
           action: 'Set',
         );
         final v = double.tryParse((t ?? '').replaceAll(',', '.'));
-        if (v != null) p.setSpeed(v.clamp(.5, 4));
+        if (v != null) p.setSpeed(v.clamp(.5, 5));
       }),
-      MenuItem(
-        p.isPodcast
-            ? 'Use ${speedLabel(p.speed)} for All Podcasts'
-            : 'Use ${speedLabel(p.speed)} for All Books',
-        () => p.settings.setUsualSpeed(p.speed, podcast: p.isPodcast),
-        apart: true,
-      ),
+      p.isPodcast
+          ? MenuItem(
+              'Trim Silence and More…',
+              () => openEffects(context, p),
+              icon: CupertinoIcons.waveform,
+              apart: true,
+            )
+          : MenuItem(
+              'Use ${speedLabel(p.speed)} for All Books',
+              () => p.settings.setUsualSpeed(p.speed, podcast: false),
+              apart: true,
+            ),
     ];
   }
 }
 
-List<MenuItem> _sleep(Player p) => [
-  for (final m in const [5, 10, 15, 30, 45, 60])
-    MenuItem(
-      plural(m, 'minute'),
-      () => p.setSleep(SleepTimer.minutes(m)),
-      checked: p.sleep?.minutes == m && !p.sleep!.endOfChapter,
+List<MenuItem> _sleep(BuildContext context, Player p) {
+  final now = p.sleep, episodes = p.isPodcast;
+  MenuItem ends(String title, SleepTimer t) => MenuItem(
+    title,
+    () => p.setSleep(t),
+    checked:
+        now != null &&
+        now.minutes == 0 &&
+        now.episodes == t.episodes &&
+        now.chapters == t.chapters,
+  );
+  return [
+    if (now != null) ...[
+      if (p.sleepAt != null)
+        MenuItem(
+          'Add 5 Minutes',
+          () => p.sleepLater(5),
+          icon: CupertinoIcons.plus,
+        ),
+      MenuItem('Turn Off', () => p.setSleep(null), icon: CupertinoIcons.xmark),
+    ],
+    for (final (i, m) in const [5, 10, 15, 30, 45, 60].indexed)
+      MenuItem(
+        plural(m, 'minute'),
+        () => p.setSleep(SleepTimer.minutes(m)),
+        checked: now?.minutes == m,
+        apart: i == 0 && now != null,
+      ),
+    MenuItem('Other…', () async {
+      final t = await ask(
+        context,
+        'Sleep Timer',
+        hint: 'Minutes',
+        action: 'Start',
+      );
+      final m = int.tryParse(t ?? '');
+      if (m != null && m > 0) p.setSleep(SleepTimer.minutes(m.clamp(1, 600)));
+    }),
+    if (p.chapter != null) ends('End of Chapter', const SleepTimer.chapters(1)),
+    if (p.chapters.length > 2)
+      ends('After 2 Chapters', const SleepTimer.chapters(2)),
+    ends(
+      episodes ? 'End of Episode' : 'End of Book',
+      const SleepTimer.episodes(1),
     ),
-  MenuItem(
-    p.chapter != null
-        ? 'End of Chapter'
-        : p.isPodcast
-        ? 'End of Episode'
-        : 'End of Book',
-    () => p.setSleep(const SleepTimer.chapter()),
-    checked: p.sleep?.endOfChapter ?? false,
-  ),
-  if (p.sleep != null)
-    MenuItem('Turn Off', () => p.setSleep(null), apart: true),
-];
+    if (episodes) ends('After 2 Episodes', const SleepTimer.episodes(2)),
+  ];
+}
 
 /// Says for a moment that an ad was passed over, and takes it back.
 class SkippedPill extends StatelessWidget {

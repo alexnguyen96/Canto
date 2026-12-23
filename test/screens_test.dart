@@ -6,11 +6,17 @@ import 'package:canto/app.dart';
 import 'package:canto/core/models.dart';
 import 'package:canto/data/settings.dart';
 import 'package:canto/main.dart';
+import 'package:canto/podcasts/choices.dart';
 import 'package:canto/podcasts/models.dart';
 import 'package:canto/reader/curl.dart';
 import 'package:canto/ui/book_page.dart';
 import 'package:canto/ui/library_page.dart';
 import 'package:canto/ui/player.dart';
+import 'package:canto/ui/discover_page.dart';
+import 'package:canto/ui/episode_lists.dart';
+import 'package:canto/ui/episodes.dart';
+import 'package:canto/ui/player_sheets.dart';
+import 'package:canto/ui/playlist_pages.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/podcasts_page.dart';
 import 'package:canto/ui/reader.dart';
@@ -18,6 +24,7 @@ import 'package:canto/ui/reader_sheets.dart';
 import 'package:canto/ui/reading_now.dart';
 import 'package:canto/ui/search_page.dart';
 import 'package:canto/ui/settings_page.dart';
+import 'package:canto/ui/stats_page.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/rendering.dart';
@@ -108,6 +115,9 @@ Future<void> _end(WidgetTester t) async {
   await t.pump(const Duration(minutes: 5));
 }
 
+List<Episode> get _fresh =>
+    _app.podcasts.episodesOf(_app.podcasts.playlists.first);
+
 Book _book(String id) => _app.library.books.firstWhere((b) => b.remote == id);
 
 void main() {
@@ -162,7 +172,10 @@ void main() {
     _app.settings.theme = ThemeMode.dark;
     await _show(t);
     await _shoot(t, 'night-1-now');
-    final e = _app.podcasts.newReleases.first;
+    for (final e in _fresh.reversed) {
+      _app.podcasts.queue(e, 'next');
+    }
+    final e = _fresh.first;
     await t.runAsync(() => _app.player.playEpisode(e));
     await _settle(t);
     unawaited(openPlayer(t.element(find.byType(ReadingNow))));
@@ -171,6 +184,132 @@ void main() {
     await _settle(t);
     expect(find.text('Hear it'), findsOneWidget);
     await _shoot(t, 'night-2-player');
+
+    await t.tap(find.bySemanticsLabel('Sleep timer'));
+    await _settle(t);
+    await _shoot(t, 'night-3-sleep');
+    await t.tap(find.text('After 2 Episodes'));
+    await _settle(t);
+    expect(_app.player.sleep?.episodes, 2);
+
+    await t.tap(find.bySemanticsLabel('Speed'));
+    await _settle(t);
+    await t.tap(find.text('Trim Silence and More…'));
+    await _settle(t);
+    await t.tap(find.text('This Show'));
+    await _settle(t);
+    expect(_app.podcasts.prefs(e.show).ownEffects, isTrue);
+    await _shoot(t, 'night-4-effects');
+    await t.tap(find.text('Done'));
+    await _settle(t);
+
+    _app.podcasts.mark(e, 75, 'Where the lamp speaks');
+    unawaited(openContents(t.element(find.byType(PlayerScreen)), _app.player));
+    await _settle(t);
+    for (final tab in ['Chapters', 'Up Next', 'Bookmarks', 'Notes']) {
+      await t.tap(find.text(tab).last);
+      await _settle(t);
+      await _shoot(t, 'night-5-${tab.toLowerCase().replaceAll(' ', '')}');
+    }
+    expect(find.textContaining('Tonight'), findsOneWidget);
+    await _end(t);
+  });
+
+  for (final (label, size) in [('phone', _phone), ('mac', _mac)]) {
+    testWidgets('podcast pages, $label', (t) async {
+      await _start(t, size: size);
+      final pods = _app.podcasts, night = pods.shows[1];
+      pods
+        ..saveFolder(
+          const Folder(id: 'f1', name: 'Evenings'),
+          pods.shows.take(2).map((s) => s.id),
+        )
+        ..queueAll(_fresh, 'last')
+        ..star(_fresh[1], true)
+        ..setPlayed(_fresh[2], true)
+        ..mark(_fresh[3], 754, 'A letter worth hearing twice');
+      final now = DateTime.now();
+      for (var i = 0; i < 160; i++) {
+        final d = now.subtract(Duration(days: i));
+        if (i % 6 == 5) continue;
+        pods.stats.listened(
+          pods.shows[i % 3].id,
+          (i * 977) % 7200,
+          (i * 977) % 7200 * 1.3,
+          now: d,
+        );
+      }
+      await _show(t, const PodcastsPage());
+      expect(find.text('New Releases'), findsOneWidget);
+      await _shoot(t, 'pod-$label-1-home');
+      _app.settings.showList = true;
+      await _show(t, const FolderPage('f1'));
+      expect(find.text('Evenings'), findsWidgets);
+      await _shoot(t, 'pod-$label-2-folder');
+      await _show(t, PlaylistPage(pods.playlists.first.id));
+      await _shoot(t, 'pod-$label-3-playlist');
+      await t.tap(find.text('Edit'));
+      await _settle(t);
+      expect(find.textContaining('right now'), findsNothing);
+      await _shoot(t, 'pod-$label-4-edit');
+      await t.tap(find.text('Save'));
+      await _settle(t);
+      await _show(t, const UpNextPage());
+      await _shoot(t, 'pod-$label-5-upnext');
+      await _show(t, const YourEpisodes());
+      await _shoot(t, 'pod-$label-6-yours');
+      await _show(t, const BookmarksPage());
+      expect(find.text('12:34'), findsOneWidget);
+      await _shoot(t, 'pod-$label-7-bookmarks');
+      await _show(t, const StatsPage());
+      expect(find.text('Top Shows'), findsOneWidget);
+      await _shoot(t, 'pod-$label-8-stats');
+      await _show(t, const DownloadsPage());
+      expect(find.text('Nothing here'), findsOneWidget);
+      await _show(t, const HistoryPage());
+      await _show(t, const StarredPage());
+      expect(find.byType(EpisodeTile), findsOneWidget);
+
+      pods.choose(night.id, Pref.group, Grouping.unplayed.index);
+      await _show(t, ShowScreen(night));
+      await _shoot(t, 'pod-$label-9-show');
+      await t.tap(find.bySemanticsLabel('Settings for this show'));
+      await _settle(t);
+      await t.tap(find.text('Own Speed and Effects'));
+      await _settle(t);
+      await _shoot(t, 'pod-$label-10-settings');
+      await _end(t);
+    });
+  }
+
+  testWidgets('swiping and picking episodes', (t) async {
+    await _start(t);
+    final pods = _app.podcasts, list = [..._fresh];
+    await _show(t, PlaylistPage(pods.playlists.first.id));
+    final tile = find.byType(EpisodeTile);
+    // A short way to the right puts it next, further puts it last.
+    await t.drag(tile.at(0), const Offset(100, 0));
+    await _settle(t);
+    expect(pods.upNext.single.id, list[0].id);
+    await t.drag(tile.at(1), const Offset(190, 0));
+    await _settle(t);
+    expect(pods.upNext.last.id, list[1].id);
+    await t.drag(tile.at(2), const Offset(-100, 0));
+    await _settle(t);
+    expect(pods.state(list[2].id).archived, isTrue);
+    expect(pods.episodesOf(pods.playlists.first), hasLength(list.length - 1));
+
+    await t.tap(find.bySemanticsLabel('More'));
+    await _settle(t);
+    await t.tap(find.text('Select Episodes'));
+    await _settle(t);
+    await t.tap(find.text('Select All'));
+    await _settle(t);
+    await _shoot(t, 'page-select');
+    await t.tap(find.bySemanticsLabel('Mark as played'));
+    await _settle(t);
+    expect(pods.state(list[0].id).played, isTrue);
+    expect(find.text('Nothing here'), findsOneWidget);
     await _end(t);
   });
 
@@ -186,12 +325,19 @@ void main() {
     await _show(t, ShowScreen(show));
     expect(find.text('Following'), findsOneWidget);
     await _shoot(t, 'page-show');
-    await _show(t, EpisodePage(_app.podcasts.newReleases.first));
+    await _show(t, EpisodePage(_fresh.first));
     expect(find.textContaining('Tonight'), findsOneWidget);
     await _shoot(t, 'page-episode');
     await _show(t, const DiscoverPage());
-    expect(find.text('Most Played'), findsOneWidget);
+    expect(find.text('Trending'), findsOneWidget);
+    expect(find.text('Paid For'), findsNothing);
     await _shoot(t, 'page-discover');
+    await t.tap(find.text('Trending'));
+    await _settle(t, 10);
+    expect(find.text('Shows to end the day with.'), findsOneWidget);
+    await _shoot(t, 'page-ranks');
+    Navigator.pop(t.element(find.byType(ShowListPage)));
+    await _settle(t);
     _app.settings.list = true;
     await _show(t, const LibraryPage());
     await _shoot(t, 'page-list');
@@ -217,6 +363,12 @@ void main() {
     await _settle(t);
     expect(_app.settings.look, PlayerLook.black);
     await _shoot(t, 'settings-2-look');
+    await t.tap(find.bySemanticsLabel('Back').last);
+    await _settle(t);
+    await t.tap(find.text('Pocket Casts'));
+    await _settle(t);
+    expect(find.text('Create an Account'), findsOneWidget);
+    await _shoot(t, 'settings-4-pocketcasts');
     await t.tap(find.text('Done').last);
     await _settle(t);
     unawaited(openSignIn(t.element(find.byType(ReadingNow))));
