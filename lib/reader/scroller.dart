@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'blocks.dart';
 import 'layout.dart';
+import 'keys.dart';
 import 'pager.dart';
 import 'session.dart';
 
@@ -145,12 +146,12 @@ class ScrollerState extends State<Scroller> {
   void turn(bool forward) {
     if (!_scroll.hasClients) return;
     final p = _scroll.position;
+    final to = (p.pixels + (forward ? 1 : -1) * (p.viewportDimension - 80))
+        .clamp(p.minScrollExtent, p.maxScrollExtent);
+    if (MediaQuery.disableAnimationsOf(context)) return _scroll.jumpTo(to);
     unawaited(
       _scroll.animateTo(
-        (p.pixels + (forward ? 1 : -1) * (p.viewportDimension - 80)).clamp(
-          p.minScrollExtent,
-          p.maxScrollExtent,
-        ),
+        to,
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
       ),
@@ -171,18 +172,13 @@ class ScrollerState extends State<Scroller> {
     child: Focus(
       autofocus: true,
       onKeyEvent: (_, e) {
-        if (e is KeyUpEvent) return KeyEventResult.ignored;
-        final k = e.logicalKey;
-        final on =
-            k == LogicalKeyboardKey.arrowDown ||
-            k == LogicalKeyboardKey.space ||
-            k == LogicalKeyboardKey.pageDown;
-        if (!on &&
-            k != LogicalKeyboardKey.arrowUp &&
-            k != LogicalKeyboardKey.pageUp) {
-          return KeyEventResult.ignored;
-        }
-        turn(on);
+        final by = turnOf(
+          e.logicalKey,
+          next: LogicalKeyboardKey.arrowDown,
+          last: LogicalKeyboardKey.arrowUp,
+        );
+        if (by == 0) return KeyEventResult.ignored;
+        if (e is! KeyUpEvent) turn(by > 0);
         return KeyEventResult.handled;
       },
       child: Padding(

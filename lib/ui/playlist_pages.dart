@@ -654,11 +654,7 @@ class _AddFromState extends State<_AddFrom> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                child: CupertinoSearchTextField(
-                  controller: _text,
-                  placeholder: 'Search Episodes',
-                  style: context.body,
-                ),
+                child: SearchField(_text, 'Search Episodes'),
               ),
             ),
             SliverList.builder(

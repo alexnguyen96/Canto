@@ -6,6 +6,7 @@ import '../app.dart';
 import '../core/models.dart';
 import '../core/text.dart';
 import '../podcasts/models.dart';
+import 'eink.dart';
 import 'book_page.dart';
 import 'book_views.dart';
 import 'episodes.dart';
@@ -128,16 +129,15 @@ class _SearchPageState extends State<SearchPage> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
-                child: CupertinoSearchTextField(
-                  controller: _text,
-                  placeholder: 'Books, Authors, Podcasts',
-                  style: context.body,
+                child: SearchField(
+                  _text,
+                  'Books, Authors, Podcasts',
                   onChanged: _typed,
                   onSubmitted: (_) {
                     note();
                     unawaited(_ask());
                   },
-                  onSuffixTap: () {
+                  onClear: () {
                     _text.clear();
                     _typed('');
                   },
@@ -239,7 +239,7 @@ class _SearchPageState extends State<SearchPage> {
                             )
                           : q.length < 2
                           ? null
-                          : const CupertinoActivityIndicator(),
+                          : const Spinner(),
                     ),
                   ),
                 )

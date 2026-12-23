@@ -13,6 +13,7 @@ import 'package:canto/ui/book_page.dart';
 import 'package:canto/ui/library_page.dart';
 import 'package:canto/ui/player.dart';
 import 'package:canto/ui/discover_page.dart';
+import 'package:canto/ui/eink.dart';
 import 'package:canto/ui/episode_lists.dart';
 import 'package:canto/ui/episodes.dart';
 import 'package:canto/ui/player_sheets.dart';
@@ -310,6 +311,78 @@ void main() {
     await _settle(t);
     expect(pods.state(list[0].id).played, isTrue);
     expect(find.text('Nothing here'), findsOneWidget);
+    await _end(t);
+  });
+
+  testWidgets('on paper', (t) async {
+    await _start(t);
+    _app.settings.paper = true;
+    await _show(t);
+    await _shoot(t, 'paper-1-now');
+    final list = find.byType(ListPages);
+    double at() => Scrollable.of(
+      t.element(
+        find.descendant(of: list, matching: find.text('Reading Now')).last,
+      ),
+    ).position.pixels;
+
+    // A swipe turns to the next page at once, and moves nothing on its way.
+    final hand = await t.startGesture(const Offset(200, 600));
+    await hand.moveBy(const Offset(0, -60));
+    await hand.moveBy(const Offset(0, -60));
+    await t.pump();
+    expect(at(), 0);
+    await hand.up();
+    await t.pump();
+    final page = at();
+    expect(page, greaterThan(200));
+    await _shoot(t, 'paper-2-next');
+
+    // The volume buttons do the same, but only while nothing plays.
+    await t.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await t.pump();
+    expect(at(), page, reason: 'not asked for');
+    _app.settings.volumeKeys = true;
+    await t.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await t.pump();
+    expect(at(), 0);
+    await t.runAsync(() => _app.player.playEpisode(_fresh.first));
+    await _settle(t);
+    await t.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await t.pump();
+    expect(at(), 0);
+    await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await t.pump();
+    expect(at(), greaterThan(200));
+
+    for (final tab in ['Library', 'Podcasts', 'Search']) {
+      await t.tap(find.text(tab).last, warnIfMissed: false);
+      await _settle(t);
+      await _shoot(t, 'paper-3-${tab.toLowerCase()}');
+    }
+    unawaited(openPlayer(t.element(find.byType(SearchPage))));
+    await _settle(t);
+    await _shoot(t, 'paper-4-player');
+    await t.tap(find.bySemanticsLabel('Sleep timer'));
+    await t.pump();
+    expect(find.text('After 2 Episodes'), findsOneWidget);
+    await _shoot(t, 'paper-5-menu');
+    await t.tapAt(const Offset(20, 60));
+    await _settle(t);
+    // Pulled down, a sheet goes at once.
+    await t.drag(find.byType(PlayerScreen), const Offset(0, 200));
+    await t.pump();
+    await t.pump();
+    expect(find.byType(PlayerScreen), findsNothing);
+
+    await _show(t, ShowScreen(_app.podcasts.shows.first));
+    await _shoot(t, 'paper-6-show');
+    unawaited(openSettings(t.element(find.byType(ShowScreen))));
+    await _settle(t);
+    await _shoot(t, 'paper-7-settings');
+    await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await _settle(t);
+    await _shoot(t, 'paper-8-settings');
     await _end(t);
   });
 

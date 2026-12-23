@@ -106,7 +106,7 @@ mixin Turning<T extends Object, W extends StatefulWidget>
   void _paint(Canvas canvas, Size size) {
     final open = current, t = _turn;
     if (open == null) return;
-    if (t == null) return _drawLeaf(canvas, open);
+    if (t == null || turn == PageTurn.none) return _drawLeaf(canvas, open);
     canvas
       ..save()
       ..clipRect(Offset.zero & size);
@@ -185,6 +185,7 @@ mixin Turning<T extends Object, W extends StatefulWidget>
     _fromAway = t.away;
     _toAway = commit == t.forward ? 1 : 0;
     final way = (_toAway - _fromAway).abs();
+    if (turn == PageTurn.none) return _finish();
     final curl = turn == PageTurn.curl;
     var ms = curl ? 140 + (460 * way).round() : 120 + (240 * way).round();
     if (speed.abs() > 1200) ms = (ms * .7).round();
@@ -246,7 +247,7 @@ mixin Turning<T extends Object, W extends StatefulWidget>
     t
       ..away = ((t.forward ? 0 : 1) - dx * 1.05).clamp(0, 1)
       ..grab = _held + (at.dy - _held) * .5;
-    repaint();
+    if (turn != PageTurn.none) repaint();
   }
 
   /// Lets go; true when a page was being held.
@@ -265,7 +266,11 @@ mixin Turning<T extends Object, W extends StatefulWidget>
     }
     final commit = speed.abs() > 250
         ? (speed < 0) == t.forward
-        : (t.forward ? t.away > .32 : t.away < .68);
+        : (turn == PageTurn.none
+              ? (t.forward ? t.away > .08 : t.away < .92)
+              : t.forward
+              ? t.away > .32
+              : t.away < .68);
     unawaited(_settle(commit: commit, speed: speed));
     return true;
   }

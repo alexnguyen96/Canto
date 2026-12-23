@@ -85,6 +85,7 @@ class Player extends ChangeNotifier {
       notifyListeners();
     });
     settings.addListener(_settingsChanged);
+    position.addListener(_show);
     podcasts
       ..addListener(_settingsChanged)
       ..onMoved = _moved;
@@ -116,6 +117,15 @@ class Player extends ChangeNotifier {
 
   /// Seconds into the whole, for what moves with the clock.
   final position = ValueNotifier<double>(0);
+
+  /// The same for the screen. An e-ink one is not drawn again every second.
+  final shown = ValueNotifier<double>(0);
+  void _show() {
+    final at = position.value, was = shown.value;
+    if (!settings.paper || !playing || at < was || at >= was + 10) {
+      shown.value = at;
+    }
+  }
 
   /// The ad or sponsor read just passed over, for a moment.
   final skipped = ValueNotifier<Skip?>(null);

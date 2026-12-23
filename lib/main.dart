@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
     show DefaultMaterialLocalizations, ThemeMode;
 import 'package:flutter/services.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:http/http.dart' as http;
 
 import 'app.dart';
@@ -17,6 +16,8 @@ import 'device/device.dart';
 import 'player/engine.dart';
 import 'player/system.dart';
 import 'player/video.dart';
+import 'reader/keys.dart';
+import 'ui/eink.dart';
 import 'ui/home.dart';
 import 'ui/podcast_pages.dart';
 import 'ui/theme.dart';
@@ -129,6 +130,9 @@ class _CantoAppState extends State<CantoApp> {
   @override
   void initState() {
     super.initState();
+    final s = widget.services;
+    volumeTurns = () => s.settings.volumeKeys && !s.player.playing;
+    HardwareKeyboard.instance.addHandler(_onKey);
     _life = AppLifecycleListener(
       onHide: () => unawaited(widget.services.flush()),
       onResume: () {
@@ -145,9 +149,13 @@ class _CantoAppState extends State<CantoApp> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _life.dispose();
     super.dispose();
   }
+
+  bool _onKey(KeyEvent e) =>
+      widget.services.settings.paper && ListPages.onKey(e);
 
   @override
   Widget build(BuildContext context) {
@@ -168,14 +176,14 @@ class _CantoAppState extends State<CantoApp> {
           return CupertinoApp(
             title: 'Canto',
             debugShowCheckedModeBanner: false,
-            theme: themeOf(brightness),
+            theme: themeOf(brightness, eink: s.paper),
             // The licence page is Material's.
             localizationsDelegates: const [
               DefaultCupertinoLocalizations.delegate,
               DefaultMaterialLocalizations.delegate,
               DefaultWidgetsLocalizations.delegate,
             ],
-            scrollBehavior: const _Scrolls(),
+            scrollBehavior: Scrolls(pages: s.paper),
             builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
               value:
                   (brightness == Brightness.dark
@@ -188,7 +196,7 @@ class _CantoAppState extends State<CantoApp> {
               child: MediaQuery(
                 data: MediaQuery.of(context)
                     .copyWith(disableAnimations: s.paper ? true : null),
-                child: child!,
+                child: Eink(on: s.paper, child: child!),
               ),
             ),
             home: widget.home ?? Home.create(),
@@ -197,13 +205,6 @@ class _CantoAppState extends State<CantoApp> {
       ),
     );
   }
-}
-
-/// Lists follow the mouse and the pen as they follow a finger.
-class _Scrolls extends CupertinoScrollBehavior {
-  const _Scrolls();
-  @override
-  Set<PointerDeviceKind> get dragDevices => PointerDeviceKind.values.toSet();
 }
 
 /// A second browser tab would write its older data over the first one's.

@@ -21,9 +21,13 @@ class Palette {
     required this.dim,
     required this.fill,
     required this.hair,
+    this.eink = false,
   });
 
   final bool dark;
+
+  /// Lines instead of tints, which e-ink can only do with dots.
+  final bool eink;
   final Color paper;
 
   /// What lies on the paper: sheets, menus and groups of settings.
@@ -56,14 +60,43 @@ class Palette {
     hair: Color(0x5c545458),
   );
 
-  static Palette of(BuildContext context) =>
-      CupertinoTheme.brightnessOf(context) == Brightness.dark ? night : light;
+  static const ink16 = Palette(
+    dark: false,
+    paper: Color(0xffffffff),
+    card: Color(0xffffffff),
+    ink: Color(0xff000000),
+    dim: Color(0xff333333),
+    fill: Color(0xffffffff),
+    hair: Color(0xff000000),
+    eink: true,
+  );
+
+  /// Around what has a tint elsewhere.
+  BoxBorder? get edge => eink ? Border.all(color: ink) : null;
+
+  static Palette of(BuildContext context) => context.isEink
+      ? ink16
+      : CupertinoTheme.brightnessOf(context) == Brightness.dark
+      ? night
+      : light;
+}
+
+/// Tells everything below that it is drawn on an e-ink screen.
+class Eink extends InheritedWidget {
+  const Eink({super.key, required this.on, required super.child});
+  final bool on;
+  @override
+  bool updateShouldNotify(Eink oldWidget) => on != oldWidget.on;
 }
 
 const red = Color(0xffe0352b);
 
-CupertinoThemeData themeOf(Brightness brightness) {
-  final p = brightness == Brightness.dark ? Palette.night : Palette.light;
+CupertinoThemeData themeOf(Brightness brightness, {bool eink = false}) {
+  final p = eink
+      ? Palette.ink16
+      : brightness == Brightness.dark
+      ? Palette.night
+      : Palette.light;
   final text = TextStyle(
     inherit: false,
     fontFamily: uiFont ?? 'CupertinoSystemText',
@@ -77,7 +110,7 @@ CupertinoThemeData themeOf(Brightness brightness) {
     primaryColor: p.ink,
     primaryContrastingColor: p.paper,
     scaffoldBackgroundColor: p.paper,
-    barBackgroundColor: p.paper.withValues(alpha: .86),
+    barBackgroundColor: eink ? p.paper : p.paper.withValues(alpha: .86),
     textTheme: CupertinoTextThemeData(
       primaryColor: p.ink,
       textStyle: text,
@@ -98,6 +131,9 @@ CupertinoThemeData themeOf(Brightness brightness) {
 /// Text in the app's few sizes.
 extension Type on BuildContext {
   Palette get colors => Palette.of(this);
+
+  /// Nothing moves here, and there are two colours.
+  bool get isEink => dependOnInheritedWidgetOfExactType<Eink>()?.on ?? false;
   TextStyle get _base => CupertinoTheme.of(this).textTheme.textStyle;
 
   TextStyle get body => _base;

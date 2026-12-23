@@ -10,6 +10,7 @@ import '../podcasts/choices.dart';
 import '../podcasts/models.dart';
 import '../podcasts/pocketcasts.dart';
 import '../podcasts/podcasts.dart';
+import 'eink.dart';
 import 'book_page.dart' show LongText;
 import 'episodes.dart';
 import 'show_settings.dart';
@@ -44,7 +45,7 @@ class _FollowTapState extends State<FollowTap> {
       builder: (context, _) {
         final on = pods.followsShow(widget.show);
         return _busy
-            ? const SizedBox(width: 44, child: CupertinoActivityIndicator())
+            ? const SizedBox(width: 44, child: Spinner())
             : IconTap(
                 on ? CupertinoIcons.checkmark : CupertinoIcons.plus_circle,
                 label: on
@@ -441,7 +442,7 @@ class _ShowScreenState extends State<ShowScreen> {
                           padding: const EdgeInsets.all(36),
                           child: Center(
                             child: _problem == null && _show == null
-                                ? const CupertinoActivityIndicator()
+                                ? const Spinner()
                                 : Text(
                                     _problem ?? 'No episodes yet.',
                                     textAlign: TextAlign.center,
@@ -555,6 +556,7 @@ class _ShowScreenState extends State<ShowScreen> {
                     height: 46,
                     decoration: BoxDecoration(
                       color: c.fill,
+                      border: c.edge,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(CupertinoIcons.gear, size: 21, color: c.ink),
@@ -1004,7 +1006,7 @@ class _EpisodePageState extends State<EpisodePage> {
               if (notes.isNotEmpty)
                 NotesText(notes, onTime: (t) => p.playEpisode(_e, at: t))
               else if (!_ready)
-                const CupertinoActivityIndicator()
+                const Spinner()
               else
                 Text('This episode has no notes.', style: context.note),
             ],

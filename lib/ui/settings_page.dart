@@ -11,6 +11,7 @@ import '../core/text.dart';
 import '../data/settings.dart';
 import '../podcasts/choices.dart';
 import '../servers/api.dart';
+import 'eink.dart';
 import 'player.dart';
 import 'pocketcasts_page.dart';
 import 'show_settings.dart' show effectRows, switchNotices;
@@ -56,7 +57,7 @@ class _Root extends StatelessWidget {
           children: [
             GroupRow(
               'Player Colour',
-              value: s.paper ? PlayerLook.white.label : s.look.label,
+              value: (s.paper ? s.look.onPaper : s.look).label,
               onTap: () => push(context, const _LookPage()),
             ),
             Pick(
@@ -122,21 +123,46 @@ class _Root extends StatelessWidget {
         ),
         Group(
           title: 'Appearance',
-          footer:
-              'Paper mode is for e-ink screens: plain black on white, and '
-              'nothing moves.',
+          footer: s.paper
+              ? 'Made for e-ink: plain black on white, and nothing moves. '
+                    'Lists turn page by page. If old pages shine through, clear '
+                    'the screen now and then.'
+              : 'Paper Mode is for e-ink screens: plain black on white, and '
+                    'nothing moves.',
           children: [
-            Pick(
-              'Appearance',
-              const {
-                ThemeMode.system: 'Automatic',
-                ThemeMode.light: 'Light',
-                ThemeMode.dark: 'Dark',
-              },
-              s.theme,
-              (v) => s.theme = v,
-            ),
+            if (!s.paper)
+              Pick(
+                'Appearance',
+                const {
+                  ThemeMode.system: 'Automatic',
+                  ThemeMode.light: 'Light',
+                  ThemeMode.dark: 'Dark',
+                },
+                s.theme,
+                (v) => s.theme = v,
+              ),
             SwitchRow('Paper Mode', s.paper, (v) => s.paper = v),
+            if (s.paper)
+              Pick(
+                'Clear the Screen',
+                const {
+                  0: 'Off',
+                  1: 'Every Page',
+                  5: 'Every 5 Pages',
+                  10: 'Every 10 Pages',
+                  20: 'Every 20 Pages',
+                },
+                s.flash,
+                (v) => s.flash = v,
+                about: 'Black for a moment while reading',
+              ),
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              SwitchRow(
+                'Volume Buttons Turn Pages',
+                s.volumeKeys,
+                (v) => s.volumeKeys = v,
+                about: 'In books, and in lists on paper, while nothing plays',
+              ),
           ],
         ),
         Group(
@@ -463,9 +489,7 @@ class _AccountPageState extends State<_AccountPage> {
               GroupRow(
                 'Look for New Books',
                 chevron: false,
-                trailing: lib.syncing.contains(a.id)
-                    ? const CupertinoActivityIndicator()
-                    : null,
+                trailing: lib.syncing.contains(a.id) ? const Spinner() : null,
                 onTap: () => lib.sync(only: a.id),
               ),
               if (lib.problems.containsKey(a.id))

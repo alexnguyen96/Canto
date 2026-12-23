@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../podcasts/pocketcasts.dart';
 import '../servers/api.dart';
+import 'eink.dart';
 import 'podcast_pages.dart' show openLink;
 import 'theme.dart';
 import 'widgets.dart';
@@ -40,7 +41,7 @@ class PocketCastsPage extends StatelessWidget {
                 trailing: pods.refreshing
                     ? const Padding(
                         padding: EdgeInsets.only(left: 8),
-                        child: CupertinoActivityIndicator(),
+                        child: Spinner(),
                       )
                     : null,
                 onTap: pods.refreshing ? null : () => pods.refresh(),
@@ -326,7 +327,7 @@ class _PairPageState extends State<_PairPage> {
           ),
         ),
         const SizedBox(height: 22),
-        const CupertinoActivityIndicator(),
+        const Spinner(),
         const SizedBox(height: 8),
         Text(
           'Waiting for you to finish there',

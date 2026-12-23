@@ -5,6 +5,7 @@ import '../core/models.dart';
 import '../core/text.dart';
 import '../data/library.dart';
 import '../data/settings.dart';
+import 'eink.dart';
 import 'book_page.dart';
 import 'book_views.dart';
 import 'library_page.dart';
@@ -46,10 +47,7 @@ class ReadingNow extends StatelessWidget {
             SliverList.list(
               children: [
                 if (lib.length == 0 && lib.syncing.isNotEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(60),
-                    child: CupertinoActivityIndicator(),
-                  )
+                  const Padding(padding: EdgeInsets.all(60), child: Spinner())
                 else if (lib.length == 0 && !lib.hasServer) ...[
                   Empty(
                     'Welcome to Canto',
@@ -127,6 +125,7 @@ class _Current extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: c.fill,
+        border: c.edge,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -225,7 +224,12 @@ class _Go extends StatelessWidget {
         height: 36,
         width: double.infinity,
         decoration: BoxDecoration(
-          color: quiet ? c.ink.withValues(alpha: .1) : c.ink,
+          color: !quiet
+              ? c.ink
+              : c.eink
+              ? null
+              : c.ink.withValues(alpha: .1),
+          border: c.edge,
           borderRadius: BorderRadius.circular(18),
         ),
         child: FittedBox(
@@ -395,6 +399,7 @@ class _Year extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: c.fill,
+                    border: c.edge,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(

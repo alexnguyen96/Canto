@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:canto/app.dart';
 import 'package:canto/data/files.dart';
 import 'package:canto/data/secrets.dart';
+import 'package:canto/data/settings.dart';
 import 'package:canto/data/storage.dart';
 import 'package:canto/device/device.dart';
 import 'package:canto/player/engine.dart';
@@ -155,14 +156,18 @@ Services servicesFor(
   MemoryStorage? disk,
   MemoryFiles? files,
   Device device = const Device(),
-}) => Services(
-  storage: disk ?? MemoryStorage(),
-  secrets: MemorySecrets(),
-  files: files ?? MemoryFiles(),
-  client: net.client,
-  device: device,
-  engine: engine ?? FakeEngine(),
-);
+}) {
+  // Tests run as if on Android.
+  Settings.paperAtFirst = false;
+  return Services(
+    storage: disk ?? MemoryStorage(),
+    secrets: MemorySecrets(),
+    files: files ?? MemoryFiles(),
+    client: net.client,
+    device: device,
+    engine: engine ?? FakeEngine(),
+  );
+}
 
 int _ago(int days) =>
     DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;

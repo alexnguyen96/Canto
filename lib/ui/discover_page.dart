@@ -10,6 +10,7 @@ import '../podcasts/pocketcasts.dart';
 import '../podcasts/podcasts.dart';
 import '../servers/server.dart' show CoverSource;
 import 'podcast_pages.dart';
+import 'eink.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -239,6 +240,7 @@ class _Categories extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 15),
             decoration: BoxDecoration(
               color: context.colors.fill,
+              border: context.colors.edge,
               borderRadius: BorderRadius.circular(19),
             ),
             child: Text(
@@ -294,7 +296,7 @@ class _PartViewState extends State<_PartView> {
             SizedBox(
               height: ranked ? 4 * 72 : 186,
               child: list == null
-                  ? const Center(child: CupertinoActivityIndicator())
+                  ? const Center(child: Spinner())
                   : ranked
                   ? _Charts(shows.take(20).toList())
                   : ListView.separated(

@@ -21,6 +21,7 @@ import '../reader/pager.dart';
 import '../reader/pictures.dart';
 import '../reader/scroller.dart';
 import '../reader/session.dart';
+import 'eink.dart';
 import 'reader_sheets.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -241,7 +242,9 @@ class ReaderScreenState extends State<ReaderScreen>
   int get count => pictures?.count ?? session?.pageCount ?? 0;
 
   Timer? _saving;
+  final _turns = ValueNotifier<int>(0);
   void _turned() {
+    _turns.value++;
     _saving?.cancel();
     _saving = Timer(const Duration(milliseconds: 1200), _save);
     _tellTime();
@@ -695,7 +698,10 @@ class ReaderScreenState extends State<ReaderScreen>
     }
     final open = session != null || pictures != null;
     return CupertinoTheme(
-      data: themeOf(p.dark ? Brightness.dark : Brightness.light),
+      data: themeOf(
+        p.dark ? Brightness.dark : Brightness.light,
+        eink: app.settings.paper,
+      ),
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: p.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         child: CallbackShortcuts(
@@ -754,6 +760,8 @@ class ReaderScreenState extends State<ReaderScreen>
                           },
                   ),
                 ],
+                if (app.settings.paper)
+                  Flash(turns: _turns, every: () => app.settings.flash),
                 _Chrome(
                   shown: _chrome || !open,
                   state: this,
@@ -778,6 +786,9 @@ class ReaderScreenState extends State<ReaderScreen>
         PageRouteBuilder<void>(
           opaque: false,
           pageBuilder: (context, _, _) => Zoomable(bytes, paper.ground),
+          transitionDuration: app.settings.paper
+              ? Duration.zero
+              : const Duration(milliseconds: 250),
           transitionsBuilder: (_, a, _, child) =>
               FadeTransition(opacity: a, child: child),
         ),
@@ -834,7 +845,7 @@ class _Opening extends StatelessWidget {
             builder: (_, _) {
               final p = app.downloads.progress('text:${book.id}');
               return p == null || p <= 0
-                  ? CupertinoActivityIndicator(color: paper.faint)
+                  ? Spinner(color: paper.faint)
                   : Ring(p, color: paper.ink);
             },
           ),

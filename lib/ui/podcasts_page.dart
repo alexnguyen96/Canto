@@ -9,6 +9,7 @@ import '../core/text.dart';
 import '../podcasts/choices.dart';
 import '../podcasts/feed.dart';
 import '../podcasts/models.dart';
+import 'eink.dart';
 import 'discover_page.dart';
 import 'episode_lists.dart';
 import 'episodes.dart' show Handle;
@@ -105,8 +106,7 @@ class PodcastsPage extends StatelessWidget {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (pods.refreshing)
-                        CupertinoActivityIndicator(color: c.dim),
+                      if (pods.refreshing) Spinner(color: c.dim),
                       const SizedBox(width: 8),
                       Builder(
                         builder: (context) => IconTap(
@@ -394,7 +394,7 @@ class FolderFace extends StatelessWidget {
               )
             : DecoratedBox(
                 decoration: BoxDecoration(
-                  color: c.ink.withValues(alpha: .06),
+                  color: c.eink ? null : c.ink.withValues(alpha: .06),
                   borderRadius: BorderRadius.circular(small ? 1 : 3),
                 ),
               ),
@@ -404,6 +404,7 @@ class FolderFace extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(5, 5, 5, small ? 5 : 4),
       decoration: BoxDecoration(
         color: c.fill,
+        border: c.edge,
         borderRadius: BorderRadius.circular(small ? 4 : 6),
       ),
       child: Column(

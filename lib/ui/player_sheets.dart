@@ -642,7 +642,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         Scrollable.ensureVisible(
           c,
           alignment: .35,
-          duration: Duration(milliseconds: first ? 0 : 300),
+          duration: Duration(milliseconds: first || widget.c.eink ? 0 : 300),
         ),
       );
     } else if (_scroll.hasClients) {
@@ -666,13 +666,13 @@ class _TranscriptViewState extends State<TranscriptView> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 2),
-          child: CupertinoSearchTextField(
-            controller: _text,
-            placeholder: 'Search',
-            style: context.body.copyWith(color: c.ink),
-            backgroundColor: c.faint,
+          child: SearchField(
+            _text,
+            'Search',
+            ink: c.ink,
+            ground: c.faint,
             onChanged: (_) => setState(_keys.clear),
-            onSuffixTap: () => setState(() {
+            onClear: () => setState(() {
               _text.clear();
               _keys.clear();
             }),

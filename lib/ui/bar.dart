@@ -91,6 +91,7 @@ class _BarState extends State<Bar> {
                 _held ? widget.knob * 1.7 : widget.knob,
                 widget.knob,
                 widget.shades,
+                context.isEink,
               ),
             ),
           ),
@@ -108,6 +109,7 @@ class _BarPainter extends CustomPainter {
     this.knob,
     this.inset,
     this.shades,
+    this.eink,
   );
   final double value;
   final Color ink;
@@ -116,22 +118,32 @@ class _BarPainter extends CustomPainter {
   final double inset;
   final List<(double, double)> shades;
 
+  /// Draws what is left as a hairline: such screens lose light greys.
+  final bool eink;
+
   @override
   void paint(Canvas canvas, Size size) {
     final y = size.height / 2, w = size.width - inset * 2;
-    RRect line(double from, double to) => RRect.fromLTRBR(
-      inset + w * from,
-      y - thickness / 2,
-      inset + w * to,
-      y + thickness / 2,
-      Radius.circular(thickness / 2),
-    );
+    RRect line(double from, double to, [double? thick]) {
+      final h = (thick ?? thickness) / 2;
+      return RRect.fromLTRBR(
+        inset + w * from,
+        y - h,
+        inset + w * to,
+        y + h,
+        Radius.circular(h),
+      );
+    }
+
     final p = Paint();
-    canvas.drawRRect(line(0, 1), p..color = ink.withValues(alpha: ink.a * .2));
+    canvas.drawRRect(
+      line(0, 1, eink ? 1 : null),
+      p..color = eink ? ink : ink.withValues(alpha: ink.a * .2),
+    );
     for (final (a, b) in shades) {
       canvas.drawRRect(
         line(a.clamp(0, 1), b.clamp(0, 1)),
-        p..color = ink.withValues(alpha: ink.a * .3),
+        p..color = ink.withValues(alpha: ink.a * (eink ? .5 : .3)),
       );
     }
     p.color = ink;

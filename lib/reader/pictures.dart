@@ -10,6 +10,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../core/text.dart' show fold;
 import '../data/settings.dart' show PageTurn;
 import 'layout.dart' show pictureSize;
+import 'keys.dart';
 import 'turning.dart';
 
 /// A book whose pages are pictures: a PDF, or a comic.
@@ -413,18 +414,13 @@ class PicturesState extends State<Pictures>
         return Focus(
           autofocus: true,
           onKeyEvent: (_, e) {
-            if (e is KeyUpEvent) return KeyEventResult.ignored;
-            final k = e.logicalKey;
-            if (k == LogicalKeyboardKey.arrowRight ||
-                k == LogicalKeyboardKey.space ||
-                k == LogicalKeyboardKey.pageDown) {
-              unawaited(forward());
-            } else if (k == LogicalKeyboardKey.arrowLeft ||
-                k == LogicalKeyboardKey.pageUp) {
-              unawaited(back());
-            } else {
-              return KeyEventResult.ignored;
-            }
+            final by = turnOf(
+              e.logicalKey,
+              next: LogicalKeyboardKey.arrowRight,
+              last: LogicalKeyboardKey.arrowLeft,
+            );
+            if (by == 0) return KeyEventResult.ignored;
+            if (e is! KeyUpEvent) unawaited(by > 0 ? forward() : back());
             return KeyEventResult.handled;
           },
           child: GestureDetector(

@@ -10,7 +10,12 @@ import 'theme.dart';
 
 /// The player's two colours. Whatever is on it is this ink, or less of it.
 class PlayerColors {
-  const PlayerColors(this.ground, this.ink, {this.blurred = false});
+  const PlayerColors(
+    this.ground,
+    this.ink, {
+    this.blurred = false,
+    this.eink = false,
+  });
   static const night = PlayerColors(Color(0xff000000), Color(0xffffffff));
   final Color ground;
   final Color ink;
@@ -18,9 +23,13 @@ class PlayerColors {
   /// The cover lies out of focus behind it.
   final bool blurred;
 
-  Color get dim =>
-      blurred ? ink.withValues(alpha: .62) : Color.lerp(ground, ink, .62)!;
-  Color get faint => ink.withValues(alpha: .16);
+  /// E-ink has few greys, and shows the light ones as dots.
+  final bool eink;
+
+  Color get dim => blurred
+      ? ink.withValues(alpha: .62)
+      : Color.lerp(ground, ink, eink ? .85 : .62)!;
+  Color get faint => ink.withValues(alpha: eink ? 1 : .16);
   bool get dark => ink.computeLuminance() > .5;
 
   static PlayerColors of(PlayerLook look, Palette app, Color? cover) {
@@ -96,9 +105,14 @@ class _PlayerPaintState extends State<PlayerPaint> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        final look = widget.look ?? (s.paper ? PlayerLook.white : s.look);
+        final look = widget.look ?? (s.paper ? s.look.onPaper : s.look);
         final to = PlayerColors.of(look, context.colors, _color);
-        if (s.paper) return widget.builder(context, to);
+        if (s.paper) {
+          return widget.builder(
+            context,
+            PlayerColors(to.ground, to.ink, eink: true),
+          );
+        }
         return TweenAnimationBuilder<Color?>(
           tween: ColorTween(end: to.ground),
           duration: const Duration(milliseconds: 350),

@@ -258,7 +258,7 @@ class _HeatmapState extends State<Heatmap> {
   Widget build(BuildContext context) {
     final c = context.colors, t = widget.now ?? DateTime.now();
     Color shade(int step) => step == 0
-        ? c.fill
+        ? (c.eink ? const Color(0xffdddddd) : c.fill)
         : Color.lerp(c.fill, c.ink, const <double>[0, .3, .52, .76, 1][step])!;
     return LayoutBuilder(
       builder: (context, box) {

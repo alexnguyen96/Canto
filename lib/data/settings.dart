@@ -19,6 +19,9 @@ enum PlayerLook {
   const PlayerLook(this.label, this.about);
   final String label;
   final String about;
+
+  /// E-ink shows no colours.
+  PlayerLook get onPaper => this == black ? black : white;
 }
 
 enum PageTurn {
@@ -97,8 +100,20 @@ class Settings extends ChangeNotifier {
   set theme(ThemeMode v) => _set('theme', v.name);
 
   /// For e-ink screens: plain white and nothing that moves.
-  bool get paper => _get('paper', false);
+  bool get paper => _get('paper', paperAtFirst);
   set paper(bool v) => _set('paper', v);
+
+  /// Canto on Android is made for e-ink. Other screens can switch it off.
+  static bool paperAtFirst =
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// The volume buttons turn pages while nothing plays. Only Android asks.
+  bool get volumeKeys => _get('volumeKeys', paperAtFirst);
+  set volumeKeys(bool v) => _set('volumeKeys', v);
+
+  /// Clears an e-ink screen after so many pages; 0 leaves that to the device.
+  int get flash => _get('flash', 0);
+  set flash(int v) => _set('flash', v);
 
   // Library
   BookSort get sort => _name('sort', BookSort.values, BookSort.recent);

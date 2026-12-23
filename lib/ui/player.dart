@@ -15,6 +15,7 @@ import '../device/device.dart';
 import '../player/player.dart';
 import '../player/video.dart';
 import '../podcasts/models.dart';
+import 'eink.dart';
 import 'book_page.dart';
 import 'home.dart';
 import 'paint.dart';
@@ -186,6 +187,9 @@ Future<void> _fillScreen(
   VideoPlayerController video,
 ) => Navigator.of(context, rootNavigator: true).push(
   PageRouteBuilder<void>(
+    transitionDuration: player.settings.paper
+        ? Duration.zero
+        : const Duration(milliseconds: 250),
     transitionsBuilder: (context, animation, _, child) =>
         FadeTransition(opacity: animation, child: child),
     pageBuilder: (context, _, _) => _FullVideo(player, video),
@@ -443,7 +447,7 @@ class _ScrubberState extends State<_Scrubber> {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     return ValueListenableBuilder(
-      valueListenable: p.position,
+      valueListenable: p.shown,
       builder: (context, position, _) {
         final at = _held ?? ((position - from) / length).clamp(0.0, 1.0);
         final seconds = at * length;
@@ -548,7 +552,7 @@ class _Buttons extends StatelessWidget {
             width: 96,
             height: 76,
             child: p.loading
-                ? CupertinoActivityIndicator(color: c.ink, radius: 16)
+                ? Spinner(color: c.ink, radius: 16)
                 : IconTap(
                     p.playing
                         ? CupertinoIcons.pause_fill
@@ -679,7 +683,7 @@ class _Tools extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(left: 5),
                         child: ValueListenableBuilder(
-                          valueListenable: p.position,
+                          valueListenable: p.shown,
                           builder: (context, _, _) => Text(
                             p.sleepLeft != null
                                 ? clock(p.sleepLeft!.inSeconds.toDouble())
@@ -835,7 +839,7 @@ class SkippedPill extends StatelessWidget {
       ignoring: s == null,
       child: AnimatedOpacity(
         opacity: s == null ? 0 : 1,
-        duration: const Duration(milliseconds: 200),
+        duration: c.eink ? Duration.zero : const Duration(milliseconds: 200),
         child: Center(
           child: s == null
               ? const SizedBox(height: 36)
@@ -957,9 +961,7 @@ class MiniPlayer extends StatelessWidget {
                           p.loading
                               ? SizedBox(
                                   width: 44,
-                                  child: CupertinoActivityIndicator(
-                                    color: c.ink,
-                                  ),
+                                  child: Spinner(color: c.ink),
                                 )
                               : IconTap(
                                   p.playing
@@ -985,7 +987,7 @@ class MiniPlayer extends StatelessWidget {
                       bottom: 0,
                       height: 2,
                       child: ValueListenableBuilder(
-                        valueListenable: p.position,
+                        valueListenable: p.shown,
                         builder: (context, at, _) => FractionallySizedBox(
                           alignment: Alignment.centerLeft,
                           widthFactor: p.duration <= 0
@@ -1018,7 +1020,7 @@ class _MiniLine extends StatelessWidget {
     return ValueListenableBuilder(
       valueListenable: player.skipped,
       builder: (context, skip, _) => ValueListenableBuilder(
-        valueListenable: player.position,
+        valueListenable: player.shown,
         builder: (context, at, _) => Text(
           player.problem ??
               (skip != null

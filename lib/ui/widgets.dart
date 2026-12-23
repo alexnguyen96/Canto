@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../data/covers.dart';
 import '../servers/server.dart';
+import 'eink.dart';
 import 'theme.dart';
 
 part 'bar.dart';
@@ -40,13 +41,27 @@ class Tap extends StatelessWidget {
     child: GestureDetector(
       // What a finger holds, a mouse presses with its other button.
       onSecondaryTap: onLongPress,
-      child: CupertinoButton(
-        padding: padding,
-        minimumSize: Size.square(minSize),
-        onPressed: onTap,
-        onLongPress: onLongPress,
-        child: child,
-      ),
+      behavior: HitTestBehavior.opaque,
+      onTap: context.isEink ? onTap : null,
+      onLongPress: context.isEink ? onLongPress : null,
+      child: context.isEink
+          ? _still
+          : CupertinoButton(
+              padding: padding,
+              minimumSize: Size.square(minSize),
+              onPressed: onTap,
+              onLongPress: onLongPress,
+              child: child,
+            ),
+    ),
+  );
+
+  /// Without the fading, which e-ink shows as a stain.
+  Widget get _still => ConstrainedBox(
+    constraints: BoxConstraints(minWidth: minSize, minHeight: minSize),
+    child: Padding(
+      padding: padding,
+      child: Align(widthFactor: 1, heightFactor: 1, child: child),
     ),
   );
 }
@@ -103,7 +118,8 @@ class MoreButton extends StatelessWidget {
                 width: 30,
                 height: 30,
                 decoration: BoxDecoration(
-                  color: ink.withValues(alpha: .12),
+                  color: context.isEink ? null : ink.withValues(alpha: .12),
+                  border: context.isEink ? Border.all(color: ink) : null,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(CupertinoIcons.ellipsis, size: 17, color: ink),
@@ -147,23 +163,25 @@ Future<void> showMenuAt(BuildContext anchor, List<MenuItem> items) {
   return Navigator.of(
     anchor,
     rootNavigator: true,
-  ).push(_MenuRoute(rect, items, CupertinoTheme.of(anchor)));
+  ).push(_MenuRoute(rect, items, CupertinoTheme.of(anchor), anchor.isEink));
 }
 
 class _MenuRoute extends PopupRoute<void> {
-  _MenuRoute(this.anchor, this.items, this.theme);
+  _MenuRoute(this.anchor, this.items, this.theme, this.still);
   final Rect anchor;
   final List<MenuItem> items;
   final CupertinoThemeData theme;
+  final bool still;
 
   @override
-  Color? get barrierColor => const Color(0x1f000000);
+  Color? get barrierColor => still ? null : const Color(0x1f000000);
   @override
   bool get barrierDismissible => true;
   @override
   String? get barrierLabel => 'Close the menu';
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 220);
+  Duration get transitionDuration =>
+      still ? Duration.zero : const Duration(milliseconds: 220);
 
   @override
   Widget buildPage(
@@ -185,6 +203,7 @@ class _MenuRoute extends PopupRoute<void> {
     Animation<double> secondary,
     Widget child,
   ) {
+    if (still) return child;
     final size = MediaQuery.sizeOf(context);
     return ScaleTransition(
       scale: CurvedAnimation(
@@ -255,13 +274,15 @@ class _Menu extends StatelessWidget {
               for (final (n, i) in route.items.indexed) ...[
                 if (n > 0)
                   Container(
-                    height: i.apart ? 8 : .5,
-                    color: i.apart ? c.ink.withValues(alpha: .08) : c.hair,
+                    height: i.apart ? (c.eink ? 3 : 8) : .5,
+                    color: i.apart && !c.eink
+                        ? c.ink.withValues(alpha: .08)
+                        : c.hair,
                   ),
-                CupertinoButton(
+                Tap(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  minimumSize: const Size(0, 44),
-                  onPressed: () {
+                  minSize: 44,
+                  onTap: () {
                     Navigator.pop(context);
                     i.onTap();
                   },
@@ -319,12 +340,12 @@ class Frosted extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shape = BorderRadius.circular(radius);
-    if (App.of(context).settings.paper) {
+    if (context.isEink) {
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 1),
+          color: context.colors.paper,
           borderRadius: shape,
-          border: Border.all(color: context.colors.ink),
+          border: radius > 0 ? context.colors.edge : null,
         ),
         child: ClipRRect(borderRadius: shape, child: child),
       );
@@ -369,7 +390,7 @@ class _SheetRoute<T> extends PopupRoute<T> {
   AnimationController get motion => controller!;
 
   @override
-  Color? get barrierColor => const Color(0x52000000);
+  Color? get barrierColor => still ? null : const Color(0x52000000);
   @override
   bool get barrierDismissible => true;
   @override
@@ -412,13 +433,22 @@ class _Sheet extends StatefulWidget {
 }
 
 class _SheetState extends State<_Sheet> {
+  double _pulled = 0;
   void _drag(DragUpdateDetails d, double height) {
     final c = widget.route.motion;
+    _pulled += d.delta.dy;
+    if (widget.route.still) return;
     c.value -= d.delta.dy / height;
   }
 
   void _drop(DragEndDetails d, double height) {
     final c = widget.route.motion, v = d.velocity.pixelsPerSecond.dy;
+    final pulled = _pulled;
+    _pulled = 0;
+    if (widget.route.still) {
+      if (pulled > 60) Navigator.pop(context);
+      return;
+    }
     if (v > 600 || v > -200 && c.value < .65) {
       Navigator.pop(context);
     } else {
@@ -443,6 +473,7 @@ class _SheetState extends State<_Sheet> {
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: widget.route.color ?? c.card,
+          border: c.edge,
           borderRadius: wide
               ? BorderRadius.circular(14)
               : const BorderRadius.vertical(top: Radius.circular(12)),
@@ -555,7 +586,12 @@ class CoverView extends StatelessWidget {
             frame == null && !sync
             ? AspectRatio(
                 aspectRatio: square ? 1 : 2 / 3,
-                child: ColoredBox(color: context.colors.fill),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: context.colors.fill,
+                    border: context.colors.edge,
+                  ),
+                ),
               )
             : framed(child);
         // Browsers may show pictures of others, but not read them.
@@ -676,13 +712,15 @@ class LargePage extends StatelessWidget {
     return CupertinoPageScaffold(
       child: WithFooter(
         footer: footer,
-        child: CupertinoScrollbar(
-          controller: controller,
-          child: CustomScrollView(
+        child: _bar(
+          context,
+          CustomScrollView(
             controller: controller,
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
+            physics: context.isEink
+                ? null
+                : const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
             slivers: [
               MediaQuery(
                 // On its side, a screen this wide keeps the large title too.
@@ -705,7 +743,7 @@ class LargePage extends StatelessWidget {
                   transitionBetweenRoutes: false,
                 ),
               ),
-              if (onRefresh != null)
+              if (onRefresh != null && !context.isEink)
                 CupertinoSliverRefreshControl(onRefresh: onRefresh),
               ...slivers,
               const SliverSafeArea(
@@ -718,6 +756,12 @@ class LargePage extends StatelessWidget {
       ),
     );
   }
+
+  Widget _bar(BuildContext context, Widget list) => context.isEink
+      ? onRefresh == null
+            ? list
+            : Pulls(onPull: onRefresh!, child: list)
+      : CupertinoScrollbar(controller: controller, child: list);
 }
 
 /// A page with something that stays at its bottom.
@@ -749,7 +793,7 @@ class Waiting extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Padding(
     padding: EdgeInsets.all(60),
-    child: Center(child: CupertinoActivityIndicator()),
+    child: Center(child: Spinner()),
   );
 }
 
@@ -883,6 +927,7 @@ class PillButton extends StatelessWidget {
               : quiet
               ? c.fill
               : c.ink,
+          border: c.edge,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -890,7 +935,7 @@ class PillButton extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (busy)
-              CupertinoActivityIndicator(color: ink)
+              Spinner(color: ink)
             else ...[
               if (icon != null) ...[
                 Icon(icon, size: 18, color: ink),
@@ -939,6 +984,7 @@ class Ring extends StatelessWidget {
         value.clamp(0, 1),
         color ?? context.colors.ink,
         stroke,
+        context.isEink ? .45 : .18,
       ),
       child: Center(child: child),
     ),
@@ -946,10 +992,13 @@ class Ring extends StatelessWidget {
 }
 
 class _RingPainter extends CustomPainter {
-  const _RingPainter(this.value, this.color, this.stroke);
+  const _RingPainter(this.value, this.color, this.stroke, this.rest);
   final double value;
   final Color color;
   final double stroke;
+
+  /// How much of the colour the part has that is not filled yet.
+  final double rest;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -963,7 +1012,7 @@ class _RingPainter extends CustomPainter {
       0,
       math.pi * 2,
       false,
-      p..color = color.withValues(alpha: color.a * .18),
+      p..color = color.withValues(alpha: color.a * rest),
     );
     if (value > 0) {
       canvas.drawArc(
@@ -1004,6 +1053,7 @@ class Group extends StatelessWidget {
           DecoratedBox(
             decoration: BoxDecoration(
               color: c.fill.withValues(alpha: c.dark ? 1 : .75),
+              border: c.edge,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
@@ -1126,14 +1176,47 @@ class SwitchRow extends StatelessWidget {
     child: GroupRow(
       title,
       about: about,
-      trailing: CupertinoSwitch(
-        value: value,
-        onChanged: onChanged,
-        activeTrackColor: context.colors.ink,
-        thumbColor: value ? context.colors.paper : const Color(0xffffffff),
-      ),
+      onTap: context.isEink && onChanged != null
+          ? () => onChanged!(!value)
+          : null,
+      trailing: context.isEink
+          ? _Tick(value)
+          : CupertinoSwitch(
+              value: value,
+              onChanged: onChanged,
+              activeTrackColor: context.colors.ink,
+              thumbColor: value
+                  ? context.colors.paper
+                  : const Color(0xffffffff),
+            ),
     ),
   );
+}
+
+/// A box with a tick, which needs no colour to be told from an empty one.
+class _Tick extends StatelessWidget {
+  const _Tick(this.on);
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      toggled: on,
+      child: Container(
+        width: 26,
+        height: 26,
+        decoration: BoxDecoration(
+          color: on ? c.ink : null,
+          border: Border.all(color: c.ink, width: 2),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: on
+            ? Icon(CupertinoIcons.checkmark, size: 17, color: c.paper)
+            : null,
+      ),
+    );
+  }
 }
 
 /// A line of text to fill in.
@@ -1179,6 +1262,54 @@ class Field extends StatelessWidget {
   );
 }
 
+/// Where words to look for go.
+class SearchField extends StatelessWidget {
+  const SearchField(
+    this.controller,
+    this.hint, {
+    super.key,
+    this.onChanged,
+    this.onSubmitted,
+    this.onClear,
+    this.ink,
+    this.ground,
+    this.focus,
+    this.autofocus = false,
+  });
+  final TextEditingController controller;
+  final String hint;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onClear;
+  final Color? ink;
+  final Color? ground;
+  final FocusNode? focus;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return CupertinoSearchTextField(
+      controller: controller,
+      focusNode: focus,
+      autofocus: autofocus,
+      placeholder: hint,
+      style: ink == null ? context.body : context.body.copyWith(color: ink),
+      decoration: c.eink
+          ? BoxDecoration(
+              border: Border.all(color: ink ?? c.ink),
+              borderRadius: BorderRadius.circular(9),
+            )
+          : null,
+      backgroundColor: c.eink ? null : ground,
+      autocorrect: false,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      onSuffixTap: onClear,
+    );
+  }
+}
+
 /// Says something for a moment, above everything else.
 void say(BuildContext context, String text) {
   final overlay = Overlay.of(context, rootOverlay: true);
@@ -1209,11 +1340,12 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    unawaited(_fade.forward());
+    final still = context.getInheritedWidgetOfExactType<Eink>()?.on ?? false;
+    still ? _fade.value = 1 : unawaited(_fade.forward());
     _timer = Timer(
       Duration(milliseconds: 1800 + widget.text.length * 35),
       () async {
-        await _fade.reverse();
+        if (!still) await _fade.reverse();
         widget.onDone();
       },
     );
@@ -1262,6 +1394,91 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   }
 }
 
+Future<T?> _dialog<T>(BuildContext context, WidgetBuilder builder) =>
+    context.isEink
+    ? Navigator.of(context, rootNavigator: true).push<T>(
+        PageRouteBuilder<T>(
+          opaque: false,
+          barrierDismissible: true,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (context, _, _) => builder(context),
+        ),
+      )
+    : showCupertinoDialog<T>(
+        context: context,
+        barrierDismissible: true,
+        builder: builder,
+      );
+
+/// The system's alert, or a plain box with a line around it on e-ink.
+class _Alert extends StatelessWidget {
+  const _Alert({
+    required this.title,
+    required this.content,
+    required this.actions,
+  });
+  final Widget title;
+  final Widget content;
+  final List<CupertinoDialogAction> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    if (!c.eink) {
+      return CupertinoAlertDialog(
+        title: title,
+        content: content,
+        actions: actions,
+      );
+    }
+    return SafeArea(
+      minimum: MediaQuery.viewInsetsOf(context) + const EdgeInsets.all(24),
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 340),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+          decoration: BoxDecoration(
+            color: c.paper,
+            border: Border.all(color: c.ink, width: 2),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DefaultTextStyle(style: context.strong, child: title),
+              const SizedBox(height: 4),
+              DefaultTextStyle(
+                style: context.small.copyWith(height: 1.35),
+                textAlign: TextAlign.center,
+                child: content,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  for (final a in actions)
+                    Expanded(
+                      child: Tap(
+                        minSize: 48,
+                        onTap: a.onPressed,
+                        child: DefaultTextStyle(
+                          style: a == actions.first
+                              ? context.body
+                              : context.strong,
+                          child: a.child,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Asks before something that cannot be undone.
 Future<bool> confirm(
   BuildContext context,
@@ -1269,10 +1486,9 @@ Future<bool> confirm(
   String text,
   String action,
 ) async =>
-    await showCupertinoDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      builder: (context) => CupertinoAlertDialog(
+    await _dialog<bool>(
+      context,
+      (context) => _Alert(
         title: Text(title),
         content: Padding(
           padding: const EdgeInsets.only(top: 4),
@@ -1303,9 +1519,9 @@ Future<String?> ask(
   int lines = 1,
 }) {
   final controller = TextEditingController(text: text);
-  return showCupertinoDialog<String>(
-    context: context,
-    builder: (context) => CupertinoAlertDialog(
+  return _dialog<String>(
+    context,
+    (context) => _Alert(
       title: Text(title),
       content: Padding(
         padding: const EdgeInsets.only(top: 12),
@@ -1361,34 +1577,83 @@ class Choice<T extends Object> extends StatelessWidget {
   final ValueChanged<T> onChanged;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    child: CupertinoSlidingSegmentedControl<T>(
-      groupValue: value,
-      backgroundColor: context.colors.ink.withValues(alpha: .07),
-      thumbColor: context.colors.dark
-          ? const Color(0xff636366)
-          : const Color(0xffffffff),
-      children: {
-        for (final MapEntry(:key, value: text) in options.entries)
-          key: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.small.copyWith(
-                fontSize: 13.5,
-                fontWeight: key == value ? FontWeight.w600 : FontWeight.w400,
+  Widget build(BuildContext context) => context.isEink
+      ? _plain(context)
+      : SizedBox(
+          width: double.infinity,
+          child: CupertinoSlidingSegmentedControl<T>(
+            groupValue: value,
+            backgroundColor: context.colors.ink.withValues(alpha: .07),
+            thumbColor: context.colors.dark
+                ? const Color(0xff636366)
+                : const Color(0xffffffff),
+            children: {
+              for (final MapEntry(:key, value: text) in options.entries)
+                key: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.small.copyWith(
+                      fontSize: 13.5,
+                      fontWeight: key == value
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                ),
+            },
+            onValueChanged: (v) {
+              if (v != null) onChanged(v);
+            },
+          ),
+        );
+
+  Widget _plain(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        border: c.edge,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          for (final (i, MapEntry(:key, value: text))
+              in options.entries.indexed)
+            Expanded(
+              child: Semantics(
+                selected: key == value,
+                child: Tap(
+                  onTap: () => onChanged(key),
+                  child: Container(
+                    height: 36,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: key == value ? c.ink : null,
+                      border: i == 0
+                          ? null
+                          : Border(left: BorderSide(color: c.ink)),
+                    ),
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.small.copyWith(
+                        fontSize: 13.5,
+                        color: key == value ? c.paper : c.ink,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-      },
-      onValueChanged: (v) {
-        if (v != null) onChanged(v);
-      },
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 /// A row that opens a menu of values.

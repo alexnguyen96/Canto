@@ -10,6 +10,7 @@ import '../core/models.dart' hide Chapter;
 import '../core/text.dart';
 import '../data/settings.dart';
 import '../reader/pictures.dart';
+import 'eink.dart';
 import 'reader.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -332,6 +333,7 @@ class _TextSheetState extends State<TextSheet> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: context.colors.fill,
+              border: context.colors.edge,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
@@ -724,12 +726,12 @@ class _SearchSheetState extends State<SearchSheet> {
         const SheetBar('Search in Book'),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: CupertinoSearchTextField(
-            controller: _text,
+          child: SearchField(
+            _text,
+            'Search',
             autofocus: widget.text.isEmpty,
-            style: context.body,
             onSubmitted: (_) => _start(),
-            onSuffixTap: () {
+            onClear: () {
               _text.clear();
               _start();
             },
@@ -749,7 +751,7 @@ class _SearchSheetState extends State<SearchSheet> {
                         padding: const EdgeInsets.all(20),
                         child: Center(
                           child: _busy
-                              ? CupertinoActivityIndicator(color: c.dim)
+                              ? Spinner(color: c.dim)
                               : Text(
                                   _found.length >= 300
                                       ? 'The first 300 places'

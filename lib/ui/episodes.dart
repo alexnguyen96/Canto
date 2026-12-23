@@ -9,6 +9,7 @@ import '../podcasts/models.dart';
 import '../podcasts/playlists.dart';
 import '../podcasts/pocketcasts.dart';
 import '../podcasts/podcasts.dart';
+import 'eink.dart';
 import 'home.dart';
 import 'podcast_pages.dart';
 import 'theme.dart';
@@ -469,7 +470,7 @@ class PlayDot extends StatelessWidget {
             size: size,
             stroke: 2,
             child: now && p.loading
-                ? CupertinoActivityIndicator(radius: size * .22, color: c.ink)
+                ? Spinner(radius: size * .22, color: c.ink)
                 : Icon(
                     now && p.playing
                         ? CupertinoIcons.pause_fill

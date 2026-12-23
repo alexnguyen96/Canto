@@ -280,11 +280,7 @@ class _PlainState extends State<_Plain> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
-                  child: CupertinoSearchTextField(
-                    controller: _text,
-                    placeholder: 'Search ${widget.title}',
-                    style: context.body,
-                  ),
+                  child: SearchField(_text, 'Search ${widget.title}'),
                 ),
               ),
             if (list.isEmpty)
@@ -516,11 +512,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
-                  child: CupertinoSearchTextField(
-                    controller: _text,
-                    placeholder: 'Search Bookmarks',
-                    style: context.body,
-                  ),
+                  child: SearchField(_text, 'Search Bookmarks'),
                 ),
               ),
             if (list.isEmpty)

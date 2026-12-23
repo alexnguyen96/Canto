@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../data/settings.dart' show PageTurn;
 import 'blocks.dart';
+import 'keys.dart';
 import 'layout.dart';
 import 'session.dart';
 import 'turning.dart';
@@ -437,18 +438,13 @@ class PagerState extends State<Pager>
   ];
 
   KeyEventResult _onKey(FocusNode _, KeyEvent e) {
-    if (e is KeyUpEvent) return KeyEventResult.ignored;
-    final key = e.logicalKey;
-    if (key == LogicalKeyboardKey.arrowRight ||
-        key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.pageDown) {
-      unawaited(forward());
-    } else if (key == LogicalKeyboardKey.arrowLeft ||
-        key == LogicalKeyboardKey.pageUp) {
-      unawaited(back());
-    } else {
-      return KeyEventResult.ignored;
-    }
+    final by = turnOf(
+      e.logicalKey,
+      next: LogicalKeyboardKey.arrowRight,
+      last: LogicalKeyboardKey.arrowLeft,
+    );
+    if (by == 0) return KeyEventResult.ignored;
+    if (e is! KeyUpEvent) unawaited(by > 0 ? forward() : back());
     return KeyEventResult.handled;
   }
 

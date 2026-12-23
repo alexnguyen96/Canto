@@ -9,6 +9,7 @@ import '../core/text.dart';
 import '../data/library.dart';
 import '../data/opened.dart';
 import '../data/settings.dart';
+import 'eink.dart';
 import 'book_views.dart';
 import 'settings_page.dart';
 import 'theme.dart';
@@ -128,10 +129,7 @@ class _Nothing extends StatelessWidget {
   Widget build(BuildContext context) {
     final lib = App.of(context).library;
     if (lib.syncing.isNotEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(60),
-        child: CupertinoActivityIndicator(),
-      );
+      return const Padding(padding: EdgeInsets.all(60), child: Spinner());
     }
     if (lib.hasServer) {
       return Empty(

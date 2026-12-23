@@ -269,7 +269,8 @@ class _Sidebar extends StatelessWidget {
         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: on ? c.ink.withValues(alpha: .09) : null,
+          color: on && !c.eink ? c.ink.withValues(alpha: .09) : null,
+          border: on ? c.edge : null,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
