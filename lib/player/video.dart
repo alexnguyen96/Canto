@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
 
 import '../podcasts/choices.dart';
+import '../servers/through.dart';
 import 'engine.dart';
 
 /// Episodes with a picture. It goes on with the sound when the app is left.
@@ -87,7 +88,7 @@ class VideoEngine implements AudioEngine {
   }) async {
     await stop();
     final player = _player = VideoPlayerController.networkUrl(
-      Uri.parse(urls.first),
+      Uri.parse(leadTo(urls.first)),
       videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
     );
     player.addListener(_changed);

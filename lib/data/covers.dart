@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../servers/api.dart';
 import '../servers/server.dart';
+import '../servers/through.dart';
 import 'files.dart';
 
 /// Covers, kept on the device after the first look, and their colours.
@@ -52,7 +53,7 @@ class Covers {
       return path != null
           ? Uri.file(path)
           : s.headers == null
-          ? Uri.parse(s.url)
+          ? Uri.parse(leadTo(s.url))
           : null;
     } on Exception {
       return null;

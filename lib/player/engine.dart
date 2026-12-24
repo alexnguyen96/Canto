@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../podcasts/choices.dart';
+import '../servers/through.dart';
 
 /// What makes the sound. A row of files plays as one.
 abstract class AudioEngine {
@@ -181,7 +182,7 @@ class JustAudioEngine implements AudioEngine {
             ),
           ),
         )
-      : AudioSource.uri(Uri.parse(url));
+      : AudioSource.uri(Uri.parse(leadTo(url)));
 
   @override
   Future<void> open(

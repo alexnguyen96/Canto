@@ -9,6 +9,8 @@
   <!-- Servers must not learn where the app runs. -->
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
 
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -16,11 +18,27 @@
   <link rel="apple-touch-icon" href="icons/Icon-maskable-192.png">
   <link rel="icon" type="image/png" href="favicon.png">
 
+  <style>
+    html, body { margin: 0; background: #fff; overscroll-behavior: none; }
+    @media (prefers-color-scheme: dark) { html, body { background: #000; } }
+  </style>
+
   <title>Canto</title>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
   <noscript>Canto needs JavaScript.</noscript>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+      // What came before the worker did, it has to be told of.
+      addEventListener('flutter-first-frame', () => setTimeout(async () => {
+        const worker = (await navigator.serviceWorker.ready).active;
+        worker.postMessage([location.href.split('#')[0],
+          ...performance.getEntriesByType('resource').map((e) => e.name)]);
+      }, 1500));
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

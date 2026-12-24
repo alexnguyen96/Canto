@@ -21,7 +21,11 @@ under [AGPL-3.0-only](LICENSE).
   playing; see [Podcasts](#podcasts).
 - **Offline.** Downloads read and play without a connection, and places are sent
   when it is back.
-- **Paper mode.** Plain black on white without movement, for e-ink screens.
+- **Paper Mode.** Plain black on white without movement, for e-ink screens. Lists
+  turn page by page, with the volume buttons too if you like. It is on from the
+  start on Android; switch it off under **Settings, Paper Mode**.
+- **Computers.** The web and Mac apps have a sidebar, a player along the bottom and
+  keyboard shortcuts.
 
 ## Get the apps
 
@@ -37,7 +41,7 @@ computers, so you need neither a Mac nor any tools.
 | `Canto-iPhone` | `Canto-unsigned.ipa`, iOS 15 or later |
 | `Canto-Android` | `Canto.apk`, Android 7 or later |
 | `Canto-Mac` | `Canto-Mac.zip`, macOS 12 or later, Apple and Intel chips |
-| `Canto-web` | The files of the web app |
+| `Canto-web` | The files of the web app; see [Web](#web) for running it |
 
 ### iPhone and iPad
 
@@ -85,28 +89,40 @@ closed; click the Dock icon to bring it back.
 
 ### Web
 
-Browsers only let a page talk to a server that allows it. BookOrbit does not
-allow other pages, and Audiobookshelf only after you set `ALLOW_CORS=1`. The
-simple way round this is to serve Canto and both servers from one address. With
-[Caddy](https://caddyserver.com) and the files of `Canto-web` in `/srv/canto`:
+Browsers only let a page talk to servers that allow it. BookOrbit and most
+podcasts do not, and Audiobookshelf only after you set `ALLOW_CORS=1`. So Canto
+comes with a small server of its own, which serves the web app and takes its
+requests to the others. It runs in a container, on a PC or a Raspberry Pi with a
+64-bit system. Copy [server/compose.yaml](server/compose.yaml), change the
+password and the addresses in it, and start it:
 
-```
-books.example.com {
-	handle_path /bookorbit/* {
-		reverse_proxy localhost:3000
-	}
-	handle_path /abs/* {
-		reverse_proxy localhost:13378
-	}
-	handle {
-		root * /srv/canto
-		file_server
-	}
-}
+```sh
+docker compose up -d
 ```
 
-Put in the addresses your servers run at. In Canto, sign in to
-`https://books.example.com/bookorbit` and `https://books.example.com/abs`.
+Then open `http://<its address>:8080`. In Canto, sign in to your servers with the
+same addresses as in the apps.
+
+| Setting | Meaning |
+|---|---|
+| `CANTO_PASSWORD` | Asked for once in every browser. Set one if others can reach the server, or they can send requests through it. |
+| `CANTO_SERVERS` | Servers on your own network that Canto may reach, divided by commas. Other private addresses are refused. |
+| `CANTO_PORT` | 8080 if left out |
+
+For use outside your home, put it behind something that adds HTTPS, such as
+[Caddy](https://caddyserver.com) or Tailscale. Browsers also need HTTPS to install
+Canto as an app and to start it without a connection.
+
+The image comes from the workflow. In your own copy, replace the owner in
+`compose.yaml` and make the package public under **Packages** on GitHub, or sign
+in with `docker login ghcr.io` first. Without a container, Dart is enough:
+`CANTO_FILES=<files of Canto-web> dart server/canto_server.dart`.
+
+`Canto-web` also works on any other web server, but then only with servers that
+allow it.
+
+Windows of every size have a layout of their own, with a player along the bottom.
+Press `?` for the keyboard shortcuts.
 
 Emoji and scripts the app's fonts lack, such as Chinese, are loaded from Google's
 font server in a browser. The apps do not do that.
@@ -130,7 +146,8 @@ apps but do not promise to keep it the same, so an update of BookOrbit can break
 something here.
 
 Sign-ins are kept in the keychain (iPhone, Mac), the Keystore (Android) or the
-browser's storage. Canto has no server, analytics or ads of its own.
+browser's storage. Canto has no analytics, statistics or ads of its own. Your
+servers are told your place, not how long you read or listen.
 
 ## Podcasts
 
@@ -172,6 +189,7 @@ flutter test
 | `lib/player` | Playback and the system's controls |
 | `lib/reader` | EPUB layout, pages and the curl |
 | `lib/ui` | Screens |
+| `server` | The server for the web app, in one file |
 
 `test/screens_test.dart` saves a picture of every screen to the folder named in
 `SCREENS`. `tool/icon.py` draws the icons and `tool/app_repo.py` writes the app
