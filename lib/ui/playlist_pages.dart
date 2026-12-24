@@ -304,6 +304,7 @@ class _EditorState extends State<_Editor> {
       root: true,
       done: 'Save',
       onDone: _save,
+      cancel: true,
       [
         if (isNew)
           Padding(
@@ -758,6 +759,7 @@ class _FolderEditorState extends State<_FolderEditor> {
       root: true,
       done: 'Save',
       onDone: () => _save(pods),
+      cancel: true,
       slivers: [
         SliverToBoxAdapter(
           child: Padding(

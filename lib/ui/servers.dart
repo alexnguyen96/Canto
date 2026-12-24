@@ -3,52 +3,70 @@ import 'package:flutter/cupertino.dart';
 import '../app.dart';
 import '../core/models.dart';
 import '../core/text.dart';
+import '../data/library.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 const _green = Color(0xff2fa84f);
+const _yellow = Color(0xffe5a50a);
 
-/// A green tick for a server that answers and a red mark for one that does
-/// not. The shapes differ too, for eyes and screens that do not tell the
-/// colours apart.
-class ServerDot extends StatelessWidget {
-  const ServerDot(this.account, {super.key, this.size = 18});
-  final Account account;
-  final double size;
+/// How a server is, or all of them together.
+enum Health {
+  unknown(CupertinoIcons.circle, null, 'not asked yet'),
+  on(CupertinoIcons.checkmark_circle_fill, _green, 'connected'),
+  some(CupertinoIcons.exclamationmark_triangle_fill, _yellow, 'trouble'),
+  off(CupertinoIcons.exclamationmark_circle_fill, red, 'not connected');
+
+  const Health(this.icon, this.color, this.label);
+  final IconData icon;
+  final Color? color;
+  final String label;
+
+  static Health of(Library lib, Account a) => lib.problems.containsKey(a.id)
+      ? off
+      // It answers, but would not take a change.
+      : lib.troubleOf(a) != null
+      ? some
+      : lib.heardFrom.containsKey(a.id)
+      ? on
+      : unknown;
+
+  /// Green when all are on, yellow when one or more are not, and red when none
+  /// is.
+  static Health all(Iterable<Health> each) => each.every((h) => h == off)
+      ? off
+      : each.any((h) => h == off || h == some)
+      ? some
+      : each.contains(unknown)
+      ? unknown
+      : on;
+}
+
+/// A sign in green, yellow or red. The shapes differ too, for eyes and screens
+/// that do not tell the colours apart.
+class HealthDot extends StatelessWidget {
+  const HealthDot(this.health, {super.key});
+  final Health health;
 
   @override
   Widget build(BuildContext context) {
-    final lib = App.of(context).library, c = context.colors;
-    final trouble = lib.troubleOf(account) != null;
-    final known = trouble || lib.heardFrom.containsKey(account.id);
+    final c = context.colors;
     return Icon(
-      trouble
-          ? CupertinoIcons.exclamationmark_circle_fill
-          : known
-          ? CupertinoIcons.checkmark_circle_fill
-          : CupertinoIcons.circle,
-      size: size,
-      color: !known
+      health.icon,
+      size: 18,
+      color: health.color == null
           ? c.dim
           : c.eink
           ? c.ink
-          : trouble
-          ? red
-          : _green,
-      semanticLabel: lib.unreachable.contains(account.id)
-          ? 'Not reachable'
-          : trouble
-          ? 'Needs attention'
-          : known
-          ? 'Connected'
-          : 'Not asked yet',
+          : health.color,
+      semanticLabel: health.label,
     );
   }
 }
 
-/// How each server is doing, in the corner of the pages with books. Pressing
-/// it says more, and tries again.
+/// How the servers are doing, in the corner of the pages with books. Pressing
+/// it lists them, and tries again.
 class ServerSign extends StatelessWidget {
   const ServerSign({super.key});
 
@@ -58,27 +76,31 @@ class ServerSign extends StatelessWidget {
     return ListenableBuilder(
       listenable: lib,
       builder: (context, _) {
-        final servers = [
+        final servers = {
           for (final a in lib.accounts)
-            if (a.kind != ServerKind.device) a,
-        ];
+            if (a.kind != ServerKind.device) a: Health.of(lib, a),
+        };
         if (servers.isEmpty) return const SizedBox();
-        final down = servers.where((a) => lib.troubleOf(a) != null).toList();
+        final all = Health.all(servers.values);
+        final down = [
+          for (final MapEntry(key: a, value: h) in servers.entries)
+            if (h == Health.off || h == Health.some) lib.nameOf(a),
+        ];
         return Tap(
-          label: down.isEmpty
-              ? 'Servers, connected'
-              : 'Servers, trouble with ${down.map(lib.nameOf).join(' and ')}',
+          label: all == Health.some
+              ? 'Servers, trouble with ${down.join(' and ')}'
+              : 'Servers, ${all.label}',
           minSize: 36,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           onTap: () => showMenuAt(context, [
-            for (final a in servers)
+            for (final MapEntry(key: a, value: h) in servers.entries)
               MenuItem(
                 lib.nameOf(a),
                 () => lib.troubleOf(a) == null
                     ? openServer(context, a)
                     : lib.sync(only: a.id),
                 about: stateOf(context, a),
-                child: ServerDot(a),
+                child: HealthDot(h),
               ),
             MenuItem(
               down.isEmpty ? 'Look for New Books' : 'Try Again',
@@ -87,17 +109,7 @@ class ServerSign extends StatelessWidget {
               apart: true,
             ),
           ]),
-          child: ExcludeSemantics(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (i, a) in servers.indexed) ...[
-                  if (i > 0) const SizedBox(width: 3),
-                  ServerDot(a),
-                ],
-              ],
-            ),
-          ),
+          child: ExcludeSemantics(child: HealthDot(all)),
         );
       },
     );

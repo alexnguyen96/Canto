@@ -1028,6 +1028,10 @@ class LargePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors, media = MediaQuery.of(context);
     final gutter = gutterOf(context);
+    // On its side, a wide screen keeps the large title too, and a phone does
+    // not.
+    final upright = media.size.height >= media.size.width;
+    final wide = !upright && context.isWide && media.size.height > 500;
     return CupertinoPageScaffold(
       child: WithFooter(
         footer: footer,
@@ -1044,8 +1048,7 @@ class LargePage extends StatelessWidget {
                   ),
             slivers: [
               MediaQuery(
-                // On its side, a screen this wide keeps the large title too.
-                data: context.isWide && media.size.height > 500
+                data: wide
                     ? media.copyWith(
                         size: Size(media.size.width, media.size.width + 1),
                       )
@@ -1079,9 +1082,10 @@ class LargePage extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: back ? null : const TextStyle(fontFamily: serif),
                   ),
                   alwaysShowMiddle: false,
-                  trailing: back || _trailing == null
+                  trailing: back || _trailing == null || !(upright || wide)
                       ? _trailing
                       : _Scrolled(_trailing!),
                   automaticallyImplyLeading: back,
@@ -2301,9 +2305,13 @@ class SheetPage extends StatelessWidget {
     this.done = 'Done',
     this.onDone,
     this.slivers,
+    this.cancel = false,
   });
   final String title;
   final List<Widget> children;
+
+  /// Whether the first page can be left without saving.
+  final bool cancel;
 
   /// The first page has no way back.
   final bool root;
@@ -2320,7 +2328,13 @@ class SheetPage extends StatelessWidget {
       children: [
         SheetBar(
           title,
-          leading: root
+          leading: root && cancel
+              ? Tap(
+                  minSize: 44,
+                  onTap: () => Navigator.of(context, rootNavigator: true).pop(),
+                  child: Text('Cancel', style: context.body),
+                )
+              : root
               ? null
               : IconTap(
                   CupertinoIcons.chevron_back,

@@ -10,17 +10,23 @@ under [AGPL-3.0-only](LICENSE).
 
 ## What it does
 
+- **Everything your servers have.** Continue, up next in series, want to read,
+  recently added, discover, read again and more, in **Reading Now**, **Books** and
+  **Audiobooks**. Your collections, smart scopes and playlists are right there. Look
+  at all servers together, at one, or at one of its libraries.
 - **Player in one colour.** White, black, the colour of the cover, or whichever
   suits the light or dark appearance. A blurred cover is there too. Change it
-  under **Settings, Player Colour**.
+  under **Settings, Player Colour**. Text stays easy to read on every cover. Scroll
+  up in the player for the chapters.
 - **Reading.** Pages that curl under your finger, as in Books. Two pages side by
   side on wide screens, scrolling if you prefer, a choice of fonts, highlights and
   notes, bookmarks and search. Opens EPUB, PDF and CBZ, also from your device.
-- **Listening.** Chapters, bookmarks, speed, sleep timer, and controls on the
-  lock screen and headphones.
+- **Listening.** Chapters, bookmarks, speed, sleep timer, a history of places to get
+  back to, skips from 5 to 60 seconds, and controls on the lock screen and
+  headphones.
 - **Podcasts.** Any RSS feed, shows from Audiobookshelf, or your Pocket Casts
-  account, with Up Next, transcripts and downloads. Ads can be passed over while
-  playing; see [Podcasts](#podcasts).
+  account, with Up Next, transcripts and downloads. Ads and sponsors can be passed
+  over while playing; see [Podcasts](#podcasts).
 - **Offline.** Downloads read and play without a connection, and places are sent
   when it is back.
 - **Paper Mode.** Plain black on white without movement, for e-ink screens. Lists
@@ -73,14 +79,19 @@ Installing over the existing app keeps its data.
 
 Open the APK on the phone and allow the installation. Android only installs an
 update signed with the same key as the installed app. Without your own key every
-build gets a new one, and you would have to uninstall the app first. Set up a key
-once:
+build gets a new one, and you would have to uninstall the app first. One command
+on Linux or a Mac, in your copy of the repository, takes care of it:
 
-1. Run `tool/android_key.sh ~/canto.jks`. It needs Java.
-2. In your GitHub repository, open **Settings, Secrets and variables, Actions**
-   and add the two printed values as secrets, `ANDROID_KEYSTORE_BASE64` and
-   `ANDROID_KEYSTORE_PASSWORD`.
-3. Keep the file and the password somewhere safe, and out of the repository.
+```sh
+tool/android_key.sh
+```
+
+It makes a key, asks you to confirm in the browser that it may use your GitHub
+account, stores the key as the secrets `ANDROID_KEYSTORE_BASE64` and
+`ANDROID_KEYSTORE_PASSWORD`, and starts a build. Uninstall the Canto on your phone
+one last time and install that build; from then on updates install over each
+other. The key stays in `~/canto-signing`. GitHub cannot give it back, so keep a
+copy of that folder somewhere safe, and out of the repository.
 
 ### Mac
 
@@ -139,9 +150,23 @@ book that is on two of them appears once.
 |---|---|---|
 | Books, audiobooks, series, authors, collections | ✓ | ✓ |
 | Reading and listening place | ✓ | ✓ |
-| Podcasts | | ✓ |
+| Separate places for a book and its audiobook | ✓ | ✓ |
+| Status | All eight | Finished and put aside, the rest on the device |
+| Ratings and notes on a book | ✓ | On the device |
 | Audio bookmarks | ✓ | ✓ |
 | Highlights and notes | ✓ | On the device |
+| Smart scopes | ✓ | |
+| Playlists | | ✓ |
+| Podcasts | | ✓ |
+
+If your account there may do it, a book's menu also corrects its details, cover and
+chapters, looks them up, and sends the book to an e-reader. Canto never deletes a
+book from a server.
+
+The sign beside the title is green when all servers are connected, yellow when one
+or more are not or would not take a change, and red when none is. Press it to see
+which. Canto asks a server that did not answer again by itself, and changes made
+meanwhile are sent then.
 
 Canto uses the interface BookOrbit's own web page uses. Its makers welcome other
 apps but do not promise to keep it the same, so an update of BookOrbit can break
@@ -157,8 +182,19 @@ servers are told your place, not how long you read or listen.
 playing; tap **Hear it** to go back. It looks for them by comparing two downloads
 of an episode, because inserted ads differ between them, by comparing episodes of
 a show with each other, and by reading transcripts, chapters and show notes for
-sponsor messages. This works on downloaded episodes and can miss ads or, more
-rarely, skip something else. Every skip is listed on the episode's page.
+sponsor messages. It also takes what listeners marked in
+[SponsorBlock](https://sponsor.ajay.app). It can miss ads or, more rarely, skip
+something else. Every skip is listed on the episode's page.
+
+| | Streaming | Downloaded |
+|---|---|---|
+| Sponsors, promotions, intros and the like, from SponsorBlock, chapters and transcripts | ✓ | ✓ |
+| Inserted ads, which are different every time | | ✓ |
+
+Under **Settings, Ads and Sponsors** you choose for each kind whether to skip it, to
+be asked, to only see it on the bar, or to play it. SponsorBlock knows episodes by
+their video. Canto finds it through the show notes, and for more episodes with your
+own YouTube or Spotify key, which stays on the device.
 
 **Pocket Casts.** Canto can take the place of the Pocket Casts app. Sign in under
 **Settings, Pocket Casts**, with a password or, for Google and Apple accounts, with
@@ -187,14 +223,13 @@ flutter test
 | `lib/core` | Books, places and text |
 | `lib/data` | The library, storage, downloads and covers |
 | `lib/servers` | BookOrbit and Audiobookshelf |
-| `lib/podcasts` | Feeds, Pocket Casts; `ads` finds ads |
+| `lib/podcasts` | Feeds, Pocket Casts; `ads` finds ads and sponsors |
 | `lib/player` | Playback and the system's controls |
 | `lib/reader` | EPUB layout, pages and the curl |
 | `lib/ui` | Screens |
 | `server` | The server for the web app, in one file |
 
-`test/screens_test.dart` saves a picture of every screen to the folder named in
-`SCREENS`. `tool/icon.py` draws the icons and `tool/app_repo.py` writes the app
+The tests save pictures of the screens to the folder named in `SCREENS`. `tool/icon.py` draws the icons and `tool/app_repo.py` writes the app
 repository.
 
 Parts come from [Absorb](https://github.com/pounat/absorb) (the page curl) and

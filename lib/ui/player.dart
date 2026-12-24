@@ -783,7 +783,7 @@ class _Title extends StatelessWidget {
           ],
           if (!kept)
             MenuItem(
-              'Download and Check for Ads',
+              'Download to Skip Ads',
               () => fetchEpisode(context, episode),
               icon: CupertinoIcons.cloud_download,
               apart: true,

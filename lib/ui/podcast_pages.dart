@@ -1196,7 +1196,7 @@ class AdSheet extends StatelessWidget {
                     Group(
                       children: [
                         GroupRow(
-                          'Download and Check for Ads',
+                          'Download to Skip Ads',
                           chevron: false,
                           onTap: () => fetchEpisode(context, episode),
                         ),

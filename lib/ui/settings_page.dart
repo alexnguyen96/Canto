@@ -48,7 +48,7 @@ class _Root extends StatelessWidget {
               if (a.kind != ServerKind.device)
                 GroupRow(
                   lib.nameOf(a),
-                  leading: ServerDot(a),
+                  leading: HealthDot(Health.of(lib, a)),
                   about: ServerSign.stateOf(context, a),
                   onTap: () => push(context, _AccountPage(a.id)),
                 ),

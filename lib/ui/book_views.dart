@@ -149,14 +149,6 @@ List<MenuItem> bookMenu(BuildContext context, Book b, {bool page = true}) {
         ),
         icon: CupertinoIcons.globe,
       ),
-      if (may?.delete ?? false)
-        MenuItem(
-          'Delete from Server…',
-          () => deleteFromServer(context, b),
-          icon: CupertinoIcons.trash,
-          destructive: true,
-          apart: true,
-        ),
     ],
     if (local)
       MenuItem(

@@ -76,15 +76,15 @@ class Match {
 
 /// What the server lets this account do.
 class Rights {
-  const Rights({this.edit = false, this.delete = false, this.send = false});
+  const Rights({this.edit = false, this.send = false});
   final bool edit;
-  final bool delete;
 
   /// Sending a book to an e-reader by mail.
   final bool send;
 }
 
-/// Changing the books on a server, rather than one's own place in them.
+/// Changing the books on a server, rather than one's own place in them. It
+/// never deletes one.
 abstract class Desk {
   Rights? _rights;
 
@@ -113,14 +113,9 @@ abstract class Desk {
   /// Books like this one, by the server's names, or null when it cannot tell.
   Future<List<String>?> similar(Book b);
 
-  Future<void> delete(Book b, {required bool files});
-
   /// E-readers and people a book can be mailed to.
   Future<List<(String, String)>> readers();
   Future<void> sendTo(Book b, String reader);
-
-  /// Whether the server can leave the files when it forgets a book.
-  bool get canKeepFiles;
 }
 
 List<String> _strings(Object? v) => [
@@ -140,15 +135,11 @@ class AbsDesk extends Desk {
   static String _item(Book b) => '/api/items/${b.remote}';
 
   @override
-  bool get canKeepFiles => true;
-
-  @override
   Future<Rights> askRights() async {
     final j = await _api.post('/api/authorize') as Json;
     final can = (j['user'] as Json)['permissions'] as Json? ?? const {};
     return Rights(
       edit: can['update'] == true,
-      delete: can['delete'] == true,
       send: (j['ereaderDevices'] as List? ?? const []).isNotEmpty,
     );
   }
@@ -330,10 +321,6 @@ class AbsDesk extends Desk {
   Future<List<String>?> similar(Book b) async => null;
 
   @override
-  Future<void> delete(Book b, {required bool files}) =>
-      _api.delete('${_item(b)}${files ? '?hard=1' : ''}');
-
-  @override
   Future<List<(String, String)>> readers() async {
     final j = await _api.post('/api/authorize') as Json;
     return [
@@ -356,19 +343,12 @@ class OrbitDesk extends Desk {
   static String _book(Book b) => '/books/${b.remote}';
 
   @override
-  bool get canKeepFiles => false;
-
-  @override
   Future<Rights> askRights() async {
     final me = await _api.get('/auth/me') as Json;
     final can = _strings(me['permissions']);
     bool may(String p) =>
         me['isSuperuser'] == true || can.contains('*') || can.contains(p);
-    return Rights(
-      edit: may('library_edit_metadata'),
-      delete: may('library_delete_books'),
-      send: may('email_send'),
-    );
+    return Rights(edit: may('library_edit_metadata'), send: may('email_send'));
   }
 
   @override
@@ -560,11 +540,6 @@ class OrbitDesk extends Desk {
         in (await _api.get('${_book(b)}/recommendations') as List).cast<Json>())
       '${b.account}:${j['id']}',
   ];
-
-  @override
-  Future<void> delete(Book b, {required bool files}) => _api.delete('/books', {
-    'bookIds': [int.parse(b.remote)],
-  });
 
   @override
   Future<List<(String, String)>> readers() async => [

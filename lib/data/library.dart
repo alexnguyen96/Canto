@@ -1224,16 +1224,6 @@ class Library extends ChangeNotifier {
     await _saveBooks(b.account);
   }
 
-  /// Deletes a book from its server, for everyone who uses it.
-  Future<void> delete(Book b, {required bool files}) async {
-    await desk(b)!.delete(b, files: files);
-    await removeDownloads(b);
-    _books[b.account]?.remove(b.id);
-    _drop(b.id);
-    notifyListeners();
-    await _saveBooks(b.account);
-  }
-
   void _drop(String id) {
     _places.remove(id);
     _opinions.remove(id);

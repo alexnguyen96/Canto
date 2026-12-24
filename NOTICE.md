@@ -40,6 +40,13 @@ section 13 of both.
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
+## SponsorBlock: marked sponsors
+
+Canto asks [SponsorBlock](https://sponsor.ajay.app) which parts of an episode are
+sponsors. Its data is licensed under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). None of it is
+in this repository.
+
 ## Pocket Casts: how its server talks
 
 `lib/podcasts/pocketcasts.dart`, `account.dart` and `playlists.dart` were written

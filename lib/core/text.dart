@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:html/parser.dart' as html;
@@ -101,6 +102,13 @@ String plain(String source) {
       .replaceAll(RegExp(r'(?<=•[^\n]*)\n\n(?=•)'), '\n')
       .trim();
 }
+
+/// The other way around: plain text as HTML.
+String paragraphs(String text) => [
+  for (final p in text.split(RegExp(r'\n\s*\n')))
+    if (p.trim().isNotEmpty)
+      '<p>${const HtmlEscape(HtmlEscapeMode.element).convert(p.trim()).replaceAll('\n', '<br>')}</p>',
+].join();
 
 const _accents = {
   'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'ç': 'c', //

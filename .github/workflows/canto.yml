@@ -90,8 +90,6 @@ jobs:
   android:
     name: Android
     runs-on: ubuntu-latest
-    env:
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -105,13 +103,21 @@ jobs:
       - name: Use the signing key, if there is one
         env:
           KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          store="$RUNNER_TEMP/canto.jks"
           if [ -n "$KEY" ]; then
-            printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/canto.jks"
-            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/canto.jks" >> "$GITHUB_ENV"
+            printf '%s' "$KEY" | base64 -d > "$store"
           else
-            echo "::notice::Signed with a throwaway key, so this APK cannot update an installed one. See Android in the README."
+            tool/android_key.sh --make "$store" "$RUNNER_TEMP/password"
+            PASSWORD=$(cat "$RUNNER_TEMP/password")
+            echo "::add-mask::$PASSWORD"
+            echo "::notice::Signed with a throwaway key, so this APK cannot update an installed one. Run tool/android_key.sh once to change that."
           fi
+          {
+            echo "ANDROID_KEYSTORE=$store"
+            echo "ANDROID_KEYSTORE_PASSWORD=$PASSWORD"
+          } >> "$GITHUB_ENV"
       - name: Build
         run: >-
           flutter build apk --release --no-pub
@@ -122,9 +128,13 @@ jobs:
       - *errors
       - name: Package
         run: |
-          rm -f "$RUNNER_TEMP/canto.jks"
+          rm -f "$ANDROID_KEYSTORE"
           mv build/app/outputs/flutter-apk/app-release.apk build/Canto.apk
           ls -lh build/Canto.apk
+          # Fails if the APK is not signed. The fingerprint is the same in every
+          # version that installs over the last one.
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs build/Canto.apk | grep -i 'certificate SHA-256'
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: Canto-Android

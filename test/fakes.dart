@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:canto/app.dart';
+import 'package:canto/core/models.dart' show Json;
 import 'package:canto/data/files.dart';
 import 'package:canto/data/secrets.dart';
 import 'package:canto/data/settings.dart';
@@ -433,6 +434,46 @@ void addAudiobookshelf(FakeNet net, [String base = 'https://abs.example']) {
     )
     ..on('GET', '$base/api/libraries/lib2/items', (_, _) => {'results': []})
     ..on(
+      'POST',
+      '$base/api/authorize',
+      (_, _) => {
+        'user': {
+          'permissions': {'update': true, 'delete': true, 'download': true},
+        },
+        'ereaderDevices': [
+          {'name': 'Kindle'},
+        ],
+      },
+    )
+    ..on('GET', '$base/api/items/(\\w+)', (_, m) {
+      final b = demoBooks.firstWhere((b) => b.id == m[1]);
+      final all = item(b), media = all['media']! as Map;
+      return {
+        ...all,
+        'media': {
+          ...media,
+          'tags': ['calm'],
+          'metadata': {
+            ...media['metadata'] as Map,
+            'authors': [
+              {'name': b.author},
+            ],
+            'narrators': ['Karen Savage'],
+            'series': [],
+          },
+          'chapters': [
+            for (var i = 0; i < 20; i++)
+              {
+                'id': i,
+                'title': 'Chapter ${i + 1}',
+                'start': i * 2100,
+                'end': (i + 1) * 2100,
+              },
+          ],
+        },
+      };
+    })
+    ..on(
       'GET',
       '$base/api/me',
       (_, _) => {
@@ -530,6 +571,157 @@ void addAudiobookshelf(FakeNet net, [String base = 'https://abs.example']) {
     )
     ..on('POST', '$base/api/session/.*/(sync|close)', (_, _) => 'OK')
     ..on('POST', '$base/api/me/item/.*/bookmark', (_, _) => {'time': 1});
+}
+
+/// A BookOrbit with three books, which remembers what it is told.
+class FakeOrbit {
+  FakeOrbit(FakeNet net, [String base = 'https://bo.example']) {
+    final api = '$base/api/v1';
+    Json body(http.Request r) => jsonDecode(r.body) as Json;
+    Json empty() => {};
+    net
+      ..on('POST', '$api/auth/login', (r, _) {
+        return body(r)['password'] == 'right'
+            ? {
+                'user': {'username': 'reader'},
+                'accessToken': 'access-1',
+                'refreshToken': 'refresh-1',
+              }
+            : http.Response('{"message":"Unauthorized"}', 401);
+      })
+      ..on(
+        'GET',
+        '$api/auth/me',
+        (_, _) => {
+          'username': 'reader',
+          'permissions': ['library_edit_metadata'],
+        },
+      )
+      ..on(
+        'GET',
+        '$api/libraries',
+        (_, _) => [
+          {'id': 1, 'name': 'Novels'},
+        ],
+      )
+      ..on(
+        'POST',
+        '$api/books/query',
+        (_, _) => {'items': books.keys.map(_card).toList(), 'total': 3},
+      )
+      ..on(
+        'GET',
+        '$api/books/(\\d+)',
+        (_, m) => {..._card(int.parse(m[1]!)), 'description': '', 'files': []},
+      )
+      ..on(
+        'GET',
+        '$api/books/files/(\\d+)/progress',
+        (_, m) => read[int.parse(m[1]!) - 100] ?? {'percentage': 0},
+      )
+      ..on('POST', '$api/books/files/(\\d+)/progress', (r, m) {
+        read[int.parse(m[1]!) - 100] = {
+          ...body(r),
+          'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        };
+        return empty();
+      })
+      ..on('DELETE', '$api/books/files/(\\d+)/progress', (_, m) {
+        read.remove(int.parse(m[1]!) - 100);
+        return empty();
+      })
+      ..on(
+        'GET',
+        '$api/books/(\\d+)/audio-progress',
+        (_, m) => heard[int.parse(m[1]!)],
+      )
+      ..on('DELETE', '$api/audiobooks/(\\d+)/playback-state', (_, m) {
+        heard.remove(int.parse(m[1]!));
+        return empty();
+      })
+      ..on('POST', '$api/books/(\\d+)/reset-reading-state', (_, m) {
+        final id = int.parse(m[1]!);
+        read.remove(id);
+        heard.remove(id);
+        said.remove(id);
+        return empty();
+      })
+      ..on(
+        'PATCH',
+        '$api/books/(\\d+)/(status|personal-rating|personal-note)',
+        (r, m) {
+          if (forbids) {
+            return http.Response('{"message":"Forbidden resource"}', 403);
+          }
+          (said[int.parse(m[1]!)] ??= {}).addAll({
+            ...body(r),
+            if (m[2] == 'status')
+              'at': DateTime.now().toUtc().toIso8601String(),
+          });
+          return empty();
+        },
+      )
+      ..on('GET', '$api/annotations', (_, _) => {'items': []})
+      ..on(
+        'GET',
+        '$api/collections',
+        (_, _) => [
+          {'id': 5, 'name': 'Seaside'},
+        ],
+      )
+      ..on(
+        'GET',
+        '$api/collections/5/books',
+        (_, _) => {
+          'items': [
+            {'id': 3},
+          ],
+        },
+      )
+      ..on('GET', '$api/smart-scopes', (_, _) => []);
+  }
+
+  /// Number, title and what there is of it.
+  final books = {
+    1: ('Middlemarch', ['epub']),
+    2: ('Emma', ['epub', 'm4b']),
+    3: ('Persuasion', ['m4b']),
+  };
+
+  /// The places in the text and in the audio, and what was said of a book.
+  final read = <int, Json>{};
+  final heard = <int, Json>{};
+  final said = <int, Json>{};
+
+  /// Whether the account may say anything.
+  bool forbids = false;
+
+  Json _card(int id) {
+    final (title, formats) = books[id]!;
+    final s = said[id];
+    return {
+      'id': id,
+      'libraryId': 1,
+      'title': title,
+      'authors': ['Someone'],
+      'files': [
+        for (final f in formats)
+          {
+            'id': id + (f == 'm4b' ? 200 : 100),
+            'format': f,
+            'role': f == formats.first ? 'primary' : 'content',
+          },
+      ],
+      // One number for both, as the real one has it.
+      'readingProgress':
+          (read[id]?['percentage'] ?? heard[id]?['percentage'] ?? 0) as num,
+      'rating': s?['rating'],
+      'readStatus': s?['status'] == null
+          ? null
+          : {'status': s!['status'], 'updatedAt': s['at']},
+      'addedAt': '2026-01-0${id}T00:00:00Z',
+    };
+  }
 }
 
 /// A feed with a few episodes, and the directory that finds it.

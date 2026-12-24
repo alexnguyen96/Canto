@@ -108,48 +108,6 @@ Future<void> resetProgress(BuildContext context, Book b) async {
   if (context.mounted) say(context, 'Progress reset');
 }
 
-Future<void> deleteFromServer(BuildContext context, Book b) async {
-  final app = App.of(context), lib = app.library, desk = lib.desk(b)!;
-  final server = lib.nameOf(lib.accountOf(b));
-  final choice = await showCupertinoModalPopup<bool>(
-    context: context,
-    useRootNavigator: true,
-    builder: (context) => CupertinoActionSheet(
-      title: Text('Delete “${b.title}” from $server?'),
-      message: const Text(
-        'It is gone for everyone who uses this server. This cannot be undone.',
-      ),
-      actions: [
-        if (desk.canKeepFiles)
-          CupertinoActionSheetAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Remove, Keep the Files'),
-          ),
-        CupertinoActionSheetAction(
-          isDestructiveAction: true,
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Delete with Its Files'),
-        ),
-      ],
-      cancelButton: CupertinoActionSheetAction(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-    ),
-  );
-  if (choice == null || !context.mounted) return;
-  try {
-    if (app.player.now case PlayingBook(:final book) when book.id == b.id) {
-      await app.player.close();
-    }
-    await lib.delete(b, files: choice);
-    if (context.mounted) say(context, 'Deleted from $server');
-  } catch (e) {
-    if (context.mounted) say(context, '$e');
-  }
-}
-
 /// Mails a book to an e-reader, by way of the server.
 class SendSheet extends StatefulWidget {
   const SendSheet(this.book, {super.key});
@@ -299,7 +257,26 @@ class _EditSheetState extends State<EditSheet> {
     }
   }
 
-  void _fill(Details d) => _fields.forEach((l, c) => c.text = l.of(d));
+  /// The description as the server keeps it, often with HTML in it.
+  String _source = '';
+
+  void _fill(Details d) {
+    final same = d.description == _description;
+    _fields.forEach((l, c) {
+      if (l != _Line.description) c.text = l.of(d);
+    });
+    if (same) return;
+    _source = d.description;
+    _fields[_Line.description]!.text = plain(_source);
+  }
+
+  /// What was typed, in the form that the server had it in. Left alone, it
+  /// stays as it was.
+  String get _description {
+    final text = _fields[_Line.description]!.text.trim();
+    if (text == plain(_source)) return _source;
+    return _source.contains('</') ? paragraphs(text) : text;
+  }
 
   Details get _now {
     String text(_Line l) => _fields[l]!.text.trim();
@@ -314,7 +291,7 @@ class _EditSheetState extends State<EditSheet> {
       narrators: list(_Line.narrators),
       series: text(_Line.series),
       seriesIndex: text(_Line.number),
-      description: text(_Line.description),
+      description: _description,
       publisher: text(_Line.publisher),
       year: text(_Line.year),
       language: text(_Line.language),
@@ -408,6 +385,7 @@ class _EditSheetState extends State<EditSheet> {
       root: true,
       done: _busy ? 'Saving…' : 'Save',
       onDone: _busy ? () {} : _save,
+      cancel: true,
       [
         if (_problem != null)
           Empty('The server does not say', _problem!)
@@ -805,6 +783,7 @@ class _ChapterSheetState extends State<ChapterSheet> {
       root: true,
       done: _busy ? 'Wait…' : 'Save',
       onDone: _busy ? () {} : _save,
+      cancel: true,
       slivers: [
         if (_problem != null)
           SliverToBoxAdapter(child: Empty('The server does not say', _problem!))
