@@ -339,16 +339,19 @@ class BookStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: height + 34,
-    child: ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      itemCount: books.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 20),
-      itemBuilder: (context, i) => SizedBox(
-        width: books[i].audio && !books[i].readable
-            ? height * .8
-            : height * 2 / 3,
-        child: BookTile(books[i]),
+    child: Sideways(
+      (controller) => ListView.separated(
+        controller: controller,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: books.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 20),
+        itemBuilder: (context, i) => SizedBox(
+          width: books[i].audio && !books[i].readable
+              ? height * .8
+              : height * 2 / 3,
+          child: BookTile(books[i]),
+        ),
       ),
     ),
   );

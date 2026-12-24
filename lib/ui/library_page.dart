@@ -109,7 +109,8 @@ class LibraryPage extends StatelessWidget {
                   ),
                 ),
               ),
-            if (!audio) const SliverToBoxAdapter(child: _CollectionsRow()),
+            if (!audio && context.room != Room.sidebar)
+              const SliverToBoxAdapter(child: _CollectionsRow()),
             if (books.isEmpty)
               SliverToBoxAdapter(child: _Nothing(audio: audio))
             else
@@ -134,7 +135,8 @@ class _Nothing extends StatelessWidget {
     if (lib.hasServer) {
       return Empty(
         audio ? 'No audiobooks yet' : 'No books yet',
-        'What you add to your server shows up here. Pull down to look again.',
+        'What you add to your server shows up here. '
+        '${onDesk ? 'Press the arrow above' : 'Pull down'} to look again.',
         icon: audio ? CupertinoIcons.headphones : CupertinoIcons.book,
       );
     }

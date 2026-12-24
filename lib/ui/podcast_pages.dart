@@ -346,6 +346,7 @@ class _ShowScreenState extends State<ShowScreen> {
       listenable: Listenable.merge([pods, app.downloads, _selection]),
       builder: (context, _) {
         final show = _show ?? widget.show, c = context.colors;
+        final wide = onDesk && context.isWide, gutter = gutterOf(context);
         final follows = pods.followsShow(show), prefs = pods.prefs(show.id);
         final all = pods.pageNow(show.id)?.episodes ?? const <Episode>[];
         final q = _text.text.trim();
@@ -376,31 +377,67 @@ class _ShowScreenState extends State<ShowScreen> {
           child: WithFooter(
             footer: _selection.on ? SelectionBar(_selection, list) : null,
             child: CustomScrollView(
-              slivers: [
+              primary: onDesk ? true : null,
+              slivers: guttered(gutter, [
                 SliverSafeArea(
                   bottom: false,
                   sliver: SliverList.list(
                     children: [
                       const SizedBox(height: 14),
-                      SizedBox(
-                        height: 200,
-                        child: CoverView(
-                          pods.art(show),
-                          title: show.title,
-                          square: true,
-                          radius: 8,
+                      if (wide)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 0, 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox.square(
+                                dimension: 216,
+                                child: CoverView(
+                                  pods.art(show),
+                                  title: show.title,
+                                  square: true,
+                                  radius: 8,
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _head(show, follows, wide: true),
+                                    if (show.about.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(left: 8),
+                                        child: LongText(
+                                          plain(show.about),
+                                          lines: 3,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        SizedBox(
+                          height: 200,
+                          child: CoverView(
+                            pods.art(show),
+                            title: show.title,
+                            square: true,
+                            radius: 8,
+                          ),
                         ),
-                      ),
-                      _head(show, follows),
-                      if (show.about.isNotEmpty)
-                        LongText(plain(show.about), lines: 3),
+                        _head(show, follows),
+                        if (show.about.isNotEmpty)
+                          LongText(plain(show.about), lines: 3),
+                      ],
                       if (all.length > 20)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-                          child: CupertinoSearchTextField(
-                            controller: _text,
-                            placeholder: 'Search Episodes',
-                            style: context.body,
+                          child: SearchField(
+                            _text,
+                            'Search Episodes',
                             onChanged: (_) => setState(() {}),
                           ),
                         ),
@@ -490,7 +527,7 @@ class _ShowScreenState extends State<ShowScreen> {
                   top: false,
                   sliver: SliverPadding(padding: EdgeInsets.only(bottom: 24)),
                 ),
-              ],
+              ]),
             ),
           ),
         );
@@ -498,7 +535,8 @@ class _ShowScreenState extends State<ShowScreen> {
     );
   }
 
-  Widget _head(Show show, bool follows) {
+  Widget _head(Show show, bool follows, {bool wide = false}) {
+    final align = wide ? TextAlign.left : TextAlign.center;
     final c = context.colors;
     final about = [
       if (show.category.isNotEmpty) show.category,
@@ -506,18 +544,21 @@ class _ShowScreenState extends State<ShowScreen> {
         '★ ${r.$1.toStringAsFixed(1)} (${thousands(r.$2)})',
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 20, 28, 16),
+      padding: EdgeInsets.fromLTRB(28, wide ? 2 : 20, 28, 16),
       child: Column(
+        crossAxisAlignment: wide
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
           Text(
             show.title,
-            textAlign: TextAlign.center,
-            style: context.headline.copyWith(fontSize: 25),
+            textAlign: align,
+            style: context.headline.copyWith(fontSize: wide ? 30 : 25),
           ),
           const SizedBox(height: 3),
           Text(
             show.author,
-            textAlign: TextAlign.center,
+            textAlign: align,
             style: context.small.copyWith(color: c.dim),
           ),
           if (about.isNotEmpty)
@@ -534,6 +575,7 @@ class _ShowScreenState extends State<ShowScreen> {
             ),
           const SizedBox(height: 16),
           Row(
+            mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (show.source != ShowSource.server)
@@ -813,10 +855,11 @@ class _EpisodePageState extends State<EpisodePage> {
             ),
           ),
           child: ListView(
+            primary: onDesk ? true : null,
             padding: EdgeInsets.fromLTRB(
-              20,
+              20 + gutterOf(context, most: 800),
               MediaQuery.paddingOf(context).top + 58,
-              20,
+              20 + gutterOf(context, most: 800),
               MediaQuery.paddingOf(context).bottom + 32,
             ),
             children: [

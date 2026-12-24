@@ -10,7 +10,6 @@ import '../podcasts/playlists.dart';
 import 'episodes.dart';
 import 'files_page.dart';
 import 'podcasts_page.dart';
-import 'stats_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -191,11 +190,6 @@ class YourEpisodes extends StatelessWidget {
                   CupertinoIcons.doc,
                   () => push(context, const FilesPage()),
                 ),
-              NavRow(
-                'Statistics',
-                CupertinoIcons.chart_bar,
-                () => push(context, const StatsPage()),
-              ),
             ],
           ),
         ],

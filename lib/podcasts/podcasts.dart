@@ -25,7 +25,6 @@ import 'feed.dart';
 import 'models.dart';
 import 'playlists.dart';
 import 'pocketcasts.dart';
-import 'stats.dart';
 
 part 'account.dart';
 part 'audio.dart';
@@ -58,8 +57,7 @@ class Podcasts extends ChangeNotifier {
     required this.downloads,
     required this.library,
   }) : directory = Directory(client),
-       checker = AdChecker(client, files, storage),
-       stats = Stats(storage) {
+       checker = AdChecker(client, files, storage) {
     downloads.addListener(_onDownloads);
   }
 
@@ -72,7 +70,6 @@ class Podcasts extends ChangeNotifier {
   final Library library;
   final Directory directory;
   final AdChecker checker;
-  final Stats stats;
   late PocketCasts pocketCasts = PocketCasts(client, null);
   String? account;
   Membership membership = const Membership();
@@ -97,7 +94,7 @@ class Podcasts extends ChangeNotifier {
   /// Follows and unfollows that Pocket Casts has not heard of, with their time.
   final _newFollows = <String, int>{};
   List<Json> _lineChanges = [], _historyChanges = [];
-  int _since = 0, _lineStamp = 0, _historyStamp = 0, _statsTold = 0;
+  int _since = 0, _lineStamp = 0, _historyStamp = 0;
 
   bool refreshing = false;
 
@@ -152,7 +149,6 @@ class Podcasts extends ChangeNotifier {
       for (final e in pool) e.show,
       for (final p in _playlists)
         for (final e in p.entries) e.episode.show,
-      for (final (id, _) in stats.top(366)) id,
     };
     _others.removeWhere((id, _) => !used.contains(id));
     return {
@@ -173,7 +169,7 @@ class Podcasts extends ChangeNotifier {
       'follows': _newFollows,
       'line': _lineChanges,
       'history': _historyChanges,
-      'stamps': [_since, _lineStamp, _historyStamp, _statsTold],
+      'stamps': [_since, _lineStamp, _historyStamp],
     };
   }
 
@@ -208,16 +204,10 @@ class Podcasts extends ChangeNotifier {
       _newFollows.addAll((j['follows'] as Json? ?? const {}).cast());
       _lineChanges = list('line', (x) => x);
       _historyChanges = list('history', (x) => x);
-      if (j['stamps'] case [
-        final int a,
-        final int b,
-        final int c,
-        final int d,
-      ]) {
+      if (j['stamps'] case [final int a, final int b, final int c, ...]) {
         _since = a;
         _lineStamp = b;
         _historyStamp = c;
-        _statsTold = d;
       }
       // Where the first version kept them.
       _readStates(j['states'] as Json?);
@@ -226,7 +216,8 @@ class Podcasts extends ChangeNotifier {
       final t = await storage.read(name);
       if (t != null) _readStates(jsonDecode(t) as Json);
     }
-    await stats.load();
+    // Earlier versions counted the time spent listening.
+    await storage.delete('stats');
     final session = await secrets.read('pocketcasts');
     if (session != null) {
       _connect(Session.fromJson(jsonDecode(session) as Json));
@@ -310,7 +301,6 @@ class Podcasts extends ChangeNotifier {
   Future<void> flush() async {
     await _saver.flush();
     await _stateSaver.flush();
-    await stats.flush();
     if (_hasNews) await syncSoon(now: true);
   }
 

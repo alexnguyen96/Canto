@@ -355,12 +355,6 @@ class Audiobookshelf extends BookServer {
       ? api.post('/api/collections/${shelf.remote}/book', {'id': book.remote})
       : api.delete('/api/collections/${shelf.remote}/book/${book.remote}');
 
-  /// Audiobookshelf has statistics for listening only, which come with the
-  /// playback session.
-  @override
-  Future<void> logReading(Book b, DateTime from, Duration spent, Place at) =>
-      Future.value();
-
   // Podcasts
 
   Future<List<Json>> podcasts() async {
@@ -424,17 +418,18 @@ class _AbsSession implements Listening {
   @override
   final Recording recording;
 
-  Json _body(double seconds, double listened) => {
+  // Without the time spent listening, it keeps the place and no statistics.
+  Json _body(double seconds) => {
     'currentTime': seconds,
-    'timeListened': listened,
+    'timeListened': 0,
     'duration': recording.duration,
   };
 
   @override
-  Future<void> report(double seconds, double listened) =>
-      server.api.post('/api/session/$id/sync', _body(seconds, listened));
+  Future<void> report(double seconds) =>
+      server.api.post('/api/session/$id/sync', _body(seconds));
 
   @override
-  Future<void> end(double seconds, double listened) =>
-      server.api.post('/api/session/$id/close', _body(seconds, listened));
+  Future<void> end(double seconds) =>
+      server.api.post('/api/session/$id/close', _body(seconds));
 }

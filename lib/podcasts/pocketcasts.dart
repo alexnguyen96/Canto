@@ -110,26 +110,6 @@ class Named {
 /// One change to Up Next, with its number at Pocket Casts.
 enum LineChange { first, next, last, remove, all }
 
-/// Listening, added up in seconds.
-class Totals {
-  const Totals({
-    this.listened = 0,
-    this.speed = 0,
-    this.silence = 0,
-    this.skipping = 0,
-    this.intro = 0,
-    this.since = 0,
-  });
-  final int listened;
-  final int speed;
-  final int silence;
-  final int skipping;
-  final int intro;
-
-  /// In milliseconds.
-  final int since;
-}
-
 class PocketFile {
   const PocketFile(this.episode, this.seconds, this.status, this.image);
   final Episode episode;
@@ -686,20 +666,6 @@ class PocketCasts {
     return Pb()..message(3, m);
   }
 
-  Pb totalsRecord(Totals t) => Pb()
-    ..message(
-      4,
-      Pb()
-        ..value(1, device)
-        ..value(2, 1)
-        ..value(3, t.since ~/ 1000)
-        ..value(4, t.silence)
-        ..value(5, t.speed)
-        ..value(6, t.intro)
-        ..value(7, t.skipping)
-        ..value(8, t.listened),
-    );
-
   static Pb folderRecord(Folder f) => Pb()
     ..message(
       5,
@@ -855,20 +821,6 @@ class PocketCasts {
     }
 
     return (back: changed(6), forward: changed(5), order: changed(2));
-  }
-
-  /// What the account's other devices listened to.
-  Future<Totals> totals() async {
-    final r = await _ask('/user/stats/summary', Pb()..text(1, device));
-    if (r == null) return const Totals();
-    return Totals(
-      silence: r.number(1),
-      skipping: r.number(2),
-      intro: r.number(3),
-      speed: r.number(4),
-      listened: r.number(5),
-      since: r.time(6) ?? 0,
-    );
   }
 
   // Uploaded files, for subscribers

@@ -3,12 +3,13 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../data/covers.dart';
 import '../servers/server.dart';
+import '../servers/through.dart';
 import 'eink.dart';
 import 'theme.dart';
 
@@ -38,21 +39,24 @@ class Tap extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     label: label,
     button: true,
-    child: GestureDetector(
-      // What a finger holds, a mouse presses with its other button.
-      onSecondaryTap: onLongPress,
-      behavior: HitTestBehavior.opaque,
-      onTap: context.isEink ? onTap : null,
-      onLongPress: context.isEink ? onLongPress : null,
-      child: context.isEink
-          ? _still
-          : CupertinoButton(
-              padding: padding,
-              minimumSize: Size.square(minSize),
-              onPressed: onTap,
-              onLongPress: onLongPress,
-              child: child,
-            ),
+    child: Hovers(
+      on: onTap != null && !context.isEink,
+      child: GestureDetector(
+        // What a finger holds, a mouse presses with its other button.
+        onSecondaryTap: onLongPress,
+        behavior: HitTestBehavior.opaque,
+        onTap: context.isEink ? onTap : null,
+        onLongPress: context.isEink ? onLongPress : null,
+        child: context.isEink
+            ? _still
+            : CupertinoButton(
+                padding: padding,
+                minimumSize: Size.square(minSize),
+                onPressed: onTap,
+                onLongPress: onLongPress,
+                child: child,
+              ),
+      ),
     ),
   );
 
@@ -64,6 +68,172 @@ class Tap extends StatelessWidget {
       child: Align(widthFactor: 1, heightFactor: 1, child: child),
     ),
   );
+}
+
+/// Answers the mouse above it: rows and symbols get a tint, pictures and words
+/// fade a little.
+class Hovers extends StatefulWidget {
+  const Hovers({super.key, required this.child, this.on = true});
+  final Widget child;
+  final bool on;
+
+  @override
+  State<Hovers> createState() => _HoversState();
+}
+
+class _HoversState extends State<Hovers> {
+  bool _over = false, _tint = false;
+
+  void _enter(_) {
+    final size = context.size ?? Size.zero;
+    setState(() {
+      _over = true;
+      _tint =
+          size.width >= 180 && size.height <= 130 ||
+          size.width <= 60 && size.height <= 60;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!onDesk || !widget.on) return widget.child;
+    final over = _over && widget.on;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: _enter,
+      onExit: (_) => setState(() => _over = false),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          color: Color(over && _tint ? 0x1c808080 : 0x00808080),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: AnimatedOpacity(
+          opacity: over && !_tint ? .78 : 1,
+          duration: const Duration(milliseconds: 90),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+/// A row that scrolls sideways. Few mice can do that, so arrows show while one
+/// is above it.
+class Sideways extends StatefulWidget {
+  const Sideways(this.list, {super.key});
+
+  /// Makes the list, which has to use the controller.
+  final Widget Function(ScrollController? controller) list;
+
+  @override
+  State<Sideways> createState() => _SidewaysState();
+}
+
+class _SidewaysState extends State<Sideways> {
+  final _scroll = ScrollController();
+  bool _over = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _go(int way) {
+    final p = _scroll.position;
+    unawaited(
+      _scroll.animateTo(
+        (p.pixels + way * p.viewportDimension * .8).clamp(
+          p.minScrollExtent,
+          p.maxScrollExtent,
+        ),
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!onDesk || context.isEink) return widget.list(null);
+    final c = context.colors;
+    Widget arrow(int way) => Positioned(
+      left: way < 0 ? 8 : null,
+      right: way > 0 ? 8 : null,
+      top: 0,
+      bottom: 0,
+      child: ListenableBuilder(
+        listenable: _scroll,
+        builder: (context, _) {
+          final p = _scroll.hasClients ? _scroll.position : null;
+          final more =
+              p != null &&
+              p.hasContentDimensions &&
+              (way < 0 ? p.extentBefore : p.extentAfter) > 1;
+          return !_over || !more
+              ? const SizedBox()
+              : Center(
+                  child: Tap(
+                    label: way < 0 ? 'Back' : 'More',
+                    onTap: () => _go(way),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: c.card,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.hair, width: .5),
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x33000000), blurRadius: 8),
+                        ],
+                      ),
+                      child: Icon(
+                        way < 0
+                            ? CupertinoIcons.chevron_left
+                            : CupertinoIcons.chevron_right,
+                        size: 17,
+                        color: c.ink,
+                      ),
+                    ),
+                  ),
+                );
+        },
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _over = true),
+      onExit: (_) => setState(() => _over = false),
+      child: Stack(children: [widget.list(_scroll), arrow(-1), arrow(1)]),
+    );
+  }
+}
+
+/// Says what a symbol does while the mouse rests on it.
+class Named extends StatelessWidget {
+  const Named(this.name, {super.key, required this.child});
+  final String name;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!onDesk || context.isEink) return child;
+    final c = context.colors;
+    return Tooltip(
+      message: name,
+      waitDuration: const Duration(milliseconds: 500),
+      excludeFromSemantics: true,
+      // Fingers hold for the menu.
+      triggerMode: TooltipTriggerMode.manual,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: c.ink.withValues(alpha: .88),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      textStyle: context.note.copyWith(fontSize: 12, color: c.paper),
+      child: child,
+    );
+  }
 }
 
 /// A symbol that can be pressed, with room for a finger.
@@ -85,11 +255,14 @@ class IconTap extends StatelessWidget {
   final double room;
 
   @override
-  Widget build(BuildContext context) => Tap(
-    label: label,
-    onTap: onTap,
-    minSize: room,
-    child: Icon(icon, size: size, color: color ?? context.colors.ink),
+  Widget build(BuildContext context) => Named(
+    label,
+    child: Tap(
+      label: label,
+      onTap: onTap,
+      minSize: room,
+      child: Icon(icon, size: size, color: color ?? context.colors.ink),
+    ),
   );
 }
 
@@ -361,11 +534,14 @@ class Frosted extends StatelessWidget {
 }
 
 /// A sheet that slides up, or stands in the middle of a large window.
+///
+/// [large] is how much of such a window it may take.
 Future<T?> showSheet<T>(
   BuildContext context,
   WidgetBuilder builder, {
   double height = .92,
   Color? color,
+  Size large = const Size(560, 760),
 }) {
   final theme = CupertinoTheme.of(context);
   return Navigator.of(context, rootNavigator: true).push<T>(
@@ -375,6 +551,7 @@ Future<T?> showSheet<T>(
         child: Builder(builder: builder),
       ),
       height,
+      large,
       color,
       App.of(context).settings.paper,
     ),
@@ -382,9 +559,10 @@ Future<T?> showSheet<T>(
 }
 
 class _SheetRoute<T> extends PopupRoute<T> {
-  _SheetRoute(this.builder, this.height, this.color, this.still);
+  _SheetRoute(this.builder, this.height, this.large, this.color, this.still);
   final WidgetBuilder builder;
   final double height;
+  final Size large;
   final Color? color;
   final bool still;
   AnimationController get motion => controller!;
@@ -462,14 +640,19 @@ class _SheetState extends State<_Sheet> {
     final wide = context.isWide;
     final c = context.colors;
     final height = wide
-        ? math.min(media.size.height - 80, 760.0)
+        ? math.min(
+            media.size.height - (media.size.height < 500 ? 16 : 80),
+            widget.route.large.height,
+          )
         : media.size.height * widget.route.height;
     final surface = GestureDetector(
       onVerticalDragUpdate: (d) => _drag(d, height),
       onVerticalDragEnd: (d) => _drop(d, height),
       child: Container(
         height: height + (wide ? 0 : media.viewInsets.bottom * 0),
-        width: wide ? 560 : double.infinity,
+        width: wide
+            ? math.min(widget.route.large.width, media.size.width - 48)
+            : double.infinity,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: widget.route.color ?? c.card,
@@ -595,7 +778,7 @@ class CoverView extends StatelessWidget {
               )
             : framed(child);
         // Browsers may show pictures of others, but not read them.
-        if (kIsWeb && s.headers == null && !s.url.startsWith('file:')) {
+        if (!readsAnything && s.headers == null && !s.url.startsWith('file:')) {
           return Center(
             child: Image.network(
               s.url,
@@ -709,6 +892,7 @@ class LargePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors, media = MediaQuery.of(context);
+    final gutter = gutterOf(context);
     return CupertinoPageScaffold(
       child: WithFooter(
         footer: footer,
@@ -716,6 +900,8 @@ class LargePage extends StatelessWidget {
           context,
           CustomScrollView(
             controller: controller,
+            // For the keys that scroll.
+            primary: onDesk && controller == null ? true : null,
             physics: context.isEink
                 ? null
                 : const AlwaysScrollableScrollPhysics(
@@ -724,18 +910,21 @@ class LargePage extends StatelessWidget {
             slivers: [
               MediaQuery(
                 // On its side, a screen this wide keeps the large title too.
-                data: context.isWide
+                data: context.isWide && media.size.height > 500
                     ? media.copyWith(
                         size: Size(media.size.width, media.size.width + 1),
                       )
                     : media,
                 child: CupertinoSliverNavigationBar(
-                  largeTitle: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  largeTitle: Padding(
+                    padding: EdgeInsets.only(left: gutter + 4),
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  trailing: trailing,
+                  trailing: _trailing,
                   automaticallyImplyLeading: back,
                   previousPageTitle: back ? 'Back' : null,
                   border: Border(bottom: BorderSide(color: c.hair, width: .5)),
@@ -743,9 +932,9 @@ class LargePage extends StatelessWidget {
                   transitionBetweenRoutes: false,
                 ),
               ),
-              if (onRefresh != null && !context.isEink)
+              if (onRefresh != null && !onDesk && !context.isEink)
                 CupertinoSliverRefreshControl(onRefresh: onRefresh),
-              ...slivers,
+              ...guttered(gutter, slivers),
               const SliverSafeArea(
                 top: false,
                 sliver: SliverPadding(padding: EdgeInsets.only(bottom: 24)),
@@ -757,11 +946,70 @@ class LargePage extends StatelessWidget {
     );
   }
 
+  /// A mouse cannot pull a page down, so there is something to press.
+  Widget? get _trailing => onRefresh == null || !onDesk
+      ? trailing
+      : Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RefreshTap(onRefresh!),
+            const SizedBox(width: 4),
+            ?trailing,
+          ],
+        );
+
   Widget _bar(BuildContext context, Widget list) => context.isEink
       ? onRefresh == null
             ? list
             : Pulls(onPull: onRefresh!, child: list)
       : CupertinoScrollbar(controller: controller, child: list);
+}
+
+/// What is left free at both sides of a page, so that a very wide window does
+/// not pull its lines apart.
+double gutterOf(BuildContext context, {double most = 1320}) =>
+    math.max(0, (MediaQuery.sizeOf(context).width - most) / 2);
+
+List<Widget> guttered(double gutter, List<Widget> slivers) => gutter == 0
+    ? slivers
+    : [
+        for (final s in slivers)
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            sliver: s,
+          ),
+      ];
+
+/// Looks for what is new, and turns while it does.
+class RefreshTap extends StatefulWidget {
+  const RefreshTap(this.onRefresh, {super.key});
+  final Future<void> Function() onRefresh;
+  @override
+  State<RefreshTap> createState() => _RefreshTapState();
+}
+
+class _RefreshTapState extends State<RefreshTap> {
+  bool _busy = false;
+
+  Future<void> _go() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onRefresh();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _busy
+      ? const SizedBox(width: 36, height: 36, child: Spinner())
+      : IconTap(
+          CupertinoIcons.arrow_clockwise,
+          label: 'Look for what is new',
+          size: 20,
+          room: 36,
+          onTap: _go,
+        );
 }
 
 /// A page with something that stays at its bottom.
@@ -1553,16 +1801,35 @@ Future<String?> ask(
 }
 
 /// Opens a screen on top of the one shown.
-Future<T?> push<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(
-      App.of(context).settings.paper
-          ? PageRouteBuilder(
-              pageBuilder: (_, _, _) => page,
-              transitionDuration: Duration.zero,
-              reverseTransitionDuration: Duration.zero,
-            )
-          : CupertinoPageRoute(builder: (_) => page),
+///
+/// [name] is what the sidebar knows it by, to show where one is.
+Future<T?> push<T>(BuildContext context, Widget page, {String? name}) {
+  final paper = App.of(context).settings.paper;
+  final settings = RouteSettings(name: name);
+  if (!paper && context.room != Room.tabs && onDesk) {
+    // Next to a sidebar nothing slides in from the edge.
+    return Navigator.of(context).push<T>(
+      PageRouteBuilder(
+        settings: settings,
+        pageBuilder: (_, _, _) => page,
+        transitionDuration: const Duration(milliseconds: 140),
+        reverseTransitionDuration: const Duration(milliseconds: 100),
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(opacity: animation, child: child),
+      ),
     );
+  }
+  return Navigator.of(context).push<T>(
+    paper
+        ? PageRouteBuilder(
+            settings: settings,
+            pageBuilder: (_, _, _) => page,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+          )
+        : CupertinoPageRoute(settings: settings, builder: (_) => page),
+  );
+}
 
 /// One of a few, side by side.
 class Choice<T extends Object> extends StatelessWidget {

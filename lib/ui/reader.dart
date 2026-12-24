@@ -22,6 +22,7 @@ import '../reader/pictures.dart';
 import '../reader/scroller.dart';
 import '../reader/session.dart';
 import 'eink.dart';
+import 'keys.dart';
 import 'reader_sheets.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -122,6 +123,7 @@ class ReaderScreenState extends State<ReaderScreen>
   @override
   void initState() {
     super.initState();
+    Keys.away++;
     WidgetsBinding.instance.addObserver(this);
     app.settings.addListener(_changed);
     app.library.addListener(_changed);
@@ -131,12 +133,12 @@ class ReaderScreenState extends State<ReaderScreen>
 
   @override
   void dispose() {
+    Keys.away--;
     WidgetsBinding.instance.removeObserver(this);
     app.settings.removeListener(_changed);
     app.library.removeListener(_changed);
     _saving?.cancel();
     _save();
-    _tellTime(last: true);
     session?.dispose();
     unawaited(pictures?.dispose());
     unawaited(WakelockPlus.disable().catchError((Object _) {}));
@@ -153,12 +155,9 @@ class ReaderScreenState extends State<ReaderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _since = DateTime.now();
-    } else if (state == AppLifecycleState.paused ||
+    if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _save();
-      _tellTime();
     }
   }
 
@@ -247,7 +246,6 @@ class ReaderScreenState extends State<ReaderScreen>
     _turns.value++;
     _saving?.cancel();
     _saving = Timer(const Duration(milliseconds: 1200), _save);
-    _tellTime();
     setState(() {});
   }
 
@@ -273,24 +271,6 @@ class ReaderScreenState extends State<ReaderScreen>
             updated: DateTime.now(),
           );
     unawaited(app.library.savePlace(book, next));
-  }
-
-  // Time spent. A page that stays open for minutes was left open.
-
-  DateTime _since = DateTime.now();
-  final _began = DateTime.now();
-  Duration _read = Duration.zero;
-  void _tellTime({bool last = false}) {
-    final now = DateTime.now();
-    var d = now.difference(_since);
-    if (d > const Duration(minutes: 4)) d = const Duration(minutes: 4);
-    _since = now;
-    if (!_placed) return;
-    _read += d;
-    app.library.spend(d);
-    if (last && _read.inSeconds >= 30) {
-      unawaited(app.library.logReading(book, _began, _read));
-    }
   }
 
   // Going places

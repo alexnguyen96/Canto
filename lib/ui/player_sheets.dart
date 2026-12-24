@@ -25,25 +25,38 @@ Future<void> showPlayerSheet(
   double height = .8,
 }) => showSheet<void>(
   context,
-  (context) {
+  (_) => _InPlayer(p, builder),
+  height: height,
+  color: const Color(0x00000000),
+);
+
+class _InPlayer extends StatelessWidget {
+  const _InPlayer(this.player, this.builder, {this.ground = true});
+  final Player player;
+  final Widget Function(BuildContext, PlayerColors) builder;
+  final bool ground;
+
+  @override
+  Widget build(BuildContext context) {
     final app = App.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([p, app.library, app.podcasts]),
+      listenable: Listenable.merge([player, app.library, app.podcasts]),
       builder: (context, _) => PlayerPaint(
-        cover: p.cover,
+        cover: player.cover,
         builder: (context, c) => CupertinoTheme(
-          data: themeOf(c.dark ? Brightness.dark : Brightness.light),
+          data: themeOf(
+            c.dark ? Brightness.dark : Brightness.light,
+            eink: c.eink,
+          ),
           child: ColoredBox(
-            color: c.ground,
+            color: ground ? c.ground : const Color(0x00000000),
             child: Builder(builder: (context) => builder(context, c)),
           ),
         ),
       ),
     );
-  },
-  height: height,
-  color: const Color(0x00000000),
-);
+  }
+}
 
 /// Chapters, bookmarks, what plays next and what is said.
 Future<void> openContents(BuildContext context, Player p, {String? tab}) {
@@ -58,11 +71,43 @@ Future<void> openContents(BuildContext context, Player p, {String? tab}) {
   );
 }
 
+/// The same, standing beside the player in a wide window.
+class ContentsBeside extends StatefulWidget {
+  const ContentsBeside(this.player, {super.key});
+  final Player player;
+  @override
+  State<ContentsBeside> createState() => _ContentsBesideState();
+}
+
+class _ContentsBesideState extends State<ContentsBeside> {
+  final _shown = ValueNotifier<String?>(null);
+
+  @override
+  void dispose() {
+    _shown.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _InPlayer(
+    widget.player,
+    (context, c) => ValueListenableBuilder(
+      valueListenable: _shown,
+      builder: (context, _, _) =>
+          _Contents(widget.player, c, _shown, closes: false),
+    ),
+    ground: false,
+  );
+}
+
 class _Contents extends StatelessWidget {
-  const _Contents(this.player, this.c, this.shown);
+  const _Contents(this.player, this.c, this.shown, {this.closes = true});
   final Player player;
   final PlayerColors c;
   final ValueNotifier<String?> shown;
+
+  /// It lies on a sheet of its own.
+  final bool closes;
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +154,7 @@ class _Contents extends StatelessWidget {
                 ),
               ),
               IconTap(
-                CupertinoIcons.xmark,
+                closes ? CupertinoIcons.xmark : CupertinoIcons.chevron_down,
                 label: 'Close',
                 size: 19,
                 color: c.ink,

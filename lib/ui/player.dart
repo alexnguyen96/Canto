@@ -25,14 +25,25 @@ import 'podcast_pages.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
+part 'player_bar.dart';
+
 bool get _onIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
-Future<void> openPlayer(BuildContext context) => showSheet<void>(
-  context,
-  (_) => const PlayerScreen(),
-  height: .955,
-  color: const Color(0x00000000),
-);
+Future<void> openPlayer(BuildContext context) {
+  final window = MediaQuery.sizeOf(
+    Navigator.of(context, rootNavigator: true).context,
+  );
+  return showSheet<void>(
+    context,
+    (_) => const PlayerScreen(),
+    height: .955,
+    color: const Color(0x00000000),
+    // With the chapters beside it, or a phone on its side.
+    large: onDesk && (window.width >= 910 || window.height < 500)
+        ? const Size(1160, 820)
+        : const Size(560, 760),
+  );
+}
 
 IconData skipIcon(int seconds, {required bool back}) => switch (seconds) {
   10 => back ? CupertinoIcons.gobackward_10 : CupertinoIcons.goforward_10,
@@ -66,7 +77,25 @@ class PlayerScreen extends StatelessWidget {
             cover: p.cover,
             child: SafeArea(
               top: false,
-              child: _Face(player: p, now: now, c: c),
+              child: LayoutBuilder(
+                builder: (context, box) => box.maxWidth < 860
+                    ? _Face(player: p, now: now, c: c)
+                    : Row(
+                        children: [
+                          Expanded(
+                            flex: 6,
+                            child: _Face(
+                              player: p,
+                              now: now,
+                              c: c,
+                              beside: true,
+                            ),
+                          ),
+                          Container(width: .5, color: c.faint),
+                          Expanded(flex: 5, child: ContentsBeside(p)),
+                        ],
+                      ),
+              ),
             ),
           ),
         );
@@ -76,73 +105,104 @@ class PlayerScreen extends StatelessWidget {
 }
 
 class _Face extends StatelessWidget {
-  const _Face({required this.player, required this.now, required this.c});
+  const _Face({
+    required this.player,
+    required this.now,
+    required this.c,
+    this.beside = false,
+  });
   final Player player;
   final Playing now;
   final PlayerColors c;
+
+  /// The chapters and the rest stand beside it already.
+  final bool beside;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final side = box.maxWidth > 480 ? 48.0 : 28.0;
       final low = box.maxHeight < 620;
+      // A phone on its side has room beside the cover, and none beneath.
+      final lying = box.maxHeight < 440 && box.maxWidth > 520;
       final p = player;
+      final grip = Container(
+        width: 36,
+        height: 5,
+        margin: const EdgeInsets.only(top: 8),
+        decoration: BoxDecoration(
+          color: c.ink.withValues(alpha: .3),
+          borderRadius: BorderRadius.circular(3),
+        ),
+      );
+      final cover = Stack(
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: low ? 14 : 28),
+            child: AnimatedScale(
+              scale: p.playing || p.settings.paper ? 1 : .88,
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              child: _Picture(
+                player: p,
+                child: Hero(
+                  tag: 'player-cover',
+                  child: CoverView(
+                    p.cover,
+                    title: now.title,
+                    author: now.author,
+                    square: true,
+                    radius: 8,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: low ? 22 : 42,
+            child: SkippedPill(player: p, c: c),
+          ),
+        ],
+      );
+      final controls = [
+        _Title(player: p, now: now, c: c),
+        SizedBox(height: low ? 4 : 12),
+        _Scrubber(player: p, c: c),
+        SizedBox(height: low ? 2 : 14),
+        _Buttons(player: p, c: c),
+        SizedBox(height: low ? 2 : 18),
+        if (!lying) _Volume(player: p, c: c),
+        SizedBox(height: low ? 0 : 8),
+        _Tools(player: p, c: c, list: !beside),
+        SizedBox(height: low ? 4 : 14),
+      ];
       return Padding(
         padding: EdgeInsets.symmetric(horizontal: side),
         child: Column(
           children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 36,
-              height: 5,
-              decoration: BoxDecoration(
-                color: c.ink.withValues(alpha: .3),
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-            Expanded(
-              child: Stack(
-                children: [
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: low ? 14 : 28),
-                    child: AnimatedScale(
-                      scale: p.playing || p.settings.paper ? 1 : .88,
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeOutCubic,
-                      child: _Picture(
-                        player: p,
-                        child: Hero(
-                          tag: 'player-cover',
-                          child: CoverView(
-                            p.cover,
-                            title: now.title,
-                            author: now.author,
-                            square: true,
-                            radius: 8,
-                          ),
-                        ),
+            if (!beside) grip,
+            if (lying)
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(flex: 2, child: cover),
+                    const SizedBox(width: 28),
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: controls,
                       ),
                     ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: low ? 22 : 42,
-                    child: SkippedPill(player: p, c: c),
-                  ),
-                ],
-              ),
-            ),
-            _Title(player: p, now: now, c: c),
-            SizedBox(height: low ? 4 : 12),
-            _Scrubber(player: p, c: c),
-            SizedBox(height: low ? 2 : 14),
-            _Buttons(player: p, c: c),
-            SizedBox(height: low ? 2 : 18),
-            _Volume(player: p, c: c),
-            SizedBox(height: low ? 0 : 8),
-            _Tools(player: p, c: c),
-            SizedBox(height: low ? 4 : 14),
+                  ],
+                ),
+              )
+            else ...[
+              Expanded(child: cover),
+              ...controls,
+            ],
           ],
         ),
       );
@@ -474,11 +534,7 @@ class _ScrubberState extends State<_Scrubber> {
               ink: c.ink,
               thickness: 4,
               label: 'Place',
-              shades: [
-                for (final s in p.skips)
-                  if (s.to > from && s.from < to && s.length > 1)
-                    ((s.from - from) / length, (s.to - from) / length),
-              ],
+              shades: p.shadesIn(from, to),
               onChanged: (v) => setState(() => _held = v),
               onEnd: (v) {
                 unawaited(p.seek(from + v * length));
@@ -514,13 +570,19 @@ class _ScrubberState extends State<_Scrubber> {
 }
 
 class _Buttons extends StatelessWidget {
-  const _Buttons({required this.player, required this.c});
+  const _Buttons({required this.player, required this.c, this.small = false});
   final Player player;
   final PlayerColors c;
+
+  /// For the bar at the bottom of a window.
+  final bool small;
 
   @override
   Widget build(BuildContext context) {
     final p = player, s = p.settings;
+    final (chapter, skip, play) = small
+        ? ((15.0, 36.0), (23.0, 42.0), (28.0, 44.0))
+        : ((22.0, 52.0), (36.0, 68.0), (56.0, 76.0));
     void press(Future<void> Function() what) {
       unawaited(HapticFeedback.lightImpact());
       unawaited(what());
@@ -535,31 +597,31 @@ class _Buttons extends StatelessWidget {
             IconTap(
               CupertinoIcons.backward_end_fill,
               label: 'Chapter before',
-              size: 22,
-              room: 52,
+              size: chapter.$1,
+              room: chapter.$2,
               color: c.ink,
               onTap: () => press(p.previousChapter),
             ),
           IconTap(
             skipIcon(s.back, back: true),
             label: 'Back ${s.back} seconds',
-            size: 36,
-            room: 68,
+            size: skip.$1,
+            room: skip.$2,
             color: c.ink,
             onTap: () => press(() => p.skip(-s.back)),
           ),
           SizedBox(
-            width: 96,
-            height: 76,
+            width: small ? 56 : 96,
+            height: play.$2,
             child: p.loading
-                ? Spinner(color: c.ink, radius: 16)
+                ? Spinner(color: c.ink, radius: small ? 10 : 16)
                 : IconTap(
                     p.playing
                         ? CupertinoIcons.pause_fill
                         : CupertinoIcons.play_fill,
                     label: p.playing ? 'Pause' : 'Play',
-                    size: 56,
-                    room: 76,
+                    size: play.$1,
+                    room: play.$2,
                     color: c.ink,
                     onTap: () => press(p.toggle),
                   ),
@@ -567,8 +629,8 @@ class _Buttons extends StatelessWidget {
           IconTap(
             skipIcon(s.forward, back: false),
             label: 'Forward ${s.forward} seconds',
-            size: 36,
-            room: 68,
+            size: skip.$1,
+            room: skip.$2,
             color: c.ink,
             onTap: () => press(() => p.skip(s.forward)),
           ),
@@ -576,8 +638,8 @@ class _Buttons extends StatelessWidget {
             IconTap(
               CupertinoIcons.forward_end_fill,
               label: 'Next chapter',
-              size: 22,
-              room: 52,
+              size: chapter.$1,
+              room: chapter.$2,
               color: c.ink,
               onTap: () => press(p.nextChapter),
             ),
@@ -638,9 +700,12 @@ class _Volume extends StatelessWidget {
 }
 
 class _Tools extends StatelessWidget {
-  const _Tools({required this.player, required this.c});
+  const _Tools({required this.player, required this.c, this.list = true});
   final Player player;
   final PlayerColors c;
+
+  /// Offers the chapters and the rest.
+  final bool list;
 
   @override
   Widget build(BuildContext context) {
@@ -650,60 +715,8 @@ class _Tools extends StatelessWidget {
       height: 48,
       child: Row(
         children: [
-          tool(
-            Builder(
-              builder: (context) => Tap(
-                label: 'Speed',
-                minSize: 44,
-                onTap: () => showMenuAt(context, _speeds(context)),
-                child: Text(
-                  speedLabel(p.speed),
-                  style: context.strong.copyWith(color: c.ink),
-                ),
-              ),
-            ),
-          ),
-          tool(
-            Builder(
-              builder: (context) => Tap(
-                label: 'Sleep timer',
-                minSize: 44,
-                onTap: () => showMenuAt(context, _sleep(context, p)),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      p.sleep == null
-                          ? CupertinoIcons.moon
-                          : CupertinoIcons.moon_fill,
-                      size: 22,
-                      color: c.ink,
-                    ),
-                    if (p.sleep != null)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 5),
-                        child: ValueListenableBuilder(
-                          valueListenable: p.shown,
-                          builder: (context, _, _) => Text(
-                            p.sleepLeft != null
-                                ? clock(p.sleepLeft!.inSeconds.toDouble())
-                                : p.sleepIn > 1
-                                ? '${p.sleepIn}'
-                                : 'End',
-                            style: context.note.copyWith(
-                              color: c.ink,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          tool(_SpeedTap(player: p, c: c)),
+          tool(_SleepTap(player: p, c: c)),
           if (_onIos)
             tool(
               SizedBox(
@@ -726,20 +739,94 @@ class _Tools extends StatelessWidget {
                 onTap: device.chooseOutput,
               ),
             ),
-          tool(
-            IconTap(
-              CupertinoIcons.list_bullet,
-              label: p.isPodcast
-                  ? 'Up next, chapters and transcript'
-                  : 'Chapters and bookmarks',
-              color: c.ink,
-              onTap: () => openContents(context, p),
+          if (list)
+            tool(
+              IconTap(
+                CupertinoIcons.list_bullet,
+                label: p.isPodcast
+                    ? 'Up next, chapters and transcript'
+                    : 'Chapters and bookmarks',
+                color: c.ink,
+                onTap: () => openContents(context, p),
+              ),
             ),
-          ),
         ],
       ),
     );
   }
+}
+
+class _SleepTap extends StatelessWidget {
+  const _SleepTap({required this.player, required this.c});
+  final Player player;
+  final PlayerColors c;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = player;
+    return Builder(
+      builder: (context) => Named(
+        'Sleep timer',
+        child: Tap(
+          label: 'Sleep timer',
+          minSize: 44,
+          onTap: () => showMenuAt(context, _sleep(context, p)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                p.sleep == null
+                    ? CupertinoIcons.moon
+                    : CupertinoIcons.moon_fill,
+                size: 22,
+                color: c.ink,
+              ),
+              if (p.sleep != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 5),
+                  child: ValueListenableBuilder(
+                    valueListenable: p.shown,
+                    builder: (context, _, _) => Text(
+                      p.sleepLeft != null
+                          ? clock(p.sleepLeft!.inSeconds.toDouble())
+                          : p.sleepIn > 1
+                          ? '${p.sleepIn}'
+                          : 'End',
+                      style: context.note.copyWith(
+                        color: c.ink,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpeedTap extends StatelessWidget {
+  const _SpeedTap({required this.player, required this.c});
+  final Player player;
+  final PlayerColors c;
+
+  @override
+  Widget build(BuildContext context) => Builder(
+    builder: (context) => Named(
+      'Speed',
+      child: Tap(
+        label: 'Speed',
+        minSize: 44,
+        onTap: () => showMenuAt(context, _speeds(context)),
+        child: Text(
+          speedLabel(player.speed),
+          style: context.strong.copyWith(color: c.ink),
+        ),
+      ),
+    ),
+  );
 
   List<MenuItem> _speeds(BuildContext context) {
     final p = player;

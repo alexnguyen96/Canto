@@ -524,17 +524,7 @@ class EpisodeTile extends StatelessWidget {
       onTap: picking
           ? () => selection!.toggle(e)
           : () => push(context, EpisodePage(e, from: from)),
-      onLongPress: picking
-          ? null
-          : () => showMenuAt(
-              context,
-              episodeMenu(
-                context,
-                e,
-                selection: selection,
-                more: menu?.call(e) ?? const [],
-              ),
-            ),
+      onLongPress: picking ? null : () => showMenuAt(context, _menu(context)),
       child: _face(context, picking),
     );
     if (picking) return tile;
@@ -573,6 +563,13 @@ class EpisodeTile extends StatelessWidget {
       child: tile,
     );
   }
+
+  List<MenuItem> _menu(BuildContext context) => episodeMenu(
+    context,
+    episode,
+    selection: selection,
+    more: menu?.call(episode) ?? const [],
+  );
 
   Widget _face(BuildContext context, bool picking) {
     final app = App.of(context), pods = app.podcasts;
@@ -674,10 +671,57 @@ class EpisodeTile extends StatelessWidget {
               ],
             ),
           ),
-          if (!picking) PlayDot(e, from: from),
+          if (!picking) ...[
+            if (context.isWide && onDesk) _Beside(e, menu: _menu),
+            PlayDot(e, from: from),
+          ],
           ?handle,
         ],
       ),
+    );
+  }
+}
+
+/// What a finger finds by swiping, for a mouse.
+class _Beside extends StatelessWidget {
+  const _Beside(this.episode, {required this.menu});
+  final Episode episode;
+  final List<MenuItem> Function(BuildContext) menu;
+
+  @override
+  Widget build(BuildContext context) {
+    final pods = App.of(context).podcasts, c = context.colors;
+    final e = episode, s = pods.state(e.id), queued = pods.isQueued(e.id);
+    Widget tap(IconData icon, String label, VoidCallback onTap) => IconTap(
+      icon,
+      label: label,
+      size: 19,
+      room: 38,
+      color: c.dim,
+      onTap: onTap,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(width: 12),
+        queued
+            ? tap(
+                CupertinoIcons.minus_circle,
+                'Remove from Up Next',
+                () => pods.unqueue(e),
+              )
+            : tap(CupertinoIcons.text_append, 'Add to Up Next', () {
+                pods.queue(e, 'last');
+                say(context, 'Added to Up Next');
+              }),
+        tap(
+          s.archived ? CupertinoIcons.tray_arrow_up : CupertinoIcons.archivebox,
+          s.archived ? 'Unarchive' : 'Archive',
+          () => archive(context, [e], !s.archived),
+        ),
+        MoreButton(color: c.dim, items: () => menu(context)),
+        const SizedBox(width: 6),
+      ],
     );
   }
 }

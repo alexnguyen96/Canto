@@ -59,46 +59,48 @@ class PodcastsPage extends StatelessWidget {
                   onAction: () => push(context, const DiscoverPage()),
                 ),
               ),
-            SliverList.list(
-              children: [
-                NavRow(
-                  'Up Next',
-                  CupertinoIcons.text_insert,
-                  () => push(context, const UpNextPage()),
-                  count: pods.upNext.length,
-                ),
-                for (final p in pods.playlists)
+            // The sidebar has all of these.
+            if (context.room != Room.sidebar)
+              SliverList.list(
+                children: [
                   NavRow(
-                    p.title,
-                    pictureOf(p),
-                    () => push(context, PlaylistPage(p.id)),
-                    count: pods.episodesOf(p).length,
-                    onLongPress: (context) => showMenuAt(context, [
-                      MenuItem(
-                        'Edit…',
-                        () => editPlaylist(context, p),
-                        icon: CupertinoIcons.slider_horizontal_3,
-                      ),
-                      if (pods.playlists.length > 1)
-                        MenuItem(
-                          'Put in Order…',
-                          () => _arrangePlaylists(context),
-                          icon: CupertinoIcons.line_horizontal_3,
-                        ),
-                    ]),
+                    'Up Next',
+                    CupertinoIcons.text_insert,
+                    () => push(context, const UpNextPage()),
+                    count: pods.upNext.length,
                   ),
-                NavRow(
-                  'Your Episodes',
-                  CupertinoIcons.tray_full,
-                  () => push(context, const YourEpisodes()),
-                ),
-                NavRow(
-                  'Discover',
-                  CupertinoIcons.compass,
-                  () => push(context, const DiscoverPage()),
-                ),
-              ],
-            ),
+                  for (final p in pods.playlists)
+                    NavRow(
+                      p.title,
+                      pictureOf(p),
+                      () => push(context, PlaylistPage(p.id)),
+                      count: pods.episodesOf(p).length,
+                      onLongPress: (context) => showMenuAt(context, [
+                        MenuItem(
+                          'Edit…',
+                          () => editPlaylist(context, p),
+                          icon: CupertinoIcons.slider_horizontal_3,
+                        ),
+                        if (pods.playlists.length > 1)
+                          MenuItem(
+                            'Put in Order…',
+                            () => arrangePlaylists(context),
+                            icon: CupertinoIcons.line_horizontal_3,
+                          ),
+                      ]),
+                    ),
+                  NavRow(
+                    'Your Episodes',
+                    CupertinoIcons.tray_full,
+                    () => push(context, const YourEpisodes()),
+                  ),
+                  NavRow(
+                    'Discover',
+                    CupertinoIcons.compass,
+                    () => push(context, const DiscoverPage()),
+                  ),
+                ],
+              ),
             if (pods.shows.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: SectionTitle(
@@ -488,7 +490,7 @@ class _FolderRow extends StatelessWidget {
   }
 }
 
-Future<void> _arrangePlaylists(BuildContext context) =>
+Future<void> arrangePlaylists(BuildContext context) =>
     showSheet<void>(context, (context) {
       final pods = App.of(context).podcasts;
       return ListenableBuilder(

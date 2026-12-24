@@ -10,6 +10,7 @@ import 'package:canto/podcasts/choices.dart';
 import 'package:canto/podcasts/models.dart';
 import 'package:canto/reader/curl.dart';
 import 'package:canto/ui/book_page.dart';
+import 'package:canto/ui/home.dart';
 import 'package:canto/ui/library_page.dart';
 import 'package:canto/ui/player.dart';
 import 'package:canto/ui/discover_page.dart';
@@ -25,8 +26,9 @@ import 'package:canto/ui/reader_sheets.dart';
 import 'package:canto/ui/reading_now.dart';
 import 'package:canto/ui/search_page.dart';
 import 'package:canto/ui/settings_page.dart';
-import 'package:canto/ui/stats_page.dart';
+import 'package:canto/ui/theme.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -168,6 +170,93 @@ void main() {
     });
   }
 
+  for (final (label, size) in const [
+    ('desk', Size(1440, 900)),
+    ('huge', Size(1920, 1080)),
+    ('half', Size(900, 760)),
+    ('lying', Size(844, 390)),
+    ('narrow', Size(420, 800)),
+  ]) {
+    testWidgets('a window, $label', (t) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await _start(t, size: size);
+        await _show(t);
+        final room = Room.of(size);
+        for (final e in _fresh.reversed) {
+          _app.podcasts.queue(e, 'next');
+        }
+        await t.runAsync(() => _app.player.playEpisode(_fresh.first));
+        await _settle(t);
+        await _shoot(t, '$label-1-now');
+        // Keys, from wherever one is.
+        await t.sendKeyEvent(LogicalKeyboardKey.space);
+        await _settle(t, 2);
+        expect(_app.player.playing, isFalse);
+        await t.sendKeyEvent(LogicalKeyboardKey.space);
+        await _settle(t, 2);
+        expect(_app.player.playing, isTrue);
+        for (final (i, tab) in ['library', 'audiobooks', 'podcasts'].indexed) {
+          await t.sendKeyEvent(
+            [
+              LogicalKeyboardKey.digit2,
+              LogicalKeyboardKey.digit3,
+              LogicalKeyboardKey.digit4,
+            ][i],
+          );
+          await _settle(t);
+          await _shoot(t, '$label-2-$tab');
+        }
+        await t.tap(find.text('Up Next').first);
+        await _settle(t);
+        expect(find.byType(UpNextPage), findsOneWidget);
+        await _shoot(t, '$label-3-upnext');
+        if (room == Room.sidebar) {
+          await t.tap(find.text('New Releases').first);
+          await _settle(t);
+          expect(find.byType(UpNextPage), findsNothing);
+          expect(find.byType(PlaylistPage), findsOneWidget);
+          await t.tap(find.text('Rainy days').first);
+          await _settle(t);
+          expect(find.byType(ShelfPage), findsOneWidget);
+          await _shoot(t, '$label-3-shelf');
+        }
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await _settle(t);
+        expect(find.byType(UpNextPage), findsNothing);
+        expect(find.byType(ShelfPage), findsNothing);
+        Home.open(ShowScreen(_app.podcasts.shows.first));
+        await _settle(t);
+        await _shoot(t, '$label-4-show');
+        Home.open(BookPage(_book('li1')));
+        await _settle(t);
+        await _shoot(t, '$label-4-book');
+        Home.open(EpisodePage(_fresh.first));
+        await _settle(t);
+        await _shoot(t, '$label-4-episode');
+        await t.sendKeyEvent(LogicalKeyboardKey.keyP);
+        await _settle(t, 10);
+        expect(find.byType(PlayerScreen), findsOneWidget);
+        await _shoot(t, '$label-5-player');
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await _settle(t, 10);
+        expect(find.byType(PlayerScreen), findsNothing);
+        await t.sendKeyEvent(LogicalKeyboardKey.slash, character: '/');
+        await _settle(t);
+        await t.enterText(find.byType(CupertinoSearchTextField), 'pride');
+        await _settle(t);
+        await _shoot(t, '$label-6-search');
+        // Now a space is only a space.
+        await t.sendKeyEvent(LogicalKeyboardKey.space);
+        await _settle(t, 2);
+        expect(_app.player.playing, isTrue);
+        await _end(t);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
   testWidgets('the player at night, and a podcast in it', (t) async {
     await _start(t);
     _app.settings.theme = ThemeMode.dark;
@@ -229,17 +318,6 @@ void main() {
         ..star(_fresh[1], true)
         ..setPlayed(_fresh[2], true)
         ..mark(_fresh[3], 754, 'A letter worth hearing twice');
-      final now = DateTime.now();
-      for (var i = 0; i < 160; i++) {
-        final d = now.subtract(Duration(days: i));
-        if (i % 6 == 5) continue;
-        pods.stats.listened(
-          pods.shows[i % 3].id,
-          (i * 977) % 7200,
-          (i * 977) % 7200 * 1.3,
-          now: d,
-        );
-      }
       await _show(t, const PodcastsPage());
       expect(find.text('New Releases'), findsOneWidget);
       await _shoot(t, 'pod-$label-1-home');
@@ -262,9 +340,6 @@ void main() {
       await _show(t, const BookmarksPage());
       expect(find.text('12:34'), findsOneWidget);
       await _shoot(t, 'pod-$label-7-bookmarks');
-      await _show(t, const StatsPage());
-      expect(find.text('Top Shows'), findsOneWidget);
-      await _shoot(t, 'pod-$label-8-stats');
       await _show(t, const DownloadsPage());
       expect(find.text('Nothing here'), findsOneWidget);
       await _show(t, const HistoryPage());

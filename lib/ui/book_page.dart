@@ -40,7 +40,8 @@ class _BookPageState extends State<BookPage> {
       listenable: Listenable.merge([lib, app.downloads]),
       builder: (context, _) {
         final b = lib.book(widget.book.id) ?? widget.book;
-        final c = context.colors, p = lib.place(b.id);
+        final c = context.colors, wide = onDesk && context.isWide;
+        final gutter = gutterOf(context);
         final want = lib.isOn(wantShelf, b);
         final marks = lib.marks(b.id).where((m) => m.isHighlight).toList();
         final series = b.series.isEmpty
@@ -63,87 +64,67 @@ class _BookPageState extends State<BookPage> {
             ),
           ),
           child: ListView(
-            padding: EdgeInsets.only(
-              top: MediaQuery.paddingOf(context).top + 60,
-              bottom: MediaQuery.paddingOf(context).bottom + 32,
+            primary: onDesk ? true : null,
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              MediaQuery.paddingOf(context).top + 60,
+              gutter,
+              MediaQuery.paddingOf(context).bottom + 32,
             ),
             children: [
-              SizedBox(
-                height: context.isWide ? 320 : 260,
-                child: CoverView(
-                  lib.cover(b, large: true),
-                  title: b.title,
-                  author: b.author,
-                  square: b.audio && !b.readable,
-                  radius: 5,
-                ),
-              ),
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
-                    child: Column(
-                      children: [
-                        Text(
-                          b.title,
-                          textAlign: TextAlign.center,
-                          style: context.headline,
+              if (wide)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 0, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 260,
+                        height: b.audio && !b.readable ? 260 : 380,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: _cover(b),
                         ),
-                        if (b.subtitle.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              b.subtitle,
-                              textAlign: TextAlign.center,
-                              style: context.small.copyWith(color: c.dim),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 520),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  0,
+                                  20,
+                                  18,
+                                ),
+                                child: _head(b, want, wide: true),
+                              ),
                             ),
-                          ),
-                        if (b.author.isNotEmpty)
-                          Tap(
-                            minSize: 34,
-                            onTap: () =>
-                                push(context, ShelfPage.author(b.author)),
-                            child: Text(
-                              b.author,
-                              textAlign: TextAlign.center,
-                              style: context.body.copyWith(color: c.dim),
-                            ),
-                          ),
-                        const SizedBox(height: 14),
-                        _Actions(b, p),
-                        const SizedBox(height: 10),
-                        PillButton(
-                          want ? 'In Want to Read' : 'Want to Read',
-                          icon: want
-                              ? CupertinoIcons.checkmark
-                              : CupertinoIcons.plus,
-                          quiet: true,
-                          wide: true,
-                          onTap: () => lib.putOn(
-                            lib.shelves.firstWhere((s) => s.id == wantShelf),
-                            b,
-                            !want,
-                          ),
+                            if (b.description.isNotEmpty)
+                              LongText(plain(b.description), lines: 6),
+                          ],
                         ),
-                        if (b.readable && !b.opens)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 14),
-                            child: Text(
-                              'Canto reads EPUB, PDF and CBZ. This book is '
-                              '${b.format!.toUpperCase()}.',
-                              textAlign: TextAlign.center,
-                              style: context.note,
-                            ),
-                          ),
-                      ],
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                SizedBox(height: context.isWide ? 320 : 260, child: _cover(b)),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
+                      child: _head(b, want),
                     ),
                   ),
                 ),
-              ),
+              ],
               const SizedBox(height: 26),
               _Facts(b),
-              if (b.description.isNotEmpty) ...[
+              if (b.description.isNotEmpty && !wide) ...[
                 const SectionTitle('About This Book'),
                 LongText(plain(b.description)),
               ],
@@ -169,6 +150,70 @@ class _BookPageState extends State<BookPage> {
           ),
         );
       },
+    );
+  }
+
+  Widget _cover(Book b) => CoverView(
+    App.of(context).library.cover(b, large: true),
+    title: b.title,
+    author: b.author,
+    square: b.audio && !b.readable,
+    radius: 5,
+  );
+
+  Widget _head(Book b, bool want, {bool wide = false}) {
+    final lib = App.of(context).library, c = context.colors;
+    final align = wide ? TextAlign.left : TextAlign.center;
+    return Column(
+      crossAxisAlignment: wide
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+      children: [
+        Text(b.title, textAlign: align, style: context.headline),
+        if (b.subtitle.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              b.subtitle,
+              textAlign: align,
+              style: context.small.copyWith(color: c.dim),
+            ),
+          ),
+        if (b.author.isNotEmpty)
+          Tap(
+            minSize: 34,
+            onTap: () => push(context, ShelfPage.author(b.author)),
+            child: Text(
+              b.author,
+              textAlign: align,
+              style: context.body.copyWith(color: c.dim),
+            ),
+          ),
+        const SizedBox(height: 14),
+        _Actions(b, lib.place(b.id)),
+        const SizedBox(height: 10),
+        PillButton(
+          want ? 'In Want to Read' : 'Want to Read',
+          icon: want ? CupertinoIcons.checkmark : CupertinoIcons.plus,
+          quiet: true,
+          wide: true,
+          onTap: () => lib.putOn(
+            lib.shelves.firstWhere((s) => s.id == wantShelf),
+            b,
+            !want,
+          ),
+        ),
+        if (b.readable && !b.opens)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Text(
+              'Canto reads EPUB, PDF and CBZ. This book is '
+              '${b.format!.toUpperCase()}.',
+              textAlign: align,
+              style: context.note,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -237,50 +282,53 @@ class _Facts extends StatelessWidget {
     if (facts.isEmpty) return const SizedBox();
     return SizedBox(
       height: 78,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        itemCount: facts.length,
-        separatorBuilder: (_, _) => Center(
-          child: Container(
-            width: .5,
-            height: 40,
-            margin: const EdgeInsets.symmetric(horizontal: 14),
-            color: c.hair,
-          ),
-        ),
-        itemBuilder: (context, i) {
-          final (label, value, under) = facts[i];
-          return ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 76, maxWidth: 170),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  label,
-                  style: context.note.copyWith(
-                    fontSize: 10.5,
-                    letterSpacing: .4,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.strong.copyWith(fontSize: 16),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  under,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.note.copyWith(fontSize: 11.5),
-                ),
-              ],
+      child: Sideways(
+        (controller) => ListView.separated(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          itemCount: facts.length,
+          separatorBuilder: (_, _) => Center(
+            child: Container(
+              width: .5,
+              height: 40,
+              margin: const EdgeInsets.symmetric(horizontal: 14),
+              color: c.hair,
             ),
-          );
-        },
+          ),
+          itemBuilder: (context, i) {
+            final (label, value, under) = facts[i];
+            return ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 76, maxWidth: 170),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    label,
+                    style: context.note.copyWith(
+                      fontSize: 10.5,
+                      letterSpacing: .4,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.strong.copyWith(fontSize: 16),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    under,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.note.copyWith(fontSize: 11.5),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

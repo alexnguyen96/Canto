@@ -379,23 +379,6 @@ class BookOrbit extends BookServer {
       'bookIds': [int.parse(book.remote)],
     },
   );
-
-  @override
-  Future<void> logReading(
-    Book book,
-    DateTime from,
-    Duration spent,
-    Place at,
-  ) async {
-    if (book.file == null || spent.inSeconds < 10) return;
-    await api.post('/books/files/${book.file}/sessions', {
-      'sessionId': newId(),
-      'startedAt': from.toUtc().toIso8601String(),
-      'endedAt': from.add(spent).toUtc().toIso8601String(),
-      'durationSeconds': spent.inSeconds,
-      'endProgress': at.read * 100,
-    });
-  }
 }
 
 /// BookOrbit wants every save to name the state it follows, so that two devices
@@ -463,7 +446,7 @@ class _OrbitSession implements Listening {
   }
 
   @override
-  Future<void> report(double seconds, double listened) async {
+  Future<void> report(double seconds) async {
     final track = recording.tracks.lastWhere(
       (t) => t.start <= seconds,
       orElse: () => recording.tracks.first,
@@ -488,6 +471,5 @@ class _OrbitSession implements Listening {
   }
 
   @override
-  Future<void> end(double seconds, double listened) =>
-      report(seconds, listened);
+  Future<void> end(double seconds) => report(seconds);
 }

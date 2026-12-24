@@ -23,7 +23,7 @@ extension PocketAccount on Podcasts {
     await secrets.write('pocketcasts', jsonEncode(session));
     _connect(session);
     account = email;
-    _since = _lineStamp = _historyStamp = _statsTold = 0;
+    _since = _lineStamp = _historyStamp = 0;
     // Shows followed here so far go along.
     for (final s in _shows.where((s) => s.source == ShowSource.feed).toList()) {
       final theirs = await _onPocketCasts(s);
@@ -48,7 +48,7 @@ extension PocketAccount on Podcasts {
       membership = const Membership();
       _lineChanges = [];
       _historyChanges = [];
-      _since = _lineStamp = _historyStamp = _statsTold = 0;
+      _since = _lineStamp = _historyStamp = 0;
       _changed();
     }
   }
@@ -221,8 +221,6 @@ extension PocketAccount on Podcasts {
       final theirs = _untold.toList();
       final batch = theirs.take(most).toList();
       final paid = membership.paid;
-      final sendStats = stats.changes != _statsTold;
-      final toldStats = stats.changes;
       final news = await pocketCasts.sync(_since, [
         for (final id in {
           ..._newFollows.keys,
@@ -242,7 +240,6 @@ extension PocketAccount on Podcasts {
         if (paid)
           for (final b in _bookmarks)
             if (b.dirty > 0) PocketCasts.bookmarkRecord(b),
-        if (sendStats) pocketCasts.totalsRecord(stats.totals),
       ], country: settings.region);
 
       // Told. What changed meanwhile keeps its mark.
@@ -276,7 +273,6 @@ extension PocketAccount on Podcasts {
             if (b.dirty > cut) b else if (!b.gone) b.copyWith(dirty: 0),
         ];
       }
-      if (sendStats) _statsTold = toldStats;
       await _take(news);
       if (news.at > 0) _since = news.at;
       if (theirs.length <= most) break;

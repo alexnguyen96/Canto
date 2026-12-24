@@ -17,15 +17,35 @@ import 'player/engine.dart';
 import 'player/system.dart';
 import 'player/video.dart';
 import 'reader/keys.dart';
+import 'servers/through.dart';
+import 'ui/edges.dart';
 import 'ui/eink.dart';
 import 'ui/home.dart';
+import 'ui/keys.dart';
 import 'ui/podcast_pages.dart';
 import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _licences();
+  if (kIsWeb) unawaited(BrowserContextMenu.disableContextMenu());
   if (!await claimStorage()) return runApp(const _OtherTab());
+  if (kIsWeb) {
+    const secrets = KeychainSecrets(), name = 'server-password';
+    final way = through = Through(
+      http.Client(),
+      Uri.base.resolve('.').replace(query: null).removeFragment(),
+      password: () => secrets.read(name),
+      keep: (password) => secrets.write(name, password),
+    );
+    await way.find();
+    if (way.way == Way.locked) {
+      final open = Completer<void>();
+      runApp(_Locked(way, open.complete));
+      await open.future;
+    }
+  }
   final services = _services(SwitchingEngine(JustAudioEngine()));
   await services.load();
   runApp(CantoApp(services));
@@ -53,7 +73,7 @@ Services _services(AudioEngine engine) => Services(
   storage: createStorage(),
   secrets: const KeychainSecrets(),
   files: createFiles(),
-  client: http.Client(),
+  client: through ?? http.Client(),
   device: Device.here(),
   engine: engine,
 );
@@ -155,7 +175,8 @@ class _CantoAppState extends State<CantoApp> {
   }
 
   bool _onKey(KeyEvent e) =>
-      widget.services.settings.paper && ListPages.onKey(e);
+      widget.services.settings.paper && ListPages.onKey(e) ||
+      Keys.onKey(e, widget.services);
 
   @override
   Widget build(BuildContext context) {
@@ -184,27 +205,138 @@ class _CantoAppState extends State<CantoApp> {
               DefaultWidgetsLocalizations.delegate,
             ],
             scrollBehavior: Scrolls(pages: s.paper),
-            builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-              value:
-                  (brightness == Brightness.dark
-                          ? SystemUiOverlayStyle.light
-                          : SystemUiOverlayStyle.dark)
-                      .copyWith(
-                        statusBarColor: const Color(0x00000000),
-                        systemNavigationBarColor: const Color(0x00000000),
+            builder: (context, child) {
+              paintAround(
+                themeOf(brightness, eink: s.paper).scaffoldBackgroundColor,
+              );
+              return AnnotatedRegion<SystemUiOverlayStyle>(
+                value:
+                    (brightness == Brightness.dark
+                            ? SystemUiOverlayStyle.light
+                            : SystemUiOverlayStyle.dark)
+                        .copyWith(
+                          statusBarColor: const Color(0x00000000),
+                          systemNavigationBarColor: const Color(0x00000000),
+                        ),
+                child: ValueListenableBuilder(
+                  valueListenable: screenEdges,
+                  builder: (context, edges, child) {
+                    final media = MediaQuery.of(context);
+                    return MediaQuery(
+                      data: media.copyWith(
+                        disableAnimations: s.paper ? true : null,
+                        padding: edges == null
+                            ? null
+                            : media.viewInsets.bottom > 0
+                            ? edges.copyWith(bottom: 0)
+                            : edges,
+                        viewPadding: edges,
                       ),
-              child: MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(disableAnimations: s.paper ? true : null),
-                child: Eink(on: s.paper, child: child!),
-              ),
-            ),
+                      child: child!,
+                    );
+                  },
+                  child: Eink(on: s.paper, child: child!),
+                ),
+              );
+            },
             home: widget.home ?? Home.create(),
           );
         },
       ),
     );
   }
+}
+
+/// Asks for the password of Canto's own server, once in every browser.
+class _Locked extends StatefulWidget {
+  const _Locked(this.way, this.onOpen);
+  final Through way;
+  final VoidCallback onOpen;
+  @override
+  State<_Locked> createState() => _LockedState();
+}
+
+class _LockedState extends State<_Locked> {
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  bool _busy = false, _wrong = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go() async {
+    if (_busy || _text.text.isEmpty) return;
+    setState(() => _busy = true);
+    bool? ok;
+    try {
+      ok = await widget.way.unlock(_text.text);
+    } on Exception {
+      // Said below.
+    }
+    if (ok ?? false) return widget.onOpen();
+    if (mounted) {
+      _text.clear();
+      _focus.requestFocus();
+      setState(() {
+        _busy = false;
+        _wrong = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CupertinoApp(
+    title: 'Canto',
+    debugShowCheckedModeBanner: false,
+    theme: themeOf(MediaQuery.platformBrightnessOf(context)),
+    home: Builder(
+      builder: (context) => CupertinoPageScaffold(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Column(
+                children: [
+                  Text('Canto', style: context.headline),
+                  const SizedBox(height: 20),
+                  CupertinoTextField(
+                    controller: _text,
+                    focusNode: _focus,
+                    placeholder: 'Password',
+                    obscureText: true,
+                    autofocus: true,
+                    autofillHints: const [AutofillHints.password],
+                    padding: const EdgeInsets.all(13),
+                    style: context.body,
+                    decoration: BoxDecoration(
+                      color: context.colors.fill,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    onSubmitted: (_) => _go(),
+                  ),
+                  const SizedBox(height: 12),
+                  PillButton('Open', busy: _busy, wide: true, onTap: _go),
+                  if (_wrong)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Text(
+                        'That did not work. Check the password.',
+                        style: context.note.copyWith(color: red),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A second browser tab would write its older data over the first one's.

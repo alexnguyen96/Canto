@@ -120,10 +120,6 @@ class Settings extends ChangeNotifier {
   set sort(BookSort v) => _set('sort', v.name);
   bool get list => _get('list', false);
   set list(bool v) => _set('list', v);
-  int get dayGoal => _get('dayGoal', 5);
-  set dayGoal(int v) => _set('dayGoal', v);
-  int get yearGoal => _get('yearGoal', 3);
-  set yearGoal(int v) => _set('yearGoal', v);
 
   // Player
   PlayerLook get look => _name('look', PlayerLook.values, PlayerLook.match);

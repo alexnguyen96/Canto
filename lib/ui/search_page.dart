@@ -18,6 +18,14 @@ import 'widgets.dart';
 /// Books here at once; podcasts from the directory once the typing stops.
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
+
+  static final _focus = FocusNode();
+
+  /// Puts the cursor where one types, once the page is there.
+  static void ask() => WidgetsBinding.instance.addPostFrameCallback(
+    (_) => _focus.requestFocus(),
+  );
+
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
@@ -132,6 +140,7 @@ class _SearchPageState extends State<SearchPage> {
                 child: SearchField(
                   _text,
                   'Books, Authors, Podcasts',
+                  focus: SearchPage._focus,
                   onChanged: _typed,
                   onSubmitted: (_) {
                     note();

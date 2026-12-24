@@ -11,6 +11,40 @@ String? get uiFont =>
 
 const serif = 'Canto Display';
 
+/// Where a window has a mouse and keys, or any size at all: the Mac and the web.
+/// Canto takes the shape that fits there; elsewhere it looks like Books.
+bool get onDesk => kIsWeb || defaultTargetPlatform == TargetPlatform.macOS;
+
+/// How the app is laid out around its pages.
+enum Room {
+  /// Tabs at the bottom, as on a phone.
+  tabs,
+
+  /// The tabs as a narrow column at the side.
+  rail,
+
+  /// A column with everything there is to go to.
+  sidebar;
+
+  static Room of(Size window) => onDesk
+      ? window.width >= 1080
+            ? sidebar
+            : window.width >= 640
+            ? rail
+            : tabs
+      : window.width >= 820
+      ? sidebar
+      : tabs;
+}
+
+/// Tells pages what stands around them.
+class Shell extends InheritedWidget {
+  const Shell({super.key, required this.room, required super.child});
+  final Room room;
+  @override
+  bool updateShouldNotify(Shell oldWidget) => room != oldWidget.room;
+}
+
 /// The few colours there are. Books uses ink on paper and nothing else.
 class Palette {
   const Palette({
@@ -71,14 +105,26 @@ class Palette {
     eink: true,
   );
 
+  /// The same the other way round, for a black player.
+  static const night16 = Palette(
+    dark: true,
+    paper: Color(0xff000000),
+    card: Color(0xff000000),
+    ink: Color(0xffffffff),
+    dim: Color(0xffcccccc),
+    fill: Color(0xff000000),
+    hair: Color(0xffffffff),
+    eink: true,
+  );
+
   /// Around what has a tint elsewhere.
   BoxBorder? get edge => eink ? Border.all(color: ink) : null;
 
-  static Palette of(BuildContext context) => context.isEink
-      ? ink16
-      : CupertinoTheme.brightnessOf(context) == Brightness.dark
-      ? night
-      : light;
+  static Palette of(BuildContext context) =>
+      _for(CupertinoTheme.brightnessOf(context), context.isEink);
+
+  static Palette _for(Brightness b, bool eink) =>
+      b == Brightness.dark ? (eink ? night16 : night) : (eink ? ink16 : light);
 }
 
 /// Tells everything below that it is drawn on an e-ink screen.
@@ -92,11 +138,7 @@ class Eink extends InheritedWidget {
 const red = Color(0xffe0352b);
 
 CupertinoThemeData themeOf(Brightness brightness, {bool eink = false}) {
-  final p = eink
-      ? Palette.ink16
-      : brightness == Brightness.dark
-      ? Palette.night
-      : Palette.light;
+  final p = Palette._for(brightness, eink);
   final text = TextStyle(
     inherit: false,
     fontFamily: uiFont ?? 'CupertinoSystemText',
@@ -155,8 +197,12 @@ extension Type on BuildContext {
     height: 1.15,
   );
 
-  /// Wide enough for a sidebar.
-  bool get isWide => MediaQuery.sizeOf(this).width >= 820;
+  /// More than a phone's width. Within the tabs this is the page's own.
+  bool get isWide => MediaQuery.sizeOf(this).width >= (onDesk ? 640 : 820);
+
+  /// What stands around this page.
+  Room get room =>
+      dependOnInheritedWidgetOfExactType<Shell>()?.room ?? Room.tabs;
 }
 
 /// Black or white, whichever reads better on [ground].

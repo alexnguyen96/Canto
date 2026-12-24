@@ -307,7 +307,6 @@ void main() {
       await pumpEventQueue();
       expect(p.now, null);
       expect(pods.state(e.id).played, true);
-      expect(pods.stats.total('intro'), 45 + 60);
     });
 
     test('takes its speed from the show or from everyone', () async {

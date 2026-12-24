@@ -219,37 +219,43 @@ class _Categories extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: 38,
-    child: ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      itemCount: list.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 8),
-      itemBuilder: (context, i) {
-        final name = list[i]['name'] as String;
-        return Tap(
-          onTap: () => push(
-            context,
-            ShowListPage(
-              name,
-              (list[i]['source'] as String).replaceAll('[regionCode]', region),
-              ranked: true,
+    child: Sideways(
+      (controller) => ListView.separated(
+        controller: controller,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: list.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final name = list[i]['name'] as String;
+          return Tap(
+            onTap: () => push(
+              context,
+              ShowListPage(
+                name,
+                (list[i]['source'] as String).replaceAll(
+                  '[regionCode]',
+                  region,
+                ),
+                ranked: true,
+              ),
             ),
-          ),
-          child: Container(
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 15),
-            decoration: BoxDecoration(
-              color: context.colors.fill,
-              border: context.colors.edge,
-              borderRadius: BorderRadius.circular(19),
+            child: Container(
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              decoration: BoxDecoration(
+                color: context.colors.fill,
+                border: context.colors.edge,
+                borderRadius: BorderRadius.circular(19),
+              ),
+              child: Text(
+                name,
+                style: context.small.copyWith(fontWeight: FontWeight.w500),
+              ),
             ),
-            child: Text(
-              name,
-              style: context.small.copyWith(fontWeight: FontWeight.w500),
-            ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     ),
   );
 }
@@ -299,12 +305,15 @@ class _PartViewState extends State<_PartView> {
                   ? const Center(child: Spinner())
                   : ranked
                   ? _Charts(shows.take(20).toList())
-                  : ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      itemCount: shows.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 16),
-                      itemBuilder: (_, i) => ShowTile(shows[i]),
+                  : Sideways(
+                      (controller) => ListView.separated(
+                        controller: controller,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        itemCount: shows.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 16),
+                        itemBuilder: (_, i) => ShowTile(shows[i]),
+                      ),
                     ),
             ),
           ],
@@ -323,19 +332,22 @@ class _Charts extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final width = (box.maxWidth - 34).clamp(260.0, 380.0);
-      return ListView.builder(
-        scrollDirection: Axis.horizontal,
-        physics: box.maxWidth < 500
-            ? _Columns(width)
-            : const BouncingScrollPhysics(),
-        itemExtent: width,
-        itemCount: (shows.length / 4).ceil(),
-        itemBuilder: (_, column) => Column(
-          children: [
-            for (var i = column * 4; i < column * 4 + 4; i++)
-              if (i < shows.length)
-                SizedBox(height: 72, child: ShowRow(shows[i], rank: i + 1)),
-          ],
+      return Sideways(
+        (controller) => ListView.builder(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          physics: box.maxWidth < 500
+              ? _Columns(width)
+              : const BouncingScrollPhysics(),
+          itemExtent: width,
+          itemCount: (shows.length / 4).ceil(),
+          itemBuilder: (_, column) => Column(
+            children: [
+              for (var i = column * 4; i < column * 4 + 4; i++)
+                if (i < shows.length)
+                  SizedBox(height: 72, child: ShowRow(shows[i], rank: i + 1)),
+            ],
+          ),
         ),
       );
     },

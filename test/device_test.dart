@@ -163,6 +163,13 @@ void main() {
     });
   });
 
+  test('what earlier versions counted is thrown away', () async {
+    final disk = MemoryStorage()
+      ..files['stats'] = '{"days":{"2026-12-23":{"a":60}},"totals":{}}';
+    await servicesFor(FakeNet(), disk: disk).load();
+    expect(disk.files, isNot(contains('stats')));
+  });
+
   test('headphone presses do what was chosen', () async {
     final app = await _start(FakeNet(), {'One': 3});
     final p = app.player;

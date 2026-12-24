@@ -12,6 +12,7 @@ import '../data/settings.dart';
 import '../podcasts/choices.dart';
 import '../servers/api.dart';
 import 'eink.dart';
+import 'keys.dart';
 import 'player.dart';
 import 'pocketcasts_page.dart';
 import 'show_settings.dart' show effectRows, switchNotices;
@@ -86,6 +87,8 @@ class _Root extends StatelessWidget {
               'Headphones and Keyboards',
               onTap: () => push(context, const _PressPage()),
             ),
+            if (onDesk)
+              GroupRow('Keyboard Shortcuts', onTap: () => showKeys(context)),
           ],
         ),
         Group(

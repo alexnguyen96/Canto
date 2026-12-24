@@ -14,7 +14,7 @@ Future<void> loadFonts() async {
           'assets/fonts/SourceSerif4-$s.ttf',
       ],
     ),
-    for (final name in ['Inter', 'Roboto', '.AppleSystemUIFont'])
+    for (final name in ['Inter', 'Roboto', 'CupertinoSystemText'])
       (
         name,
         [

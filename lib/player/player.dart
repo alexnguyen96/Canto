@@ -132,9 +132,6 @@ class Player extends ChangeNotifier {
 
   Listening? _listening;
   Timer? _ticker;
-  double _listened = 0;
-  double _spent = 0;
-  DateTime? _tickedAt;
   DateTime _reportedAt = DateTime.now();
 
   /// Skips the user went back into, to hear them after all.
@@ -176,6 +173,13 @@ class Player extends ChangeNotifier {
     final c = settings.whole ? null : chapter;
     return c == null || c.length <= 0 ? (0, duration) : (c.start, c.end);
   }
+
+  /// The skips within a stretch, each as parts of it from 0 to 1.
+  List<(double, double)> shadesIn(double from, double to) => [
+    for (final s in skips)
+      if (s.to > from && s.from < to && s.length > 1)
+        ((s.from - from) / (to - from), (s.to - from) / (to - from)),
+  ];
 
   double get speed => switch (now) {
     PlayingBook(:final book) => settings.bookSpeed(book.id),
@@ -267,7 +271,6 @@ class Player extends ChangeNotifier {
       if (at == null && length > 0 && start > length - 5) start = 0;
       final first = podcasts.prefs(e.show).first.toDouble();
       if (at == null && start < first && (length <= 0 || first < length)) {
-        podcasts.stats.saved('intro', first - start);
         start = first;
       }
       return (r, [audio.url], start, null, audio.skips);
@@ -426,19 +429,13 @@ class Player extends ChangeNotifier {
       }
     }
     position.value = to;
-    _tickedAt = null;
     notifyListeners();
     final (track, at) = _trackAt(to);
     await engine.seek(track, at);
     if (byHand) unawaited(_report());
   }
 
-  Future<void> skip(int seconds) {
-    if (seconds > 0 && isPodcast) {
-      podcasts.stats.saved('skipping', seconds.toDouble());
-    }
-    return seek(position.value + seconds);
-  }
+  Future<void> skip(int seconds) => seek(position.value + seconds);
 
   /// The episode was moved on another device while it waits here.
   void _moved(String id, double seconds) {
@@ -489,6 +486,15 @@ class Player extends ChangeNotifier {
       if (wantsChapter(i)) return seek(chapters[i].start + .01);
     }
   }
+
+  /// Turns the sound off, and on again as loud as it was.
+  void mute() {
+    final v = settings.volume;
+    if (v > 0) _loud = v;
+    settings.volume = v > 0 ? 0 : _loud;
+  }
+
+  double _loud = 1;
 
   void setSpeed(double v) {
     switch (now) {
@@ -644,7 +650,6 @@ class Player extends ChangeNotifier {
     } else {
       _ticker?.cancel();
       _ticker = null;
-      _tickedAt = null;
     }
     if (engine.ended && recording != null && !_opening) {
       unawaited(_finish());
@@ -659,25 +664,6 @@ class Player extends ChangeNotifier {
     if (!engine.loading) position.value = _enginePosition;
     final at = position.value;
     final t = DateTime.now();
-    if (_tickedAt != null && !engine.loading) {
-      final d = t.difference(_tickedAt!).inMilliseconds / 1000;
-      // A gap means the device slept.
-      if (d < 5) {
-        _listened += d;
-        _spent += d;
-        if (now case PlayingEpisode(:final episode)) {
-          podcasts.stats.listened(episode.show, d, d * speed, now: t);
-          if (at > was && at - was < 60) {
-            for (final (from, to) in _line.cuts) {
-              if (from > was && from <= at) {
-                podcasts.stats.saved('silence', to - from);
-              }
-            }
-          }
-        }
-      }
-    }
-    _tickedAt = t;
     if (chapterIndex != before) notifyListeners();
 
     if (sleep case final timer? when timer.chapters > 0) {
@@ -699,10 +685,6 @@ class Player extends ChangeNotifier {
     for (final s in skips) {
       if (at >= s.from && at < s.to - .5 && !_wanted.contains(s)) {
         if (s.kind != 'slot' && s.kind != 'chapter') _announce(s);
-        podcasts.stats.saved(
-          s.kind == 'chapter' ? 'skipping' : 'ads',
-          s.to - at,
-        );
         if (duration > 0 && s.to >= duration - 1) {
           unawaited(_finish());
         } else {
@@ -715,7 +697,6 @@ class Player extends ChangeNotifier {
       final last = podcasts.prefs(episode.show).last;
       final end = duration - last;
       if (last > 0 && end > 60 && was < end && at >= end) {
-        podcasts.stats.saved('intro', last.toDouble());
         unawaited(_finish());
         return;
       }
@@ -735,14 +716,11 @@ class Player extends ChangeNotifier {
     final r = recording, playing = now;
     if (r == null || playing == null) return;
     _reportedAt = DateTime.now();
-    final at = position.value, heard = _listened;
-    _listened = 0;
+    final at = position.value;
     switch (playing) {
       case PlayingEpisode(:final episode):
         podcasts.savePlace(episode, at, note: true);
       case PlayingBook(:final book):
-        library.spend(Duration(milliseconds: (_spent * 1000).round()));
-        _spent = 0;
         final before = library.place(book.id);
         final place = Place(
           seconds: at,
@@ -756,7 +734,7 @@ class Player extends ChangeNotifier {
         await library.savePlace(book, place, send: false);
         try {
           if (session == null) return library.owe(book);
-          await (last ? session.end(at, heard) : session.report(at, heard));
+          await (last ? session.end(at) : session.report(at));
         } on ServerException catch (e) {
           debugPrint('Player: $e');
           library.owe(book);

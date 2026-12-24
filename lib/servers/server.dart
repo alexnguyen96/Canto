@@ -23,9 +23,9 @@ abstract interface class Listening {
   /// Where the server says to start, if it knows better than this device.
   Place? get place;
 
-  /// Saves the place. [listened] is the seconds heard since the last call.
-  Future<void> report(double seconds, double listened);
-  Future<void> end(double seconds, double listened);
+  /// Saves the place.
+  Future<void> report(double seconds);
+  Future<void> end(double seconds);
 }
 
 /// A server with books on it.
@@ -64,9 +64,6 @@ abstract class BookServer {
   Future<List<Shelf>> shelves();
   Future<Shelf> addShelf(String name, List<Book> books);
   Future<void> putOnShelf(Shelf shelf, Book book, bool on);
-
-  /// Time spent reading, for the server's statistics.
-  Future<void> logReading(Book book, DateTime from, Duration spent, Place at);
 }
 
 class Catalog {

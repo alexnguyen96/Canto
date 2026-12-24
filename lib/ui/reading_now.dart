@@ -14,7 +14,7 @@ import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The books being read, and the goals.
+/// The books being read, and what to read next.
 class ReadingNow extends StatelessWidget {
   const ReadingNow({super.key});
 
@@ -78,7 +78,10 @@ class ReadingNow extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
                     child: Text('Current', style: context.section),
                   ),
-                  _Current(current.first),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _Current(current.first),
+                  ),
                 ],
                 if (current.length > 1) ...[
                   const SectionTitle('Recent'),
@@ -100,8 +103,6 @@ class ReadingNow extends StatelessWidget {
                   const SectionTitle('Recently Added'),
                   BookStrip(fresh),
                 ],
-                const _Goals(),
-                const _Year(),
               ],
             ),
           ],
@@ -121,7 +122,6 @@ class _Current extends StatelessWidget {
     final p = app.library.place(book.id);
     final both = book.audio && book.opens;
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: c.fill,
@@ -250,186 +250,6 @@ class _Go extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Goals extends StatelessWidget {
-  const _Goals();
-
-  @override
-  Widget build(BuildContext context) {
-    final app = App.of(context), lib = app.library, c = context.colors;
-    final now = DateTime.now(), goal = app.settings.dayGoal;
-    final spent = lib.spentOn(now);
-    final streak = lib.streak;
-    final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
-    return Column(
-      children: [
-        const SectionTitle('Reading Goals', top: 40),
-        const SizedBox(height: 8),
-        Tap(
-          label: 'Change the daily goal',
-          onTap: () => _pick(
-            context,
-            'Daily Goal',
-            const [5, 10, 15, 20, 30, 45, 60, 90, 120],
-            goal,
-            (n) => '$n min',
-            (n) => app.settings.dayGoal = n,
-          ),
-          child: Ring(
-            spent.inSeconds / (goal * 60),
-            size: 200,
-            stroke: 9,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text("Today's Reading", style: context.note),
-                Text(
-                  clock(spent.inSeconds.toDouble()),
-                  style: context.headline.copyWith(
-                    fontSize: 42,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                Text('of your $goal-minute goal', style: context.note),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 22),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var i = 0; i < 7; i++)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Builder(
-                  builder: (context) {
-                    final d = DateTime(
-                      monday.year,
-                      monday.month,
-                      monday.day + i,
-                    );
-                    final f = lib.spentOn(d).inSeconds / (goal * 60);
-                    final today = i == now.weekday - 1;
-                    return Ring(
-                      f,
-                      size: 30,
-                      stroke: 3,
-                      child: Text(
-                        'MTWTFSS'[i],
-                        style: context.note.copyWith(
-                          fontSize: 11,
-                          fontWeight: today ? FontWeight.w700 : FontWeight.w400,
-                          color: today ? c.ink : c.dim,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Text(
-          streak > 1
-              ? '$streak days in a row'
-              : 'Read or listen every day, see the ring close.',
-          style: context.small.copyWith(color: c.dim),
-        ),
-      ],
-    );
-  }
-}
-
-Future<void> _pick(
-  BuildContext context,
-  String title,
-  List<int> values,
-  int now,
-  String Function(int) label,
-  ValueChanged<int> onPick,
-) => showMenuAt(context, [
-  for (final v in values)
-    MenuItem(label(v), () => onPick(v), checked: v == now),
-]);
-
-class _Year extends StatelessWidget {
-  const _Year();
-
-  @override
-  Widget build(BuildContext context) {
-    final app = App.of(context), c = context.colors;
-    final year = DateTime.now().year, goal = app.settings.yearGoal;
-    final done = app.library.finishedIn(year);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionTitle('Books Read This Year', top: 40),
-        SizedBox(
-          height: 128,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            children: [
-              for (final b in done)
-                Padding(
-                  padding: const EdgeInsets.only(right: 14),
-                  child: Tap(
-                    label: b.title,
-                    onTap: () => push(context, BookPage(b)),
-                    child: SizedBox(
-                      width: 80,
-                      child: CoverView(
-                        app.library.cover(b),
-                        title: b.title,
-                        author: b.author,
-                        square: b.audio && !b.readable,
-                      ),
-                    ),
-                  ),
-                ),
-              for (var i = done.length; i < goal; i++)
-                Container(
-                  width: 80,
-                  height: 120,
-                  margin: const EdgeInsets.only(right: 14, bottom: 4, top: 4),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: c.fill,
-                    border: c.edge,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    '${i + 1}',
-                    style: context.headline.copyWith(color: c.dim),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Builder(
-          builder: (context) => Tap(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-            onTap: () => _pick(
-              context,
-              'Yearly Goal',
-              const [1, 3, 5, 10, 12, 15, 20, 25, 30, 40, 52, 75, 100],
-              goal,
-              (n) => plural(n, 'book'),
-              (n) => app.settings.yearGoal = n,
-            ),
-            child: Text(
-              done.length >= goal
-                  ? '${plural(done.length, 'book')} this year. You made it.'
-                  : '${done.length} of $goal. Change the goal',
-              style: context.small.copyWith(color: c.dim),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

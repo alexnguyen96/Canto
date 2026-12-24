@@ -48,9 +48,6 @@ class Library extends ChangeNotifier {
   ];
   final _marks = <String, List<Mark>>{};
 
-  /// Seconds read and heard on a day, by `2026-03-14`.
-  final _days = <String, int>{};
-
   /// Books whose place a server has not heard yet, and whose finished mark.
   final _unsent = <String>{};
   final _unsentFinished = <String>{};
@@ -69,7 +66,6 @@ class Library extends ChangeNotifier {
       'places': _places,
       'shelves': shelves,
       'marks': _marks,
-      'days': _days,
       'unsent': _unsent.toList(),
       'finished': _unsentFinished.toList(),
       'outbox': _outbox,
@@ -112,11 +108,6 @@ class Library extends ChangeNotifier {
 
   DateTime _finishedAt(Book b) =>
       _places[b.id]!.finishedAt ?? _places[b.id]!.updated;
-
-  List<Book> finishedIn(int year) => [
-    for (final b in finished)
-      if (_places[b.id]!.finishedAt?.year == year) b,
-  ];
 
   List<Book> on(Shelf s) => [for (final id in s.books) ?book(id)];
   bool isOn(String shelf, Book b) =>
@@ -174,26 +165,6 @@ class Library extends ChangeNotifier {
     return out;
   }
 
-  static String _day(DateTime d) =>
-      '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
-
-  Duration spentOn(DateTime day) => Duration(seconds: _days[_day(day)] ?? 0);
-
-  /// Days in a row that met the goal, up to today.
-  int get streak {
-    final goal = settings.dayGoal * 60;
-    var at = DateTime.now(), n = 0;
-    // Today may still be short of it.
-    if ((_days[_day(at)] ?? 0) < goal) {
-      at = DateTime(at.year, at.month, at.day - 1);
-    }
-    while ((_days[_day(at)] ?? 0) >= goal && goal > 0) {
-      n++;
-      at = DateTime(at.year, at.month, at.day - 1);
-    }
-    return n;
-  }
-
   // Loading and signing in
 
   Future<void> load() async {
@@ -219,7 +190,6 @@ class Library extends ChangeNotifier {
         (k, v) =>
             _marks[k] = [for (final m in v as List) Mark.fromJson(m as Json)],
       );
-      _days.addAll((j['days'] as Json).cast<String, int>());
       _unsent.addAll((j['unsent'] as List).cast<String>());
       _unsentFinished.addAll((j['finished'] as List).cast<String>());
       _outbox = (j['outbox'] as List).cast<Json>().toList();
@@ -479,7 +449,7 @@ class Library extends ChangeNotifier {
     await s.savePlace(b, p);
     // BookOrbit keeps the place in the audio with the playback.
     if (s is BookOrbit && b.audio && p.seconds > 0) {
-      await (await s.listen(b)).report(p.seconds, 0);
+      await (await s.listen(b)).report(p.seconds);
     }
   }
 
@@ -571,24 +541,6 @@ class Library extends ChangeNotifier {
     } on Exception {
       return mine;
     }
-  }
-
-  /// Counts time spent towards today's goal.
-  void spend(Duration time) {
-    if (time.inSeconds <= 0) return;
-    _days.update(
-      _day(DateTime.now()),
-      (n) => n + time.inSeconds,
-      ifAbsent: () => time.inSeconds,
-    );
-    _state.soon();
-    notifyListeners();
-  }
-
-  Future<void> logReading(Book b, DateTime from, Duration spent) async {
-    final p = _places[b.id];
-    if (p == null) return;
-    await _send(b, () => serverOf(b)!.logReading(b, from, spent, p));
   }
 
   // Marks
