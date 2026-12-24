@@ -920,7 +920,6 @@ class _Chrome extends StatelessWidget {
                         child: Text(
                           'AA',
                           style: context.body.copyWith(
-                            fontFamily: serif,
                             fontSize: 19,
                             color: paper.ink,
                           ),

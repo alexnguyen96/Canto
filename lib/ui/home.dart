@@ -6,8 +6,8 @@ import 'package:flutter/gestures.dart' show kBackMouseButton;
 import 'package:flutter/services.dart';
 
 import '../app.dart';
-import '../data/library.dart';
-import 'book_views.dart' show newCollection;
+import '../core/models.dart';
+import 'book_views.dart' show startCollection;
 import 'discover_page.dart';
 import 'episode_lists.dart';
 import 'library_page.dart';
@@ -30,7 +30,7 @@ const List<_Tab> _tabs = [
     page: ReadingNow(),
   ),
   (
-    title: 'Library',
+    title: 'Books',
     icon: CupertinoIcons.square_stack,
     open: CupertinoIcons.square_stack_fill,
     page: LibraryPage(),
@@ -532,7 +532,11 @@ class _Sidebar extends StatelessWidget {
         ),
       ),
     );
-    Widget head(String title, String label, VoidCallback onNew) => Padding(
+    Widget head(
+      String title,
+      String label,
+      void Function(BuildContext) onNew,
+    ) => Padding(
       padding: const EdgeInsets.fromLTRB(22, 18, 14, 4),
       child: Row(
         children: [
@@ -542,13 +546,15 @@ class _Sidebar extends StatelessWidget {
               style: context.note.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
-          IconTap(
-            CupertinoIcons.plus,
-            label: label,
-            size: 16,
-            room: 28,
-            color: c.dim,
-            onTap: onNew,
+          Builder(
+            builder: (context) => IconTap(
+              CupertinoIcons.plus,
+              label: label,
+              size: 16,
+              room: 28,
+              color: c.dim,
+              onTap: () => onNew(context),
+            ),
           ),
         ],
       ),
@@ -592,7 +598,7 @@ class _Sidebar extends StatelessWidget {
                     head(
                       'Podcasts',
                       'New playlist',
-                      () => editPlaylist(context),
+                      (_) => editPlaylist(context),
                     ),
                     page(
                       3,
@@ -640,25 +646,26 @@ class _Sidebar extends StatelessWidget {
                     head(
                       'Collections',
                       'New collection',
-                      () => newCollection(context, const []),
+                      (context) => startCollection(context, const []),
                     ),
-                    for (final s in lib.shelves)
-                      page(
-                        1,
-                        'shelf:${s.id}',
-                        s.name,
-                        s.id == wantShelf
-                            ? CupertinoIcons.arrow_right_circle
-                            : CupertinoIcons.folder,
-                        ShelfPage.of(s),
-                      ),
                     page(
                       1,
-                      'collections',
-                      'All Collections',
-                      CupertinoIcons.square_grid_2x2,
-                      const CollectionsPage(),
+                      'want',
+                      'Want to Read',
+                      CupertinoIcons.arrow_right_circle,
+                      ShelfPage.want,
+                      count: lib.wanted.length,
                     ),
+                    for (final kind in ShelfKind.values)
+                      for (final s in lib.shelves)
+                        if (s.kind == kind)
+                          page(
+                            1,
+                            'shelf:${s.id}',
+                            s.name,
+                            iconOfShelf(s),
+                            ShelfPage.of(s),
+                          ),
                   ],
                 ),
               ),

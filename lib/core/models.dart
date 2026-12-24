@@ -35,7 +35,7 @@ class Account {
   String get serverName => switch (kind) {
     ServerKind.audiobookshelf => 'Audiobookshelf',
     ServerKind.bookorbit => 'BookOrbit',
-    ServerKind.device => 'This device',
+    ServerKind.device => 'This Device',
   };
 
   Account copyWith({Set<String>? hidden, String? user}) => Account(
@@ -57,9 +57,16 @@ class Account {
 
 class ServerLibrary {
   const ServerLibrary(this.id, this.name, {this.podcasts = false});
+  factory ServerLibrary.fromJson(Json j) => ServerLibrary(
+    j['id'] as String,
+    j['name'] as String,
+    podcasts: j['podcasts'] as bool? ?? false,
+  );
   final String id;
   final String name;
   final bool podcasts;
+
+  Json toJson() => {'id': id, 'name': name, if (podcasts) 'podcasts': true};
 }
 
 /// A title in the library: an e-book, an audiobook, or both in one.
@@ -76,6 +83,7 @@ class Book {
     this.seriesIndex = '',
     this.description = '',
     this.genres = const [],
+    this.tags = const [],
     this.publisher = '',
     this.year = 0,
     this.pages = 0,
@@ -101,6 +109,7 @@ class Book {
     seriesIndex: j['si'] as String? ?? '',
     description: j['d'] as String? ?? '',
     genres: (j['g'] as List?)?.cast<String>() ?? const [],
+    tags: (j['tg'] as List?)?.cast<String>() ?? const [],
     publisher: j['p'] as String? ?? '',
     year: j['y'] as int? ?? 0,
     pages: j['pg'] as int? ?? 0,
@@ -127,6 +136,7 @@ class Book {
   final String seriesIndex;
   final String description;
   final List<String> genres;
+  final List<String> tags;
   final String publisher;
   final int year;
   final int pages;
@@ -149,6 +159,14 @@ class Book {
 
   String get id => '$account:$remote';
   bool get readable => format != null;
+
+  /// Books by several people name them all in one line.
+  List<String> get authors => _names(author);
+  List<String> get narrators => _names(narrator);
+  static List<String> _names(String s) => [
+    for (final n in s.split(', '))
+      if (n.trim().isNotEmpty) n.trim(),
+  ];
 
   /// What this app can open. Kindle files and RAR comics it cannot.
   bool get opens => const {'epub', 'kepub', 'pdf', 'cbz'}.contains(format);
@@ -173,6 +191,7 @@ class Book {
     if (seriesIndex.isNotEmpty) 'si': seriesIndex,
     if (description.isNotEmpty) 'd': description,
     if (genres.isNotEmpty) 'g': genres,
+    if (tags.isNotEmpty) 'tg': tags,
     if (publisher.isNotEmpty) 'p': publisher,
     if (year > 0) 'y': year,
     if (pages > 0) 'pg': pages,
@@ -260,6 +279,87 @@ class Place {
     'p': ?page,
     if (finished) 'f': true,
     if (finishedAt != null) 'fa': finishedAt!.millisecondsSinceEpoch,
+    'u': updated.millisecondsSinceEpoch,
+  };
+}
+
+/// How far someone is with a book in their own words, which can differ from
+/// how far they got: a book can wait half read.
+enum ReadStatus {
+  unread('Not Started', 'unread'),
+  want('Want to Read', 'want_to_read'),
+  reading('Reading', 'reading'),
+  onHold('On Hold', 'on_hold'),
+  rereading('Reading Again', 'rereading'),
+  read('Finished', 'read'),
+  skimmed('Skimmed', 'skimmed'),
+  abandoned('Did Not Finish', 'abandoned');
+
+  const ReadStatus(this.label, this.key);
+  final String label;
+
+  /// BookOrbit's word for it.
+  final String key;
+
+  static ReadStatus? of(Object? key) =>
+      values.where((s) => s.key == key).firstOrNull;
+
+  /// Put aside, although it was started.
+  bool get aside => this == onHold || this == skimmed || this == abandoned;
+  bool get open => this == reading || this == rereading;
+}
+
+/// What someone says about a book.
+class Opinion {
+  const Opinion({
+    this.status,
+    this.rating = 0,
+    this.note = '',
+    this.begun,
+    required this.updated,
+  });
+
+  factory Opinion.fromJson(Json j) => Opinion(
+    status: ReadStatus.of(j['s']),
+    rating: (j['r'] as num?)?.toDouble() ?? 0,
+    note: j['n'] as String? ?? '',
+    begun: Place._date(j['b']),
+    updated: Place._date(j['u']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+  );
+
+  final ReadStatus? status;
+
+  /// Up to five stars, in halves; 0 when there is none.
+  final double rating;
+  final String note;
+  final DateTime? begun;
+
+  /// When the status was set.
+  final DateTime updated;
+
+  bool get isEmpty => status == null && rating == 0 && note.isEmpty;
+
+  Opinion copyWith({double? rating, String? note}) => Opinion(
+    status: status,
+    rating: rating ?? this.rating,
+    note: note ?? this.note,
+    begun: begun,
+    updated: updated,
+  );
+
+  Opinion withStatus(ReadStatus? status, {DateTime? begun}) => Opinion(
+    status: status,
+    rating: rating,
+    note: note,
+    begun: begun ?? this.begun,
+    updated: DateTime.now(),
+  );
+
+  Json toJson() => {
+    's': ?status?.key,
+    if (rating > 0) 'r': rating,
+    if (note.isNotEmpty) 'n': note,
+    'b': ?begun?.millisecondsSinceEpoch,
     'u': updated.millisecondsSinceEpoch,
   };
 }
@@ -431,6 +531,10 @@ class Mark {
   };
 }
 
+/// Collections are for everyone on the server and playlists for one person;
+/// smart scopes are BookOrbit's, and fill themselves by their rules.
+enum ShelfKind { collection, playlist, smart }
+
 /// A shelf the user made, here or on a server.
 class Shelf {
   const Shelf({
@@ -439,6 +543,7 @@ class Shelf {
     required this.books,
     this.account,
     this.remote,
+    this.kind = ShelfKind.collection,
   });
   factory Shelf.fromJson(Json j) => Shelf(
     id: j['id'] as String,
@@ -446,11 +551,16 @@ class Shelf {
     books: (j['books'] as List).cast<String>(),
     account: j['account'] as String?,
     remote: j['remote'] as String?,
+    kind: ShelfKind.values.byName(j['kind'] as String? ?? 'collection'),
   );
 
   final String id;
   final String name;
   final List<String> books;
+  final ShelfKind kind;
+
+  /// Whether books can be put on it by hand.
+  bool get takes => kind != ShelfKind.smart;
 
   /// Null for a collection that only exists on this device.
   final String? account;
@@ -462,6 +572,7 @@ class Shelf {
     books: books ?? this.books,
     account: account,
     remote: remote,
+    kind: kind,
   );
 
   Json toJson() => {
@@ -470,5 +581,6 @@ class Shelf {
     'books': books,
     'account': ?account,
     'remote': ?remote,
+    if (kind != ShelfKind.collection) 'kind': kind.name,
   };
 }

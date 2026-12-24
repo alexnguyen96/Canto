@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../core/models.dart';
 import '../core/text.dart';
 import 'api.dart';
+import 'desk.dart';
 import 'server.dart';
 
 /// An Audiobookshelf server. https://api.audiobookshelf.org
@@ -35,6 +36,10 @@ class Audiobookshelf extends BookServer {
 
   @override
   late final Api api;
+  @override
+  late final Desk desk = AbsDesk(this);
+  @override
+  bool get keepsOpinions => false;
 
   /// This installation, so that the server can tell its sessions apart.
   final String device;
@@ -99,9 +104,23 @@ class Audiobookshelf extends BookServer {
   Future<Catalog> books({void Function(Catalog)? onSome}) async {
     final me = await api.get('/api/me') as Json;
     final places = <String, Place>{};
+    final opinions = <String, Opinion>{};
     for (final p in (me['mediaProgress'] as List? ?? const []).cast<Json>()) {
       if (p['episodeId'] != null) continue;
-      places['${account.id}:${p['libraryItemId']}'] = _place(p);
+      final id = '${account.id}:${p['libraryItemId']}';
+      places[id] = _place(p);
+      opinions[id] = Opinion(
+        status: p['isFinished'] == true
+            ? ReadStatus.read
+            : p['hideFromContinueListening'] == true
+            ? ReadStatus.onHold
+            : null,
+        begun: switch (p['startedAt']) {
+          final int at => DateTime.fromMillisecondsSinceEpoch(at),
+          _ => null,
+        },
+        updated: places[id]!.updated,
+      );
     }
     final all = <Book>[];
     for (final library in await libraries()) {
@@ -115,11 +134,11 @@ class Audiobookshelf extends BookServer {
         }) as Json;
         final items = (j['results'] as List).cast<Json>();
         all.addAll(items.map(_book));
-        onSome?.call(Catalog(List.of(all), places));
+        onSome?.call(Catalog(List.of(all), places, opinions));
         if (items.length < size) break;
       }
     }
-    return Catalog(all, places);
+    return Catalog(all, places, opinions);
   }
 
   Book _book(Json item) {
@@ -139,6 +158,7 @@ class Audiobookshelf extends BookServer {
       seriesIndex: series.$2,
       description: m['description'] as String? ?? '',
       genres: (m['genres'] as List? ?? const []).cast<String>(),
+      tags: (media['tags'] as List? ?? const []).cast<String>(),
       publisher: m['publisher'] as String? ?? '',
       year: int.tryParse('${m['publishedYear'] ?? ''}') ?? 0,
       language: m['language'] as String? ?? '',
@@ -259,8 +279,42 @@ class Audiobookshelf extends BookServer {
   });
 
   @override
-  Future<void> setFinished(Book book, bool finished) =>
-      api.patch('/api/me/progress/${book.remote}', {'isFinished': finished});
+  Future<void> setStatus(Book book, ReadStatus status) async {
+    // It has no list of books to read later, nor more than these two marks.
+    if (status == ReadStatus.want) return;
+    await api.patch('/api/me/progress/${book.remote}', {
+      'isFinished': status == ReadStatus.read,
+      'hideFromContinueListening': status.aside,
+    });
+  }
+
+  // Ratings and notes stay on this device: this server has no place for them.
+  @override
+  Future<void> rate(Book book, double rating) async {}
+  @override
+  Future<void> saveNote(Book book, String note) async {}
+
+  @override
+  Future<void> forget(
+    Book book, {
+    required bool text,
+    required bool audio,
+  }) async {
+    final path = '/api/me/progress/${book.remote}';
+    if (text != book.readable || audio != book.audio) {
+      await api.patch(path, {
+        if (text) ...{'ebookProgress': 0, 'ebookLocation': ''},
+        if (audio) ...{'currentTime': 0, 'progress': 0},
+      });
+      return;
+    }
+    try {
+      final p = await api.get(path) as Json;
+      await api.delete('/api/me/progress/${p['id']}');
+    } on ServerException catch (e) {
+      if (e.status != 404) rethrow; // there was nothing to forget
+    }
+  }
 
   @override
   CoverSource? cover(Book book, {bool large = false}) =>
@@ -299,6 +353,9 @@ class Audiobookshelf extends BookServer {
   }
 
   @override
+  Future<List<Mark>?> highlights() async => null;
+
+  @override
   Future<String?> addMark(Book book, Mark mark) async {
     if (!mark.isAudio) return null;
     final time = mark.seconds!.floor();
@@ -326,8 +383,12 @@ class Audiobookshelf extends BookServer {
 
   @override
   Future<List<Shelf>> shelves() async {
-    final j = await api.get('/api/collections') as Json;
-    return [for (final c in (j['collections'] as List).cast<Json>()) _shelf(c)];
+    final own = await api.get('/api/collections') as Json;
+    final lists = await api.get('/api/playlists') as Json;
+    return [
+      for (final c in (own['collections'] as List).cast<Json>()) _shelf(c),
+      for (final p in (lists['playlists'] as List).cast<Json>()) ?_playlist(p),
+    ];
   }
 
   Shelf _shelf(Json c) => Shelf(
@@ -341,19 +402,62 @@ class Audiobookshelf extends BookServer {
     ],
   );
 
-  @override
-  Future<Shelf> addShelf(String name, List<Book> books) async => _shelf(
-    await api.post('/api/collections', {
-      'libraryId': books.first.library,
-      'name': name,
-      'books': [for (final b in books) b.remote],
-    }) as Json,
-  );
+  /// Null for a playlist of podcast episodes.
+  Shelf? _playlist(Json p) {
+    final items = (p['items'] as List? ?? const []).cast<Json>();
+    if (items.any((i) => i['episodeId'] != null)) return null;
+    return Shelf(
+      id: '${account.id}:${p['id']}',
+      name: p['name'] as String,
+      account: account.id,
+      remote: p['id'] as String,
+      kind: ShelfKind.playlist,
+      books: [for (final i in items) '${account.id}:${i['libraryItemId']}'],
+    );
+  }
 
   @override
-  Future<void> putOnShelf(Shelf shelf, Book book, bool on) => on
-      ? api.post('/api/collections/${shelf.remote}/book', {'id': book.remote})
-      : api.delete('/api/collections/${shelf.remote}/book/${book.remote}');
+  Future<Shelf> addShelf(
+    String name,
+    List<Book> books, {
+    ShelfKind kind = ShelfKind.collection,
+  }) async => kind == ShelfKind.playlist
+      ? _playlist(
+          await api.post('/api/playlists', {
+            'libraryId': books.first.library,
+            'name': name,
+            'items': [
+              for (final b in books) {'libraryItemId': b.remote},
+            ],
+          }) as Json,
+        )!
+      : _shelf(
+          await api.post('/api/collections', {
+            'libraryId': books.first.library,
+            'name': name,
+            'books': [for (final b in books) b.remote],
+          }) as Json,
+        );
+
+  static String _path(Shelf s) => s.kind == ShelfKind.playlist
+      ? '/api/playlists/${s.remote}'
+      : '/api/collections/${s.remote}';
+
+  @override
+  Future<void> putOnShelf(Shelf shelf, Book book, bool on) {
+    final playlist = shelf.kind == ShelfKind.playlist;
+    final path = '${_path(shelf)}/${playlist ? 'item' : 'book'}';
+    return on
+        ? api.post(path, {playlist ? 'libraryItemId' : 'id': book.remote})
+        : api.delete('$path/${book.remote}');
+  }
+
+  @override
+  Future<void> renameShelf(Shelf shelf, String name) =>
+      api.patch(_path(shelf), {'name': name});
+
+  @override
+  Future<void> removeShelf(Shelf shelf) => api.delete(_path(shelf));
 
   // Podcasts
 

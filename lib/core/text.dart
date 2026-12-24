@@ -67,6 +67,14 @@ String dayWithin(DateTime d) {
   return t == 'Today' || t == 'Yesterday' ? t.toLowerCase() : t;
 }
 
+/// `just now`, `5 min ago`, or the day.
+String ago(DateTime d) {
+  final n = DateTime.now().difference(d);
+  if (n.inMinutes < 1) return 'just now';
+  if (n.inMinutes < 60) return '${n.inMinutes} min ago';
+  return n.inHours < 12 ? '${n.inHours} hr ago' : dayWithin(d);
+}
+
 String plural(int n, String one, [String? many]) =>
     n == 1 ? '1 $one' : '$n ${many ?? '${one}s'}';
 

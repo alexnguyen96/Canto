@@ -9,16 +9,18 @@ import '../core/text.dart';
 import '../servers/api.dart';
 import '../servers/audiobookshelf.dart';
 import '../servers/bookorbit.dart';
+import '../servers/desk.dart';
 import '../servers/server.dart';
 import 'downloads.dart';
 import 'files.dart';
 import 'saver.dart';
 import 'secrets.dart';
+import 'sections.dart';
 import 'settings.dart';
 import 'storage.dart';
 
-/// The shelf with books to read later, which only exists on this device.
-const wantShelf = 'want';
+/// Before version 1.1, books to read later were on a shelf with this name.
+const _oldWant = 'want';
 
 /// Every book, from every server and from this device, and what the user did
 /// with it. All of it works offline; what the servers have not heard yet waits.
@@ -43,20 +45,47 @@ class Library extends ChangeNotifier {
   final servers = <String, BookServer>{};
   final _books = <String, Map<String, Book>>{};
   final _places = <String, Place>{};
-  List<Shelf> shelves = [
-    const Shelf(id: wantShelf, name: 'Want to Read', books: []),
-  ];
+  final _opinions = <String, Opinion>{};
+  List<Shelf> shelves = [];
   final _marks = <String, List<Mark>>{};
 
-  /// Books whose place a server has not heard yet, and whose finished mark.
-  final _unsent = <String>{};
-  final _unsentFinished = <String>{};
+  /// The libraries of each server, to name them where a book is shown.
+  final _libraries = <String, List<ServerLibrary>>{};
 
-  /// Marks to add, change or remove once the server answers again.
+  /// Books whose place a server has not heard yet, and whose status.
+  final _unsent = <String>{};
+  final _unsentStatus = <String>{};
+
+  /// Marks, ratings and notes to send once the server answers again.
   List<Json> _outbox = [];
 
   final syncing = <String>{};
   final problems = <String, String>{};
+
+  /// When each server last answered.
+  final heardFrom = <String, DateTime>{};
+
+  /// Servers that cannot be reached. They are asked again before long.
+  final unreachable = <String>{};
+  Timer? _again;
+  int _tries = 0;
+
+  /// Servers that answered but would not take a change, and what they said.
+  /// The change is kept here, and tried again.
+  final refused = <String, String>{};
+
+  /// What a server that answers would not give, beside its books.
+  final missing = <String, String>{};
+
+  /// Goes up with every change, for lists that are worked out from all books.
+  int version = 0;
+  late final sections = Sections(this);
+
+  @override
+  void notifyListeners() {
+    version++;
+    super.notifyListeners();
+  }
 
   late final _account = Saver(storage, 'accounts', () => accounts);
   late final _state = Saver(
@@ -64,10 +93,12 @@ class Library extends ChangeNotifier {
     'state',
     () => {
       'places': _places,
+      'opinions': _opinions,
       'shelves': shelves,
       'marks': _marks,
+      'libraries': _libraries,
       'unsent': _unsent.toList(),
-      'finished': _unsentFinished.toList(),
+      'finished': _unsentStatus.toList(),
       'outbox': _outbox,
     },
   );
@@ -80,6 +111,31 @@ class Library extends ChangeNotifier {
       _books[id.substring(0, id.indexOf(':').clamp(0, id.length))]?[id];
   Place? place(String id) => _places[id];
   List<Mark> marks(String book) => _marks[book] ?? const [];
+
+  /// The books with highlights, the last marked first.
+  List<Book> get highlighted {
+    final at = <Book, DateTime>{};
+    _marks.forEach((id, all) {
+      for (final m in all) {
+        if (!m.isHighlight) continue;
+        final b = book(id);
+        if (b == null) break;
+        if (at[b]?.isBefore(m.created) ?? true) at[b] = m.created;
+      }
+    });
+    return at.keys.toList()..sort((a, b) => at[b]!.compareTo(at[a]!));
+  }
+
+  /// What is wrong with a server, or what it would not take.
+  String? troubleOf(Account a) =>
+      problems[a.id] ??
+      switch (refused[a.id]) {
+        final why? =>
+          'It did not take your changes: '
+              '${why.endsWith('.') ? why : '$why.'} Canto keeps them, and '
+              'tries again.',
+        null => null,
+      };
   bool get hasServer => accounts.any((a) => a.kind != ServerKind.device);
   BookServer? serverOf(Book b) => servers[b.account];
 
@@ -90,56 +146,121 @@ class Library extends ChangeNotifier {
             : CoverSource('device-${b.remote}', 'file:art/${b.cover}')
       : serverOf(b)?.cover(b, large: large);
 
-  /// Started and not finished, the latest first.
-  List<Book> get current {
-    final open = [
-      for (final e in _places.entries)
-        if (e.value.started && !e.value.finished) ?book(e.key),
-    ];
-    return open..sort(
-      (a, b) => _places[b.id]!.updated.compareTo(_places[a.id]!.updated),
-    );
+  Opinion? opinion(String id) => _opinions[id];
+
+  /// How far someone is with a book: what they said, or else what they did.
+  ReadStatus status(Book b) {
+    final p = _places[b.id], o = _opinions[b.id], said = o?.status;
+    if (said == ReadStatus.unread &&
+        !(p?.finished ?? false) &&
+        !(p?.updated.isAfter(o!.updated) ?? false)) {
+      return ReadStatus.unread;
+    }
+    if (p?.finished ?? false) {
+      return said == ReadStatus.skimmed || said == ReadStatus.abandoned
+          ? said!
+          : ReadStatus.read;
+    }
+    if (said != null && said != ReadStatus.unread && said != ReadStatus.read) {
+      return said;
+    }
+    return p?.started ?? false ? ReadStatus.reading : ReadStatus.unread;
   }
+
+  /// When someone last did something with it.
+  DateTime touched(Book b) {
+    final p = _places[b.id]?.updated, o = _opinions[b.id]?.updated;
+    if (p == null || o == null) return p ?? o ?? DateTime(1970);
+    return p.isAfter(o) ? p : o;
+  }
+
+  /// Everything someone is in the middle of, the latest first.
+  List<Book> get current => _with((s) => s.open);
+
+  /// The books to read later, the latest first.
+  List<Book> get wanted => _with((s) => s == ReadStatus.want);
+
+  /// Every book with this status. Most have none, and are not looked at.
+  List<Book> withStatus(ReadStatus s) => switch (s) {
+    ReadStatus.read => finished,
+    ReadStatus.unread => [
+      for (final b in books)
+        if (status(b) == s) b,
+    ],
+    _ => _with((x) => x == s),
+  };
+
+  List<Book> _with(bool Function(ReadStatus) test) => [
+    for (final id in {..._places.keys, ..._opinions.keys})
+      if (book(id) case final b? when test(status(b))) b,
+  ]..sort((a, b) => touched(b).compareTo(touched(a)));
 
   List<Book> get finished => [
     for (final e in _places.entries)
       if (e.value.finished) ?book(e.key),
-  ]..sort((a, b) => _finishedAt(b).compareTo(_finishedAt(a)));
+  ]..sort((a, b) => finishedAt(b).compareTo(finishedAt(a)));
 
-  DateTime _finishedAt(Book b) =>
+  DateTime finishedAt(Book b) =>
       _places[b.id]!.finishedAt ?? _places[b.id]!.updated;
+
+  // Where a book is from
+
+  Account accountOf(Book b) => accounts.firstWhere(
+    (a) => a.id == b.account,
+    orElse: () => Account.device,
+  );
+
+  /// The server's kind, with its address when there are two of a kind.
+  String nameOf(Account a) {
+    final twins = accounts.where((x) => x.kind == a.kind).length > 1;
+    if (!twins || a.kind == ServerKind.device) return a.serverName;
+    return '${a.serverName} (${Uri.tryParse(a.url)?.host ?? a.url})';
+  }
+
+  List<ServerLibrary> librariesOf(Account a) => _libraries[a.id] ?? const [];
+
+  /// The name of the library within the server; empty when it is not known.
+  String libraryName(Book b) =>
+      _libraries[b.account]
+          ?.where((l) => l.id == b.library)
+          .firstOrNull
+          ?.name ??
+      '';
+
+  /// `BookOrbit · Novels`.
+  String origin(Book b) {
+    final server = nameOf(accountOf(b)), library = libraryName(b);
+    return library.isEmpty ? server : '$server · $library';
+  }
+
+  /// Whether books come from more than one place, so that it is worth saying.
+  bool get manyOrigins => _books.values.where((b) => b.isNotEmpty).length > 1;
 
   List<Book> on(Shelf s) => [for (final id in s.books) ?book(id)];
   bool isOn(String shelf, Book b) =>
       shelves.any((s) => s.id == shelf && s.books.contains(b.id));
 
-  List<Book> inSeries(String series) =>
-      [
-        for (final b in books)
-          if (b.series == series) b,
-      ]..sort(
-        (a, b) => (double.tryParse(a.seriesIndex) ?? 1e9).compareTo(
-          double.tryParse(b.seriesIndex) ?? 1e9,
-        ),
-      );
+  List<Book> inSeries(String series) => Sections.inOrder([
+    for (final b in books)
+      if (b.series == series) b,
+  ]);
 
   List<Book> by(String author) => [
     for (final b in books)
-      if (b.author == author) b,
+      if (b.author == author || b.authors.contains(author)) b,
   ];
 
   /// [list] as the user wants it sorted.
   List<Book> sorted(Iterable<Book> list, [BookSort? by]) {
     final out = list.toList();
-    final never = DateTime(1970);
-    DateTime touched(Book b) {
-      final at = _places[b.id]?.updated ?? never;
+    DateTime latest(Book b) {
+      final at = touched(b);
       return at.isAfter(b.added) ? at : b.added;
     }
 
     switch (by ?? settings.sort) {
       case BookSort.recent:
-        out.sort((a, b) => touched(b).compareTo(touched(a)));
+        out.sort((a, b) => latest(b).compareTo(latest(a)));
       case BookSort.added:
         out.sort((a, b) => b.added.compareTo(a.added));
       case BookSort.title:
@@ -183,15 +304,38 @@ class Library extends ChangeNotifier {
       (j['places'] as Json).forEach(
         (k, v) => _places[k] = Place.fromJson(v as Json),
       );
-      shelves = [
+      (j['opinions'] as Json? ?? const {}).forEach(
+        (k, v) => _opinions[k] = Opinion.fromJson(v as Json),
+      );
+      (j['libraries'] as Json? ?? const {}).forEach(
+        (k, v) => _libraries[k] = [
+          for (final l in v as List) ServerLibrary.fromJson(l as Json),
+        ],
+      );
+      final all = [
         for (final s in j['shelves'] as List) Shelf.fromJson(s as Json),
       ];
+      shelves = [
+        for (final s in all)
+          if (s.id != _oldWant) s,
+      ];
+      for (final s in all.where((s) => s.id == _oldWant)) {
+        // Oldest first, so that the latest stays at the front.
+        for (final (i, id) in s.books.reversed.indexed) {
+          if (_places[id]?.started ?? false) continue;
+          _opinions[id] = Opinion(
+            status: ReadStatus.want,
+            updated: DateTime.now().add(Duration(milliseconds: i)),
+          );
+          _unsentStatus.add(id);
+        }
+      }
       (j['marks'] as Json).forEach(
         (k, v) =>
             _marks[k] = [for (final m in v as List) Mark.fromJson(m as Json)],
       );
       _unsent.addAll((j['unsent'] as List).cast<String>());
-      _unsentFinished.addAll((j['finished'] as List).cast<String>());
+      _unsentStatus.addAll((j['finished'] as List).cast<String>());
       _outbox = (j['outbox'] as List).cast<Json>().toList();
     }
     for (final a in accounts) {
@@ -263,10 +407,16 @@ class Library extends ChangeNotifier {
     servers.remove(a.id);
     problems.remove(a.id);
     final gone = _books.remove(a.id)?.keys.toSet() ?? {};
+    refused.remove(a.id);
+    missing.remove(a.id);
+    unreachable.remove(a.id);
+    heardFrom.remove(a.id);
+    _libraries.remove(a.id);
     _places.removeWhere((k, _) => gone.contains(k));
+    _opinions.removeWhere((k, _) => gone.contains(k));
     _marks.removeWhere((k, _) => gone.contains(k));
     _unsent.removeAll(gone);
-    _unsentFinished.removeAll(gone);
+    _unsentStatus.removeAll(gone);
     _outbox.removeWhere((o) => gone.contains(o['book']));
     shelves = [
       for (final s in shelves)
@@ -302,17 +452,54 @@ class Library extends ChangeNotifier {
   /// Asks every server for its books and places, after telling it what it
   /// missed.
   Future<void> sync({String? only}) async {
-    await flushUnsent();
-    await Future.wait([
+    final due = [
       for (final s in servers.values)
         if ((only == null || only == s.account.id) && syncing.add(s.account.id))
-          _syncOne(s),
-    ]);
+          s,
+    ];
+    if (due.isEmpty) return;
+    notifyListeners();
+    await flushUnsent();
+    await Future.wait(due.map(_syncOne));
+  }
+
+  /// Soon at first, as a phone that wakes up has no network for a moment, and
+  /// then less and less often.
+  void _tryLater() {
+    if (unreachable.isEmpty || _again != null) return;
+    const waits = [4, 8, 15, 30, 60];
+    final wait = _tries < waits.length ? waits[_tries] : 120;
+    _again = Timer(Duration(seconds: wait), () {
+      _again = null;
+      _tries++;
+      tryAgain();
+    });
+  }
+
+  /// Asks the servers that did not answer once more.
+  void tryAgain({bool fresh = false}) {
+    if (fresh) _tries = 0;
+    _again?.cancel();
+    _again = null;
+    for (final id in unreachable.toList()) {
+      unawaited(sync(only: id));
+    }
+  }
+
+  /// While nobody looks, nothing is tried.
+  void rest() {
+    _again?.cancel();
+    _again = null;
+  }
+
+  void _answered(String account) {
+    heardFrom[account] = DateTime.now();
+    unreachable.remove(account);
+    if (unreachable.isEmpty) _tries = 0;
   }
 
   Future<void> _syncOne(BookServer s) async {
     final id = s.account.id, started = DateTime.now();
-    notifyListeners();
     try {
       final first = _books[id]?.isEmpty ?? true;
       final all = await s.books(
@@ -320,88 +507,212 @@ class Library extends ChangeNotifier {
         onSome: first ? (some) => _take(id, some, started) : null,
       );
       if (!servers.containsKey(id)) return; // signed out meanwhile
-      _take(id, all, started);
-      await storage.write('books-$id', jsonEncode(all.books));
-      final theirs = await s.shelves();
-      shelves = [
-        for (final s in shelves)
-          if (s.account != id) s,
-        ...theirs,
-      ];
+      _take(id, all, started, whole: true);
+      await _saveBooks(id);
+      _answered(id);
       problems.remove(id);
+      missing.remove(id);
+      // Without one of these there are still the books.
+      Future<T?> also<T>(String what, Future<T> Function() ask) async {
+        try {
+          return await ask();
+        } on ServerException catch (e) {
+          if (e.isOffline || e.isSignedOut) rethrow;
+          missing[id] = 'It did not give its $what: ${e.message}';
+          return null;
+        }
+      }
+
+      if (await also('libraries', s.libraries) case final all?) {
+        _libraries[id] = all;
+      }
+      unawaited(s.desk.rights().then((_) {}, onError: (_) {}));
+      if (await also('collections', s.shelves) case final theirs?) {
+        shelves = [
+          for (final s in shelves)
+            if (s.account != id) s,
+          ...theirs,
+        ];
+      }
+      if (await also('highlights', s.highlights) case final all?) {
+        final by = <String, List<Mark>>{
+          for (final k in _marks.keys)
+            if (book(k)?.account == id) k: [],
+        };
+        for (final m in all) {
+          if (book(m.book) != null) (by[m.book] ??= []).add(m);
+        }
+        by.forEach((k, v) => _takeMarks(k, v, highlights: true));
+      }
       _state.soon();
+      if (s is BookOrbit) unawaited(_lengths(id));
     } on ServerException catch (e) {
       problems[id] = e.isSignedOut
           ? 'The sign-in ran out. Sign in again.'
           : e.message;
+      if (e.isOffline || e.status >= 500) unreachable.add(id);
     } catch (e) {
       debugPrint('$e');
       problems[id] = 'The server answered in a way Canto does not know.';
     } finally {
       syncing.remove(id);
       notifyListeners();
+      _tryLater();
     }
   }
 
-  void _take(String account, Catalog c, DateTime started) {
+  Future<void> _saveBooks(String account) => storage.write(
+    'books-$account',
+    jsonEncode(_books[account]!.values.toList()),
+  );
+
+  void _take(
+    String account,
+    Catalog c,
+    DateTime started, {
+    bool whole = false,
+  }) {
     final old = _books[account] ?? const {};
     _books[account] = {
-      for (final b in c.books)
-        // What was looked up for one book is not in the list of all.
-        b.id: b.description.isEmpty && (old[b.id]?.description ?? '') != ''
-            ? _withDetails(b, old[b.id]!)
-            : b,
+      for (final b in c.books) b.id: _withDetails(b, old[b.id]),
     };
-    c.places.forEach((id, theirs) {
-      final mine = _places[id];
-      if (mine != null &&
-          (_unsent.contains(id) ||
-              _unsentFinished.contains(id) ||
-              mine.updated.isAfter(started))) {
-        return;
+    for (final b in c.books) {
+      _takeOpinion(b.id, c.opinions[b.id], started);
+      final theirs = c.places[b.id];
+      if (theirs != null) {
+        _takePlace(b.id, theirs, started);
+      } else if (whole && !_isNews(b.id, started)) {
+        // Someone reset it on the server.
+        if (!(c.opinions[b.id]?.status?.open ?? false)) _places.remove(b.id);
       }
-      if (mine == null) {
-        _places[id] = theirs;
-        return;
-      }
-      final same =
-          (mine.read - theirs.read).abs() < .002 &&
-          (mine.heard - theirs.heard).abs() < .002;
-      _places[id] = Place(
-        seconds: theirs.seconds > 0 ? theirs.seconds : mine.seconds,
-        heard: theirs.heard > 0 ? theirs.heard : mine.heard,
-        read: theirs.read > 0 ? theirs.read : mine.read,
-        cfi: theirs.cfi ?? (same ? mine.cfi : null),
-        page: theirs.page ?? (same ? mine.page : null),
-        finished: theirs.finished,
-        finishedAt: theirs.finished
-            ? theirs.finishedAt ?? mine.finishedAt
-            : null,
-        updated: same && mine.updated.isAfter(theirs.updated)
-            ? mine.updated
-            : theirs.updated,
-      );
-    });
+    }
     notifyListeners();
   }
 
-  static Book _withDetails(Book b, Book d) =>
-      Book.fromJson({...d.toJson(), ...b.toJson()});
+  /// Something here is newer than what the server answered.
+  bool _isNews(String id, DateTime started) =>
+      _unsent.contains(id) ||
+      _unsentStatus.contains(id) ||
+      _outbox.any((o) => o['book'] == id && o['do'] == 'forget') ||
+      (_places[id]?.updated.isAfter(started) ?? false);
+
+  void _takePlace(String id, Place theirs, DateTime started) {
+    if (_isNews(id, started)) return;
+    final mine = _places[id];
+    if (mine == null) {
+      _places[id] = theirs;
+      return;
+    }
+    final reads = (mine.read - theirs.read).abs() < .002;
+    final hears = (mine.heard - theirs.heard).abs() < .002;
+    final same = reads && hears;
+    _places[id] = Place(
+      // Not every list says the second.
+      seconds: theirs.seconds > 0
+          ? theirs.seconds
+          : hears
+          ? mine.seconds
+          : 0,
+      heard: theirs.heard,
+      read: theirs.read,
+      cfi: theirs.cfi ?? (reads ? mine.cfi : null),
+      page: theirs.page ?? (reads ? mine.page : null),
+      finished: theirs.finished,
+      finishedAt: theirs.finished ? theirs.finishedAt ?? mine.finishedAt : null,
+      updated: same && mine.updated.isAfter(theirs.updated)
+          ? mine.updated
+          : theirs.updated,
+    );
+  }
+
+  void _takeOpinion(String id, Opinion? theirs, DateTime started) {
+    final mine = _opinions[id];
+    if (mine == null) {
+      if (theirs != null && !theirs.isEmpty) _opinions[id] = theirs;
+      return;
+    }
+    bool waits(String what) =>
+        _outbox.any((o) => o['book'] == id && o['do'] == what);
+    final keeps = servers[book(id)?.account]?.keepsOpinions ?? false;
+    final news = _unsentStatus.contains(id) || mine.updated.isAfter(started);
+    ReadStatus? status = theirs?.status;
+    if (news) {
+      status = mine.status;
+    } else if (!keeps) {
+      // This server knows less than what can be said here.
+      status = switch (theirs?.status) {
+        ReadStatus.onHold when mine.status?.aside ?? false => mine.status,
+        null
+            when mine.status == ReadStatus.want &&
+                !(theirs?.updated.isAfter(mine.updated) ?? false) =>
+          mine.status,
+        final s => s,
+      };
+    }
+    final next = Opinion(
+      status: status,
+      rating: keeps && !waits('rate') ? theirs?.rating ?? 0 : mine.rating,
+      note: mine.note,
+      begun: theirs?.begun ?? mine.begun,
+      updated: news || theirs == null || status == mine.status
+          ? (theirs != null && theirs.updated.isAfter(mine.updated) && !news
+                ? theirs.updated
+                : mine.updated)
+          : theirs.updated,
+    );
+    next.isEmpty ? _opinions.remove(id) : _opinions[id] = next;
+  }
+
+  /// [b] with what was looked up before, which the list of all leaves out.
+  static Book _withDetails(Book b, Book? d) {
+    if (d == null) return b;
+    final text = b.description.isEmpty && d.description.isNotEmpty;
+    final length = b.duration <= 0 && d.duration > 0;
+    if (!text && !length) return b;
+    return Book.fromJson({
+      ...b.toJson(),
+      if (text) 'd': d.description,
+      if (length) 'du': d.duration,
+    });
+  }
 
   /// Looks up what the list of all books leaves out.
   Future<void> lookUp(Book b) async {
     final s = serverOf(b);
-    if (s is! BookOrbit || b.description.isNotEmpty) return;
+    if (s is! BookOrbit) return;
     final j = await s.details(b);
-    _books[b.account]?[b.id] = _withDetails(
-      b,
-      Book.fromJson({
-        ...b.toJson(),
-        'd': j['description'] as String? ?? '',
-        if ((j['durationSeconds'] ?? j['duration']) case final num d) 'du': d,
-      }),
-    );
+    final now = book(b.id);
+    if (now == null) return;
+    final length = (j['audioMetadata'] as Json?)?['durationSeconds'] as num?;
+    _books[b.account]![b.id] = Book.fromJson({
+      ...now.toJson(),
+      'd': j['description'] as String? ?? '',
+      'du': ?length,
+      'c': ?(now.cover == null ? null : j['coverVersion'] ?? now.cover),
+    });
+    final note = j['personalNote'] as String? ?? '';
+    final mine = _opinions[b.id];
+    if (note != (mine?.note ?? '') &&
+        !_outbox.any((o) => o['book'] == b.id && o['do'] == 'note')) {
+      _opinions[b.id] = (mine ?? Opinion(updated: DateTime(1970))).copyWith(
+        note: note,
+      );
+      _state.soon();
+    }
     notifyListeners();
+  }
+
+  /// The time left in the audiobooks someone is in, which needs their length.
+  Future<void> _lengths(String account) async {
+    final open = current.where(
+      (b) => b.account == account && b.audio && b.duration <= 0,
+    );
+    try {
+      await aFew(open.take(12), lookUp, 2);
+      if (_books.containsKey(account)) await _saveBooks(account);
+    } on ServerException {
+      // Shown without it until next time.
+    }
   }
 
   /// Sends what waited for the servers.
@@ -411,17 +722,35 @@ class Library extends ChangeNotifier {
       if (b == null || p == null) continue;
       if (await _send(b, () => _sendPlace(b, p))) _unsent.remove(id);
     }
-    for (final id in _unsentFinished.toList()) {
-      final b = book(id), p = _places[id];
-      if (b == null || p == null) continue;
-      if (await _send(b, () => serverOf(b)!.setFinished(b, p.finished))) {
-        _unsentFinished.remove(id);
+    for (final id in _unsentStatus.toList()) {
+      final b = book(id);
+      if (b == null) continue;
+      if (await _send(b, () => serverOf(b)!.setStatus(b, status(b)))) {
+        _unsentStatus.remove(id);
       }
     }
     for (final job in _outbox.toList()) {
       final b = book(job['book'] as String);
       if (b == null) {
         _outbox.remove(job);
+        continue;
+      }
+      if (job['mark'] == null) {
+        final o = _opinions[b.id], s = serverOf(b);
+        if (await _send(
+          b,
+          () => switch (job['do']) {
+            'rate' => s!.rate(b, o?.rating ?? 0),
+            'note' => s!.saveNote(b, o?.note ?? ''),
+            _ => s!.forget(
+              b,
+              text: job['text'] as bool? ?? true,
+              audio: job['audio'] as bool? ?? true,
+            ),
+          },
+        )) {
+          _outbox.remove(job);
+        }
         continue;
       }
       final m = Mark.fromJson(job['mark'] as Json);
@@ -459,9 +788,24 @@ class Library extends ChangeNotifier {
     if (serverOf(b) == null) return false;
     try {
       await what();
+      if (refused.remove(b.account) != null) notifyListeners();
       return true;
     } on ServerException catch (e) {
-      return !e.isOffline && !e.isSignedOut && e.status < 500;
+      if (e.status == 403) {
+        // Someone can change what this account may do, so it is kept.
+        if (refused[b.account] != e.message) {
+          refused[b.account] = e.message;
+          notifyListeners();
+        }
+        return false;
+      }
+      if (e.isOffline || e.status >= 500) {
+        // It is sent when the server is there again.
+        unreachable.add(b.account);
+        _tryLater();
+        return false;
+      }
+      return !e.isSignedOut;
     } catch (e) {
       debugPrint('$e');
       return true;
@@ -473,9 +817,12 @@ class Library extends ChangeNotifier {
   /// Keeps a place. [send] is off while the player tells the server itself.
   Future<void> savePlace(Book b, Place p, {bool send = true}) async {
     final before = _places[b.id];
+    if (before == null || (p.fraction - before.fraction).abs() > .0005) {
+      _carryOn(b, p);
+    }
     _places[b.id] = p;
     if (p.finished && !(before?.finished ?? false)) {
-      _unsentFinished.add(b.id);
+      _unsentStatus.add(b.id);
     }
     if (send) _unsent.add(b.id);
     _state.soon();
@@ -488,6 +835,21 @@ class Library extends ChangeNotifier {
     }
   }
 
+  /// Reading on in a book that was put aside takes it up again.
+  void _carryOn(Book b, Place p) {
+    final o = _opinions[b.id];
+    final said = o?.status;
+    if (p.finished || said == null || said.open) return;
+    _opinions[b.id] = o!.withStatus(
+      ReadStatus.reading,
+      begun: o.begun ?? DateTime.now(),
+    );
+    if (said != ReadStatus.unread) {
+      _unsentStatus.add(b.id);
+      unawaited(_sendStatus(b));
+    }
+  }
+
   /// The place here is newer than what the server knows.
   bool owes(Book b) => _unsent.contains(b.id);
 
@@ -497,21 +859,97 @@ class Library extends ChangeNotifier {
     _state.soon();
   }
 
-  Future<void> setFinished(Book b, bool finished) async {
-    final p = _places[b.id];
-    final next = finished
-        ? (p ?? Place(updated: DateTime.now())).copyWith(
-            finished: true,
-            finishedAt: DateTime.now(),
-          )
-        : Place(updated: DateTime.now());
-    _places[b.id] = next;
-    if (finished) _putOn(wantShelf, b, false);
-    _unsentFinished.add(b.id);
+  Future<void> setFinished(Book b, bool finished) =>
+      setStatus(b, finished ? ReadStatus.read : ReadStatus.reading);
+
+  Future<void> setStatus(Book b, ReadStatus status) async {
+    final p = _places[b.id], now = DateTime.now();
+    if (status == ReadStatus.read) {
+      _places[b.id] = (p ?? Place(updated: now)).copyWith(
+        finished: true,
+        finishedAt: now,
+      );
+    } else if (p != null && p.finished) {
+      // Audiobookshelf starts a book over when it is not finished any more.
+      _places[b.id] = serverOf(b)?.keepsOpinions ?? false
+          ? p.copyWith(finished: false)
+          : Place(updated: now);
+    }
+    _opinions[b.id] = (_opinions[b.id] ?? Opinion(updated: now)).withStatus(
+      status,
+      begun: status.open ? now : null,
+    );
+    _unsentStatus.add(b.id);
     _state.soon();
     notifyListeners();
-    if (await _send(b, () => serverOf(b)!.setFinished(b, finished))) {
-      _unsentFinished.remove(b.id);
+    await _sendStatus(b);
+  }
+
+  Future<void> _sendStatus(Book b) async {
+    final s = status(b);
+    if (await _send(b, () => serverOf(b)!.setStatus(b, s)) && status(b) == s) {
+      _unsentStatus.remove(b.id);
+      _state.soon();
+    }
+  }
+
+  Future<void> rate(Book b, double rating) =>
+      _say(b, 'rate', (o) => o.copyWith(rating: rating));
+  Future<void> setNote(Book b, String note) =>
+      _say(b, 'note', (o) => o.copyWith(note: note.trim()));
+
+  Future<void> _say(Book b, String what, Opinion Function(Opinion) next) async {
+    _opinions[b.id] = next(_opinions[b.id] ?? Opinion(updated: DateTime(1970)));
+    _outbox.removeWhere((o) => o['book'] == b.id && o['do'] == what);
+    final job = <String, dynamic>{'do': what, 'book': b.id};
+    _outbox.add(job);
+    _state.soon();
+    notifyListeners();
+    final o = _opinions[b.id]!, s = serverOf(b);
+    if (await _send(
+      b,
+      () => what == 'rate' ? s!.rate(b, o.rating) : s!.saveNote(b, o.note),
+    )) {
+      _outbox.remove(job);
+      _state.soon();
+    }
+  }
+
+  /// Forgets how far someone read or listened, here and on the server.
+  Future<void> forget(Book b, {bool text = true, bool audio = true}) async {
+    final p = _places[b.id];
+    final all = (text || !b.readable) && (audio || !b.audio);
+    if (all || p == null) {
+      _places.remove(b.id);
+      final o = _opinions[b.id]?.withStatus(null);
+      o == null || o.isEmpty ? _opinions.remove(b.id) : _opinions[b.id] = o;
+    } else {
+      _places[b.id] = Place(
+        seconds: audio ? 0 : p.seconds,
+        heard: audio ? 0 : p.heard,
+        read: text ? 0 : p.read,
+        cfi: text ? null : p.cfi,
+        page: text ? null : p.page,
+        updated: DateTime.now(),
+      );
+    }
+    _unsent.remove(b.id);
+    _unsentStatus.remove(b.id);
+    final job = <String, dynamic>{
+      'do': 'forget',
+      'book': b.id,
+      'text': text && b.readable,
+      'audio': audio && b.audio,
+    };
+    _outbox.add(job);
+    _state.soon();
+    notifyListeners();
+    if (await _send(
+      b,
+      () => serverOf(b)!
+          .forget(b, text: job['text'] as bool, audio: job['audio'] as bool),
+    )) {
+      _outbox.remove(job);
       _state.soon();
     }
   }
@@ -549,25 +987,32 @@ class Library extends ChangeNotifier {
     final s = serverOf(b);
     if (s == null) return;
     try {
-      final theirs = await s.marks(b);
-      final waiting = {
-        for (final o in _outbox)
-          if (o['book'] == b.id) (o['mark'] as Json)['id'],
-      };
-      final known = {for (final m in marks(b.id)) m.remote: m};
-      _marks[b.id] = [
-        // Marks the server has no place for, or has not heard of yet.
-        for (final m in marks(b.id))
-          if (m.remote == null || waiting.contains(m.id)) m,
-        for (final m in theirs)
-          if (!waiting.contains(known[m.remote]?.id ?? m.id))
-            _joined(m, known[m.remote]),
-      ];
+      _takeMarks(b.id, await s.marks(b));
       _state.soon();
       notifyListeners();
     } on Exception {
       // The ones on the device do.
     }
+  }
+
+  /// Takes over the server's marks of a book, or only its highlights.
+  void _takeMarks(String book, List<Mark> theirs, {bool highlights = false}) {
+    final waiting = {
+      for (final o in _outbox)
+        if (o['book'] == book && o['mark'] != null) (o['mark'] as Json)['id'],
+    };
+    final known = {for (final m in marks(book)) m.remote: m};
+    _marks[book] = [
+      // Marks the server has no place for, or has not heard of yet.
+      for (final m in marks(book))
+        if (m.remote == null ||
+            waiting.contains(m.id) ||
+            highlights && !m.isHighlight)
+          m,
+      for (final m in theirs)
+        if (!waiting.contains(known[m.remote]?.id ?? m.id))
+          _joined(m, known[m.remote]),
+    ];
   }
 
   /// The server's version, with what only this device knows.
@@ -596,7 +1041,7 @@ class Library extends ChangeNotifier {
 
   void _owe(String what, Book b, Mark m) {
     if (what == 'remove') {
-      _outbox.removeWhere((o) => (o['mark'] as Json)['id'] == m.id);
+      _outbox.removeWhere((o) => (o['mark'] as Json?)?['id'] == m.id);
       if (m.remote == null) return;
     }
     _outbox.add({'do': what, 'book': b.id, 'mark': m.toJson()});
@@ -667,6 +1112,14 @@ class Library extends ChangeNotifier {
       _putOn(shelf.id, b, !on);
       rethrow;
     }
+    // Audiobookshelf removes a playlist with its last book.
+    if (shelf.kind == ShelfKind.playlist) {
+      shelves = [
+        for (final s in shelves)
+          if (s.id != shelf.id || s.books.isNotEmpty) s,
+      ];
+      notifyListeners();
+    }
   }
 
   /// A new collection on this device, or on the server the books are on.
@@ -674,18 +1127,21 @@ class Library extends ChangeNotifier {
     String name,
     List<Book> books, {
     String? account,
+    ShelfKind kind = ShelfKind.collection,
   }) async {
     final server = servers[account];
-    final shelf = server == null || books.isEmpty
+    final shelf = server == null
         ? Shelf(id: newId(), name: name, books: [for (final b in books) b.id])
-        : await server.addShelf(name, books);
+        : await server.addShelf(name, books, kind: kind);
     shelves = [...shelves, shelf];
     _state.soon();
     notifyListeners();
   }
 
-  /// Only collections on this device; the servers' stay the servers' matter.
-  void renameShelf(Shelf shelf, String name) {
+  Future<void> renameShelf(Shelf shelf, String name) async {
+    if (shelf.account != null) {
+      await servers[shelf.account]!.renameShelf(shelf, name);
+    }
     shelves = [
       for (final s in shelves) s.id == shelf.id ? s.copyWith(name: name) : s,
     ];
@@ -693,13 +1149,103 @@ class Library extends ChangeNotifier {
     notifyListeners();
   }
 
-  void removeShelf(Shelf shelf) {
+  Future<void> removeShelf(Shelf shelf) async {
+    if (shelf.account != null) {
+      await servers[shelf.account]!.removeShelf(shelf);
+    }
     shelves = [
       for (final s in shelves)
         if (s.id != shelf.id) s,
     ];
     _state.soon();
     notifyListeners();
+  }
+
+  /// Books like this one: what the server says, or else what has the most
+  /// genres and tags in common.
+  Future<List<Book>> similar(Book b) async {
+    final theirs = await desk(b)?.similar(b);
+    if (theirs != null) return [for (final id in theirs) ?book(id)];
+    final of = {...b.genres, ...b.tags};
+    final found = <(Book, int)>[
+      for (final x in books)
+        if (x.id != b.id &&
+            x.audio == b.audio &&
+            (b.series.isEmpty || x.series != b.series))
+          (
+            x,
+            of.intersection({...x.genres, ...x.tags}).length * 2 +
+                (x.narrator.isNotEmpty && x.narrator == b.narrator ? 1 : 0),
+          ),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    return [
+      for (final (x, n) in found.take(15))
+        if (n > 0) x,
+    ];
+  }
+
+  // Changing the books on a server
+
+  Desk? desk(Book b) => serverOf(b)?.desk;
+
+  /// Saves corrections on the server, and shows them here at once.
+  Future<void> correct(Book b, Details was, Details now) async {
+    await desk(b)!.save(b, was, now);
+    final j = (book(b.id) ?? b).toJson()
+      ..removeWhere((k, _) => const {'st', 'au', 'n', 's', 'si'}.contains(k))
+      ..removeWhere(
+        (k, _) => const {'d', 'g', 'tg', 'p', 'y', 'la'}.contains(k),
+      );
+    _books[b.account]?[b.id] = Book.fromJson({
+      ...j,
+      't': now.title,
+      'st': now.subtitle,
+      'au': now.authors.join(', '),
+      'n': now.narrators.join(', '),
+      's': now.series,
+      'si': now.seriesIndex,
+      'd': now.description,
+      'g': now.genres,
+      'tg': now.tags,
+      'p': now.publisher,
+      'y': int.tryParse(now.year) ?? 0,
+      'la': now.language,
+    });
+    notifyListeners();
+    await _saveBooks(b.account);
+  }
+
+  Future<void> useCover(Book b, String url) async {
+    final version = await desk(b)!.useCover(b, url);
+    final now = book(b.id);
+    if (now == null) return;
+    _books[b.account]![b.id] = Book.fromJson({...now.toJson(), 'c': version});
+    notifyListeners();
+    await _saveBooks(b.account);
+  }
+
+  /// Deletes a book from its server, for everyone who uses it.
+  Future<void> delete(Book b, {required bool files}) async {
+    await desk(b)!.delete(b, files: files);
+    await removeDownloads(b);
+    _books[b.account]?.remove(b.id);
+    _drop(b.id);
+    notifyListeners();
+    await _saveBooks(b.account);
+  }
+
+  void _drop(String id) {
+    _places.remove(id);
+    _opinions.remove(id);
+    _marks.remove(id);
+    _unsent.remove(id);
+    _unsentStatus.remove(id);
+    _outbox.removeWhere((o) => o['book'] == id);
+    shelves = [
+      for (final s in shelves)
+        s.books.contains(id) ? s.copyWith(books: [...s.books]..remove(id)) : s,
+    ];
+    _state.soon();
   }
 
   // Files
@@ -798,19 +1344,14 @@ class Library extends ChangeNotifier {
 
   Future<void> removeLocal(Book b) async {
     _books[Account.device.id]?.remove(b.id);
-    _places.remove(b.id);
-    _marks.remove(b.id);
+    _drop(b.id);
     await downloads.remove('text:${b.id}');
     if (b.cover != null) await files.remove('art/${b.cover}');
     await _saveLocal();
-    _state.soon();
     notifyListeners();
   }
 
-  Future<void> _saveLocal() => storage.write(
-    'books-${Account.device.id}',
-    jsonEncode(_books[Account.device.id]!.values.toList()),
-  );
+  Future<void> _saveLocal() => _saveBooks(Account.device.id);
 
   Future<void> flush() async {
     await _state.flush();

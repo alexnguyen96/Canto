@@ -175,8 +175,9 @@ class Api {
     Uri url,
     Object? body,
     Map<String, String> extra,
-    bool signed,
-  ) async {
+    bool signed, {
+    bool again = false,
+  }) async {
     final request = http.Request(method, url)
       ..headers.addAll(signed ? headers : agentHeader)
       ..headers.addAll(extra);
@@ -193,6 +194,12 @@ class Api {
     } on TimeoutException {
       throw const ServerException('The server takes too long to answer.');
     } on Exception {
+      // A connection that was left open may have died meanwhile. Asking once
+      // more does no harm when nothing is changed by it.
+      if (method == 'GET' && !again) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        return _once(method, url, body, extra, signed, again: true);
+      }
       // The exception's own text is about sockets, not about what to do.
       throw ServerException('${url.host} cannot be reached.');
     }

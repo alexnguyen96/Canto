@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../core/models.dart';
 import '../core/text.dart';
 import 'api.dart';
+import 'desk.dart';
 import 'server.dart';
 
 /// A BookOrbit server, through the part of its interface that is open to other
@@ -35,6 +36,10 @@ class BookOrbit extends BookServer {
 
   @override
   late final Api api;
+  @override
+  late final Desk desk = OrbitDesk(this);
+  @override
+  bool get keepsOpinions => true;
 
   /// Signs in with a name and password. An empty [user] means that [password]
   /// is an API key, which starts with `bok_`.
@@ -86,10 +91,17 @@ class BookOrbit extends BookServer {
     'fb2', 'djvu',
   ];
 
+  /// What the exact places were read for, so that they are only asked for
+  /// again when the list shows a change.
+  final _seen = <String, String>{};
+  final _exact = <String, Place>{};
+
   @override
   Future<Catalog> books({void Function(Catalog)? onSome}) async {
     final all = <Book>[];
     final places = <String, Place>{};
+    final opinions = <String, Opinion>{};
+    final open = <(Book, String)>[];
     const size = 200;
     for (var page = 0, seen = 0; ; page++) {
       final j = await api.post('/books/query', {
@@ -103,14 +115,61 @@ class BookOrbit extends BookServer {
         if (account.hidden.contains('${item['libraryId']}')) continue;
         final book = _book(item);
         all.add(book);
+        final opinion = _opinion(item);
+        if (!opinion.isEmpty) opinions[book.id] = opinion;
         final place = _cardPlace(item, book);
-        if (place != null) places[book.id] = place;
+        // For a book in both forms the list has only one of the two, and does
+        // not say which.
+        final both = book.readable && book.audio;
+        if (place != null && (!both || place.finished)) places[book.id] = place;
+        if (place?.finished ?? false) continue;
+        if (place == null && !(both && opinion.status != null)) continue;
+        final mark = '${item['readingProgress']} ${opinion.updated}';
+        // Of such a book, one side can change without the list showing it.
+        if (!both && _seen[book.id] == mark) {
+          if (_exact[book.id] case final p?) places[book.id] = p;
+        } else {
+          open.add((book, mark));
+        }
       }
       seen += items.length;
-      onSome?.call(Catalog(List.of(all), places));
+      onSome?.call(Catalog(List.of(all), places, opinions));
       if (items.length < size || seen >= (j['total'] as int)) break;
     }
-    return Catalog(all, places);
+    // The list has one percentage for a book, whether read or heard, and no
+    // date for it. The books someone is in are few enough to ask about.
+    await aFew(open.take(80), (o) async {
+      final (book, mark) = o;
+      try {
+        final exact = await _placeOf(book);
+        exact == null ? _exact.remove(book.id) : _exact[book.id] = exact;
+        if (exact != null) places[book.id] = exact;
+        _seen[book.id] = mark;
+      } on ServerException {
+        // The list's own does until next time.
+      }
+    });
+    return Catalog(all, places, opinions);
+  }
+
+  static Opinion _opinion(Json c) {
+    final s = c['readStatus'] as Json?;
+    return Opinion(
+      status: ReadStatus.of(s?['status']),
+      rating: ((c['ratingExact'] ?? c['rating']) as num?)?.toDouble() ?? 0,
+      begun: DateTime.tryParse(s?['startedAt'] as String? ?? ''),
+      updated:
+          DateTime.tryParse(s?['updatedAt'] as String? ?? '')?.toLocal() ??
+          DateTime(2000),
+    );
+  }
+
+  static int _rank(Json file) {
+    final format = (file['format'] as String).toLowerCase();
+    return file['role'] == 'primary' &&
+            const {'epub', 'kepub', 'pdf', 'cbz'}.contains(format)
+        ? -1
+        : _reads.indexOf(format);
   }
 
   Book _book(Json c) {
@@ -121,11 +180,8 @@ class BookOrbit extends BookServer {
       if (f['role'] != 'content' && f['role'] != 'primary') continue;
       if (_audio.contains(format)) audio = true;
       if (!_reads.contains(format)) continue;
-      if (text == null ||
-          _reads.indexOf(format) <
-              _reads.indexOf((text['format'] as String).toLowerCase())) {
-        text = f;
-      }
+      // Its own apps open the primary file, and keep the place in that one.
+      if (text == null || _rank(f) < _rank(text)) text = f;
     }
     return Book(
       account: account.id,
@@ -138,6 +194,7 @@ class BookOrbit extends BookServer {
       series: c['seriesName'] as String? ?? '',
       seriesIndex: '${c['seriesIndex'] ?? ''}',
       genres: (c['genres'] as List? ?? const []).cast<String>(),
+      tags: (c['tags'] as List? ?? const []).cast<String>(),
       publisher: c['publisher'] as String? ?? '',
       year: c['publishedYear'] as int? ?? 0,
       pages: c['pageCount'] as int? ?? 0,
@@ -160,10 +217,31 @@ class BookOrbit extends BookServer {
       heard: book.readable ? 0 : percent / 100,
       read: book.readable ? percent / 100 : 0,
       finished: finished,
-      finishedAt: DateTime.tryParse(status?['finishedAt'] as String? ?? ''),
+      finishedAt: DateTime.tryParse(status?['finishedAt'] as String? ?? '')
+          ?.toLocal(),
       updated:
-          DateTime.tryParse(status?['updatedAt'] as String? ?? '') ??
+          DateTime.tryParse(status?['updatedAt'] as String? ?? '')?.toLocal() ??
           DateTime(2000),
+    );
+  }
+
+  /// Where someone is in the text and in the audio, each with its own date.
+  Future<Place?> _placeOf(Book book) async {
+    final text = book.file == null ? null : await place(book);
+    final audio = book.audio
+        ? await api.get('/books/${book.remote}/audio-progress')
+        : null;
+    if (audio is! Json || (audio['percentage'] as num? ?? 0) <= 0) return text;
+    final at =
+        DateTime.tryParse(audio['updatedAt'] as String? ?? '')?.toLocal() ??
+        DateTime(2000);
+    final heard = (audio['percentage'] as num) / 100;
+    return (text ?? Place(updated: at)).copyWith(
+      heard: heard,
+      // The seconds are counted within one file, so for a book in many they
+      // come with the playback.
+      seconds: book.duration > 0 ? book.duration * heard : null,
+      updated: text != null && text.updated.isAfter(at) ? text.updated : at,
     );
   }
 
@@ -186,7 +264,7 @@ class BookOrbit extends BookServer {
     final read = (j['percentage'] as num? ?? 0) / 100;
     final at = DateTime.tryParse(
       (j['textUpdatedAt'] ?? j['updatedAt']) as String? ?? '',
-    );
+    )?.toLocal();
     if (read <= 0 && j['cfi'] == null) return null;
     return Place(
       read: read.toDouble(),
@@ -210,10 +288,35 @@ class BookOrbit extends BookServer {
   }
 
   @override
-  Future<void> setFinished(Book book, bool finished) => api.patch(
-    '/books/${book.remote}/status',
-    {'status': finished ? 'read' : 'reading'},
+  Future<void> setStatus(Book book, ReadStatus status) =>
+      api.patch('/books/${book.remote}/status', {'status': status.key});
+
+  @override
+  Future<void> rate(Book book, double rating) => api.patch(
+    '/books/${book.remote}/personal-rating',
+    {'rating': rating > 0 ? rating : null},
   );
+
+  @override
+  Future<void> saveNote(Book book, String note) => api.patch(
+    '/books/${book.remote}/personal-note',
+    {'note': note.isEmpty ? null : note},
+  );
+
+  @override
+  Future<void> forget(
+    Book book, {
+    required bool text,
+    required bool audio,
+  }) async {
+    _seen.remove(book.id);
+    if (text == book.readable && audio == book.audio) {
+      await api.post('/books/${book.remote}/reset-reading-state');
+      return;
+    }
+    if (text) await api.delete('/books/files/${book.file}/progress');
+    if (audio) await api.delete('/audiobooks/${book.remote}/playback-state');
+  }
 
   @override
   CoverSource? cover(Book book, {bool large = false}) => book.cover == null
@@ -236,20 +339,7 @@ class BookOrbit extends BookServer {
       if (book.readable) ...[
         for (final a
             in (await api.get('$path/annotations') as List).cast<Json>())
-          if (a['cfi'] != null)
-            Mark(
-              id: 'bo-a${a['id']}',
-              book: book.id,
-              cfi: a['cfi'] as String,
-              text: a['text'] as String? ?? '',
-              note: a['note'] as String? ?? '',
-              color: _colors.contains(a['color'])
-                  ? a['color'] as String
-                  : 'yellow',
-              chapter: a['chapterTitle'] as String? ?? '',
-              created: DateTime.parse(a['createdAt'] as String),
-              remote: '${a['id']}',
-            ),
+          if (a['cfi'] != null) _highlight(a, book.id),
         for (final b in (await api.get('$path/bookmarks') as List).cast<Json>())
           if (b['cfi'] != null)
             Mark(
@@ -275,6 +365,36 @@ class BookOrbit extends BookServer {
             remote: b['id'] as String,
           ),
     ];
+  }
+
+  Mark _highlight(Json a, String book) => Mark(
+    id: 'bo-a${a['id']}',
+    book: book,
+    cfi: a['cfi'] as String,
+    text: a['text'] as String? ?? '',
+    note: a['note'] as String? ?? '',
+    color: _colors.contains(a['color']) ? a['color'] as String : 'yellow',
+    chapter: a['chapterTitle'] as String? ?? '',
+    created: DateTime.parse(a['createdAt'] as String).toLocal(),
+    remote: '${a['id']}',
+  );
+
+  @override
+  Future<List<Mark>?> highlights() async {
+    final all = <Mark>[];
+    for (var page = 1; page <= 20; page++) {
+      final j = await api.get('/annotations', {
+        'page': page,
+        'pageSize': 100,
+      }) as Json;
+      final items = (j['items'] as List).cast<Json>();
+      all.addAll([
+        for (final a in items)
+          if (a['cfi'] != null) _highlight(a, '${account.id}:${a['bookId']}'),
+      ]);
+      if (items.length < 100) break;
+    }
+    return all;
   }
 
   static const _colors = {'yellow', 'green', 'blue', 'pink', 'purple'};
@@ -333,21 +453,44 @@ class BookOrbit extends BookServer {
 
   @override
   Future<List<Shelf>> shelves() async {
-    final out = <Shelf>[];
-    for (final c in (await api.get('/collections') as List).cast<Json>()) {
-      final ids = <String>[];
+    final own = (await api.get('/collections') as List).cast<Json>();
+    final smart = (await api.get('/smart-scopes') as List).cast<Json>();
+    final books = <Json, List<String>>{for (final c in own) c: []};
+    await aFew(own, (c) async {
       for (var page = 0; ; page++) {
         final j = await api.get('/collections/${c['id']}/books', {
           'page': page,
           'size': 100,
         }) as Json;
         final items = (j['items'] as List).cast<Json>();
-        ids.addAll(items.map((b) => '${account.id}:${b['id']}'));
+        books[c]!.addAll(items.map((b) => '${account.id}:${b['id']}'));
         if (items.length < 100) break;
       }
-      out.add(_shelf(c, ids));
-    }
-    return out;
+    });
+    final found = <Json, List<String>>{for (final c in smart) c: []};
+    await aFew(smart, (c) async {
+      // A scope can hold the whole library. Its first thousand will do.
+      for (var page = 0; page < 5; page++) {
+        final j = await api.post('/smart-scopes/${c['id']}/books/query', {
+          'pagination': {'page': page, 'size': 200},
+        }) as Json;
+        final items = (j['items'] as List).cast<Json>();
+        found[c]!.addAll(items.map((b) => '${account.id}:${b['id']}'));
+        if (items.length < 200) break;
+      }
+    });
+    return [
+      for (final c in own) _shelf(c, books[c]!),
+      for (final c in smart)
+        Shelf(
+          id: '${account.id}:smart-${c['id']}',
+          name: c['name'] as String,
+          account: account.id,
+          remote: '${c['id']}',
+          books: found[c]!,
+          kind: ShelfKind.smart,
+        ),
+    ];
   }
 
   Shelf _shelf(Json c, List<String> books) => Shelf(
@@ -358,16 +501,23 @@ class BookOrbit extends BookServer {
     books: books,
   );
 
+  /// BookOrbit has no playlists: its collections are already one person's.
   @override
-  Future<Shelf> addShelf(String name, List<Book> books) async {
+  Future<Shelf> addShelf(
+    String name,
+    List<Book> books, {
+    ShelfKind kind = ShelfKind.collection,
+  }) async {
     final c = await api.post('/collections', {
       'name': name,
       'icon': 'library',
     }) as Json;
     final shelf = _shelf(c, [for (final b in books) b.id]);
-    await api.post('/collections/${c['id']}/books', {
-      'bookIds': [for (final b in books) int.parse(b.remote)],
-    });
+    if (books.isNotEmpty) {
+      await api.post('/collections/${c['id']}/books', {
+        'bookIds': [for (final b in books) int.parse(b.remote)],
+      });
+    }
     return shelf;
   }
 
@@ -379,6 +529,14 @@ class BookOrbit extends BookServer {
       'bookIds': [int.parse(book.remote)],
     },
   );
+
+  @override
+  Future<void> renameShelf(Shelf shelf, String name) =>
+      api.patch('/collections/${shelf.remote}', {'name': name});
+
+  @override
+  Future<void> removeShelf(Shelf shelf) =>
+      api.delete('/collections/${shelf.remote}');
 }
 
 /// BookOrbit wants every save to name the state it follows, so that two devices

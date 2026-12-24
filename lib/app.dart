@@ -16,6 +16,7 @@ import 'player/player.dart';
 import 'podcasts/models.dart';
 import 'podcasts/podcasts.dart';
 
+export 'data/sections.dart';
 export 'podcasts/podcasts.dart' show EpisodeSound, PocketAccount;
 
 /// Everything the screens work with.

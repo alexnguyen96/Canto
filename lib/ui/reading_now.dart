@@ -4,12 +4,13 @@ import '../app.dart';
 import '../core/models.dart';
 import '../core/text.dart';
 import '../data/library.dart';
-import '../data/settings.dart';
-import 'eink.dart';
 import 'book_page.dart';
 import 'book_views.dart';
+import 'eink.dart';
+import 'home.dart';
 import 'library_page.dart';
 import 'reader.dart';
+import 'servers.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -21,27 +22,26 @@ class ReadingNow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = App.of(context), lib = app.library;
-    return ListenableBuilder(
+    return WhileSeen(
       listenable: Listenable.merge([lib, app.settings]),
-      builder: (context, _) {
+      builder: (context) {
         final current = lib.current;
-        final want = lib.on(lib.shelves.firstWhere((s) => s.id == wantShelf));
-        final fresh = lib
-            .sorted(
-              lib.books.where((b) => !(lib.place(b.id)?.started ?? false)),
-              BookSort.added,
-            )
-            .take(15)
-            .toList();
+        const lens = Lens();
         return LargePage(
           title: 'Reading Now',
           back: false,
           onRefresh: app.refresh,
-          trailing: IconTap(
-            CupertinoIcons.person_crop_circle,
-            label: 'Settings',
-            size: 28,
-            onTap: () => openSettings(context),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ServerSign(),
+              IconTap(
+                CupertinoIcons.person_crop_circle,
+                label: 'Settings',
+                size: 28,
+                onTap: () => openSettings(context),
+              ),
+            ],
           ),
           slivers: [
             SliverList.list(
@@ -70,8 +70,8 @@ class ReadingNow extends StatelessWidget {
                     'What will you read next?',
                     'The book you open appears here.',
                     icon: CupertinoIcons.book,
-                    action: 'Go to Library',
-                    onAction: () => push(context, const LibraryPage()),
+                    action: 'Go to Books',
+                    onAction: () => Home.show(1),
                   )
                 else ...[
                   Padding(
@@ -83,26 +83,26 @@ class ReadingNow extends StatelessWidget {
                     child: _Current(current.first),
                   ),
                 ],
-                if (current.length > 1) ...[
-                  const SectionTitle('Recent'),
-                  BookStrip(current.skip(1).take(15).toList()),
-                ],
-                if (want.isNotEmpty) ...[
-                  SectionTitle(
-                    'Want to Read',
-                    onTap: () => push(
-                      context,
-                      ShelfPage.of(
-                        lib.shelves.firstWhere((s) => s.id == wantShelf),
+                for (final x in Section.forReading)
+                  // The one above is not worth a row of its own.
+                  if (x != Section.reading && x != Section.listening ||
+                      current.length > 1)
+                    SectionRow(x, lens, page: 'now'),
+                if (lib.length > 0)
+                  Center(
+                    child: Tap(
+                      minSize: 44,
+                      padding: const EdgeInsets.fromLTRB(20, 26, 20, 10),
+                      onTap: () =>
+                          chooseSections(context, 'now', Section.forReading),
+                      child: Text(
+                        'Choose Sections…',
+                        style: context.small.copyWith(
+                          color: context.colors.dim,
+                        ),
                       ),
                     ),
                   ),
-                  BookStrip(want.take(20).toList()),
-                ],
-                if (fresh.isNotEmpty) ...[
-                  const SectionTitle('Recently Added'),
-                  BookStrip(fresh),
-                ],
               ],
             ),
           ],
@@ -166,7 +166,13 @@ class _Current extends StatelessWidget {
                   style: context.small.copyWith(color: c.dim),
                 ),
                 const SizedBox(height: 8),
-                for (final line in _state(p)) Text(line, style: context.note),
+                for (final line in _state(app.library, p))
+                  Text(
+                    line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.note,
+                  ),
                 const SizedBox(height: 12),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 260),
@@ -201,10 +207,13 @@ class _Current extends StatelessWidget {
     );
   }
 
-  List<String> _state(Place? p) => [
-    '${book.kindLabel}, ${((p?.fraction ?? 0) * 100).clamp(1, 99).round()}%',
+  List<String> _state(Library lib, Place? p) => [
+    p == null || !p.started
+        ? '${book.kindLabel}, not opened here yet'
+        : '${book.kindLabel}, ${(p.fraction * 100).clamp(1, 99).round()}%',
     if (book.audio && book.duration > 0 && (p?.heard ?? 0) > 0)
-      '${span(book.duration - p!.seconds)} left',
+      '${span(book.duration * (1 - p!.heard))} left',
+    if (lib.manyOrigins) lib.nameOf(lib.accountOf(book)),
   ];
 }
 

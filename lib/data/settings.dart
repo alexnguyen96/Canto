@@ -121,6 +121,21 @@ class Settings extends ChangeNotifier {
   bool get list => _get('list', false);
   set list(bool v) => _set('list', v);
 
+  /// The server or library whose books a tab shows; empty for all.
+  String origin({required bool audio}) =>
+      _get(audio ? 'audioOrigin' : 'bookOrigin', '');
+  void setOrigin(String v, {required bool audio}) =>
+      _set(audio ? 'audioOrigin' : 'bookOrigin', v.isEmpty ? null : v);
+
+  /// Rows that someone does not want to see, as `page:row`.
+  Set<String> get hiddenRows =>
+      _get<List>('hiddenRows', const []).cast<String>().toSet();
+  void hideRow(String row, bool hidden) {
+    final next = {...hiddenRows};
+    hidden ? next.add(row) : next.remove(row);
+    _set('hiddenRows', next.isEmpty ? null : next.toList());
+  }
+
   // Player
   PlayerLook get look => _name('look', PlayerLook.values, PlayerLook.match);
   set look(PlayerLook v) => _set('look', v.name);

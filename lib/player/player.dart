@@ -722,6 +722,8 @@ class Player extends ChangeNotifier {
         podcasts.savePlace(episode, at, note: true);
       case PlayingBook(:final book):
         final before = library.place(book.id);
+        // A look into a finished book does not begin it again.
+        if ((before?.finished ?? false) && at < 60) return;
         final place = Place(
           seconds: at,
           heard: duration > 0 ? (at / duration).clamp(0, 1) : 0,

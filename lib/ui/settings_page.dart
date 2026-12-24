@@ -15,6 +15,7 @@ import 'eink.dart';
 import 'keys.dart';
 import 'player.dart';
 import 'pocketcasts_page.dart';
+import 'servers.dart';
 import 'show_settings.dart' show effectRows, switchNotices;
 import 'theme.dart';
 import 'widgets.dart';
@@ -23,6 +24,9 @@ const _source = 'https://github.com/alexnguyen96/Canto';
 
 Future<void> openSettings(BuildContext context) =>
     showPages(context, const _Root());
+
+Future<void> openServer(BuildContext context, Account a) =>
+    showPages(context, _AccountPage(a.id, root: true));
 
 Future<void> openSignIn(BuildContext context, {Account? again}) =>
     showSheet<void>(context, (_) => SignInSheet(again: again));
@@ -42,12 +46,9 @@ class _Root extends StatelessWidget {
             for (final a in lib.accounts)
               if (a.kind != ServerKind.device)
                 GroupRow(
-                  a.serverName,
-                  about:
-                      lib.problems[a.id] ??
-                      (lib.syncing.contains(a.id)
-                          ? 'Looking for books…'
-                          : '${a.user}, ${Uri.tryParse(a.url)?.host ?? a.url}'),
+                  lib.nameOf(a),
+                  leading: ServerDot(a),
+                  about: ServerSign.stateOf(context, a),
                   onTap: () => push(context, _AccountPage(a.id)),
                 ),
             GroupRow('Add a Server…', onTap: () => openSignIn(context)),
@@ -432,8 +433,9 @@ class _KeepingPage extends StatelessWidget {
 }
 
 class _AccountPage extends StatefulWidget {
-  const _AccountPage(this.id);
+  const _AccountPage(this.id, {this.root = false});
   final String id;
+  final bool root;
   @override
   State<_AccountPage> createState() => _AccountPageState();
 }
@@ -458,8 +460,8 @@ class _AccountPageState extends State<_AccountPage> {
         final a = lib.accounts.where((a) => a.id == widget.id).firstOrNull;
         if (a == null) return const SheetPage('', []);
         final count = lib.books.where((b) => b.account == a.id).length;
-        return SheetPage(a.serverName, [
-          if (lib.problems[a.id] case final p?) Problem(p),
+        return SheetPage(lib.nameOf(a), root: widget.root, [
+          if (lib.troubleOf(a) case final p?) Problem(p),
           Group(
             children: [
               GroupRow('Address', value: a.url),
@@ -681,10 +683,7 @@ class _SignInSheetState extends State<SignInSheet> {
                     ServerKind.audiobookshelf: 'Audiobookshelf',
                     ServerKind.bookorbit: 'BookOrbit',
                   },
-                  onChanged: (k) => setState(() {
-                    _kind = k;
-                    if (k == ServerKind.bookorbit) _key = false;
-                  }),
+                  onChanged: (k) => setState(() => _kind = k),
                 ),
               ),
               Group(
@@ -735,16 +734,26 @@ class _SignInSheetState extends State<SignInSheet> {
                   onTap: _signIn,
                 ),
               ),
-              if (abs)
-                Tap(
-                  padding: const EdgeInsets.only(top: 14),
-                  minSize: 44,
-                  onTap: () => setState(() => _key = !_key),
+              Tap(
+                padding: const EdgeInsets.only(top: 14),
+                minSize: 44,
+                onTap: () => setState(() => _key = !_key),
+                child: Text(
+                  _key
+                      ? 'Use a username and password'
+                      : 'Use an API key instead',
+                  style: context.small,
+                ),
+              ),
+              if (_key && !abs)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(32, 8, 32, 0),
                   child: Text(
-                    _key
-                        ? 'Use a username and password'
-                        : 'Use an API key instead',
-                    style: context.small,
+                    'BookOrbit makes keys that can only read, unless “Read '
+                    'and write” is chosen. With one that can only read, your '
+                    'progress stays on this device.',
+                    textAlign: TextAlign.center,
+                    style: context.note,
                   ),
                 ),
             ],

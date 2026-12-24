@@ -473,6 +473,23 @@ void addAudiobookshelf(FakeNet net, [String base = 'https://abs.example']) {
     )
     ..on(
       'GET',
+      '$base/api/playlists',
+      (_, _) => {
+        'playlists': [
+          {
+            'id': 'l1',
+            'libraryId': 'lib1',
+            'name': 'On the train',
+            'items': [
+              {'libraryItemId': 'li3'},
+              {'libraryItemId': 'li7'},
+            ],
+          },
+        ],
+      },
+    )
+    ..on(
+      'GET',
       '$base/api/items/(\\w+)/cover',
       (_, m) => covers[m[1]] ?? http.Response('', 404),
     )

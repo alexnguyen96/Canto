@@ -154,8 +154,12 @@ class _CantoAppState extends State<CantoApp> {
     volumeTurns = () => s.settings.volumeKeys && !s.player.playing;
     HardwareKeyboard.instance.addHandler(_onKey);
     _life = AppLifecycleListener(
-      onHide: () => unawaited(widget.services.flush()),
+      onHide: () {
+        widget.services.library.rest();
+        unawaited(widget.services.flush());
+      },
       onResume: () {
+        widget.services.library.tryAgain(fresh: true);
         if (DateTime.now().difference(_refreshed).inMinutes < 10) return;
         _refreshed = DateTime.now();
         unawaited(widget.services.refresh());

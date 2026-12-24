@@ -207,12 +207,16 @@ class _SearchPageState extends State<SearchPage> {
                 SliverList.list(
                   children: [
                     for (final n in names.take(3))
-                      name(n, CupertinoIcons.person, ShelfPage.author(n)),
+                      name(
+                        n,
+                        CupertinoIcons.person,
+                        ShelfPage.of1(Facet.authors, n),
+                      ),
                     for (final n in series.take(3))
                       name(
                         n,
                         CupertinoIcons.square_stack_3d_up,
-                        ShelfPage.series(n),
+                        ShelfPage.of1(Facet.series, n),
                       ),
                   ],
                 ),

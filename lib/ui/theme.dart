@@ -9,6 +9,7 @@ String? get uiFont =>
     ? null
     : 'Inter';
 
+/// Only for the titles of the tabs; everything else is set in [uiFont].
 const serif = 'Canto Display';
 
 /// Where a window has a mouse and keys, or any size at all: the Mac and the web.
@@ -160,7 +161,6 @@ CupertinoThemeData themeOf(Brightness brightness, {bool eink = false}) {
       navActionTextStyle: text,
       navTitleTextStyle: text.copyWith(fontWeight: FontWeight.w600),
       navLargeTitleTextStyle: text.copyWith(
-        fontFamily: serif,
         fontSize: 34,
         fontWeight: FontWeight.w700,
         letterSpacing: -.3,
@@ -184,16 +184,14 @@ extension Type on BuildContext {
   TextStyle get note =>
       _base.copyWith(fontSize: 13, letterSpacing: -.08, color: colors.dim);
   TextStyle get section => _base.copyWith(
-    fontFamily: serif,
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: FontWeight.w700,
-    letterSpacing: -.2,
+    letterSpacing: -.4,
   );
   TextStyle get headline => _base.copyWith(
-    fontFamily: serif,
-    fontSize: 28,
+    fontSize: 27,
     fontWeight: FontWeight.w700,
-    letterSpacing: -.3,
+    letterSpacing: -.5,
     height: 1.15,
   );
 

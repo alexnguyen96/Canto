@@ -336,10 +336,7 @@ class _TextSheetState extends State<TextSheet> {
               border: context.colors.edge,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Text(
-              'A',
-              style: context.body.copyWith(fontFamily: serif, fontSize: shown),
-            ),
+            child: Text('A', style: context.body.copyWith(fontSize: shown)),
           ),
         ),
       );
@@ -397,11 +394,7 @@ class _PaperChoice extends StatelessWidget {
         ),
         child: Text(
           'Aa',
-          style: context.body.copyWith(
-            fontFamily: serif,
-            fontSize: 21,
-            color: p.ink,
-          ),
+          style: context.body.copyWith(fontSize: 21, color: p.ink),
         ),
       ),
     );
@@ -605,10 +598,7 @@ class _ContentsSheetState extends State<ContentsSheet> {
                             m.text,
                             maxLines: 4,
                             overflow: TextOverflow.ellipsis,
-                            style: context.small.copyWith(
-                              fontFamily: 'Source Serif',
-                              height: 1.35,
-                            ),
+                            style: context.small.copyWith(height: 1.35),
                           ),
                         if (m.note.isNotEmpty)
                           Padding(
@@ -800,10 +790,7 @@ class _SearchSheetState extends State<SearchSheet> {
                               ),
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: context.small.copyWith(
-                                fontFamily: 'Source Serif',
-                                height: 1.35,
-                              ),
+                              style: context.small.copyWith(height: 1.35),
                             ),
                           ],
                         ),

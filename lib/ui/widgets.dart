@@ -311,8 +311,16 @@ class MenuItem {
     this.checked = false,
     this.destructive = false,
     this.apart = false,
+    this.about,
+    this.child,
   });
   final String title;
+
+  /// A few small words beneath.
+  final String? about;
+
+  /// Instead of an icon.
+  final Widget? child;
   final VoidCallback onTap;
   final IconData? icon;
   final bool checked;
@@ -453,7 +461,10 @@ class _Menu extends StatelessWidget {
                         : c.hair,
                   ),
                 Tap(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: i.about == null ? 0 : 5,
+                  ),
                   minSize: 44,
                   onTap: () {
                     Navigator.pop(context);
@@ -473,14 +484,28 @@ class _Menu extends StatelessWidget {
                               : null,
                         ),
                       Expanded(
-                        child: Text(
-                          i.title,
-                          style: context.body.copyWith(
-                            color: i.destructive ? red : c.ink,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              i.title,
+                              style: context.body.copyWith(
+                                color: i.destructive ? red : c.ink,
+                              ),
+                            ),
+                            if (i.about != null)
+                              Text(
+                                i.about!,
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.note,
+                              ),
+                          ],
                         ),
                       ),
-                      if (i.icon != null)
+                      if (i.child != null)
+                        i.child!
+                      else if (i.icon != null)
                         Icon(
                           i.icon,
                           size: 19,
@@ -840,9 +865,9 @@ class _Cloth extends StatelessWidget {
                   title,
                   overflow: TextOverflow.fade,
                   style: TextStyle(
-                    fontFamily: serif,
+                    fontFamily: uiFont,
                     fontWeight: FontWeight.w700,
-                    fontSize: math.max(5, box.maxWidth * .13),
+                    fontSize: math.max(5, box.maxWidth * .12),
                     height: 1.15,
                     color: const Color(0xffffffff),
                   ),
@@ -867,7 +892,7 @@ class _Cloth extends StatelessWidget {
   }
 }
 
-/// A screen with a large serif title that shrinks into its bar.
+/// A screen with a large title that shrinks into its bar.
 class LargePage extends StatelessWidget {
   const LargePage({
     super.key,
@@ -917,14 +942,38 @@ class LargePage extends StatelessWidget {
                     : media,
                 child: CupertinoSliverNavigationBar(
                   largeTitle: Padding(
-                    padding: EdgeInsets.only(left: gutter + 4),
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    padding: EdgeInsets.only(
+                      left: gutter + 4,
+                      right: gutter + 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: back
+                                ? null
+                                : const TextStyle(fontFamily: serif),
+                          ),
+                        ),
+                        // On the pages of the tabs the buttons stand beside
+                        // the title, as in Books, and move with it.
+                        if (!back && _trailing != null)
+                          SizedBox(height: 40, child: Center(child: _trailing)),
+                      ],
                     ),
                   ),
-                  trailing: _trailing,
+                  middle: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  alwaysShowMiddle: false,
+                  trailing: back || _trailing == null
+                      ? _trailing
+                      : _Scrolled(_trailing!),
                   automaticallyImplyLeading: back,
                   previousPageTitle: back ? 'Back' : null,
                   border: Border(bottom: BorderSide(color: c.hair, width: .5)),
@@ -963,6 +1012,23 @@ class LargePage extends StatelessWidget {
             ? list
             : Pulls(onPull: onRefresh!, child: list)
       : CupertinoScrollbar(controller: controller, child: list);
+}
+
+/// Only there once the large title is gone.
+class _Scrolled extends StatelessWidget {
+  const _Scrolled(this.child);
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final position = Scrollable.of(context).position;
+    return ListenableBuilder(
+      listenable: position,
+      builder: (context, _) => position.hasPixels && position.pixels >= 42
+          ? child
+          : const SizedBox(),
+    );
+  }
 }
 
 /// What is left free at both sides of a page, so that a very wide window does
@@ -1090,6 +1156,104 @@ class SectionTitle extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(20, top, 20, 10),
       child: onTap == null ? row : Tap(onTap: onTap, child: row),
+    );
+  }
+}
+
+/// Rebuilds with [listenable], but only while it can be seen: lists worked out
+/// from a whole library need not follow every page turned above them.
+class WhileSeen extends StatefulWidget {
+  const WhileSeen({super.key, required this.listenable, required this.builder});
+  final Listenable listenable;
+  final WidgetBuilder builder;
+  @override
+  State<WhileSeen> createState() => _WhileSeenState();
+}
+
+class _WhileSeenState extends State<WhileSeen> {
+  Widget? _last;
+  bool _seen = true;
+
+  void _changed() {
+    if (_seen) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.listenable.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(WhileSeen old) {
+    super.didUpdateWidget(old);
+    if (identical(old.listenable, widget.listenable)) return;
+    old.listenable.removeListener(_changed);
+    widget.listenable.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    widget.listenable.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _seen = TickerMode.valuesOf(context).enabled;
+    if (_seen || _last == null) _last = widget.builder(context);
+    return _last!;
+  }
+}
+
+/// A few to choose from in a line that scrolls sideways, one of them on.
+class Chips<T> extends StatelessWidget {
+  const Chips(this.options, this.now, this.onPick, {super.key});
+  final Map<T, String> options;
+  final T now;
+  final ValueChanged<T> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return SizedBox(
+      height: 34,
+      child: Sideways(
+        (controller) => ListView(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          children: [
+            for (final e in options.entries)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Semantics(
+                  selected: e.key == now,
+                  child: Tap(
+                    onTap: () => onPick(e.key),
+                    child: Container(
+                      height: 34,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        color: e.key == now ? c.ink : c.fill,
+                        border: c.edge,
+                        borderRadius: BorderRadius.circular(17),
+                      ),
+                      child: Text(
+                        e.value,
+                        style: context.small.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: e.key == now ? c.paper : c.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
