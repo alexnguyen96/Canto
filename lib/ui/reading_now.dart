@@ -102,6 +102,8 @@ class ReadingNow extends StatelessWidget {
                     x,
                     lens,
                     page: 'now',
+                    // The first two rows end clear of the small player.
+                    above: 20,
                     // The ones above are not worth a card of their own.
                     but: switch (x) {
                       Section.reading => read,

@@ -3,6 +3,7 @@ import 'package:canto/ui/covers.dart';
 
 import 'dart:async';
 
+import 'package:canto/core/models.dart';
 import 'package:canto/data/sections.dart';
 import 'package:canto/data/settings.dart';
 import 'package:canto/ui/book_page.dart';
@@ -100,6 +101,36 @@ void main() {
     await settle(t, 12);
     expect(app.player.isNow(next.id), isTrue);
     expect(find.byType(PlayerScreen), findsOneWidget);
+    await end(t);
+  });
+
+  testWidgets('both rows to go on with fit above the small player', (t) async {
+    await start(t);
+    app.podcasts.queueAll(fresh.take(3).toList(), 'last');
+    await t.runAsync(
+      () => app.library.setStatus(bookOf('li6'), ReadStatus.reading),
+    );
+    await visit(t);
+    await t.runAsync(() => app.player.playEpisode(fresh.first));
+    await settle(t);
+    final cards = find.byType(ContinueCard);
+    double foot(String row) => t
+        .getBottomLeft(
+          find
+              .descendant(
+                of: find.ancestor(
+                  of: find.text(row),
+                  matching: find.byType(SectionRow),
+                ),
+                matching: cards,
+              )
+              .first,
+        )
+        .dy;
+    final bar = t.getTopLeft(find.byType(MiniPlayer)).dy;
+    expect(foot('Continue Reading'), lessThan(foot('Continue Listening')));
+    expect(bar - foot('Continue Listening'), inInclusiveRange(14, 30));
+    await shoot(t, 'current-4-mini');
     await end(t);
   });
 

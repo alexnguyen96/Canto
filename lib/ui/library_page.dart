@@ -429,6 +429,7 @@ class SectionRow extends StatelessWidget {
     super.key,
     required this.page,
     this.but,
+    this.above = 28,
   });
   final Section section;
   final Lens lens;
@@ -436,6 +437,9 @@ class SectionRow extends StatelessWidget {
 
   /// A book the page shows elsewhere already.
   final Book? but;
+
+  /// The room over its title.
+  final double above;
 
   @override
   Widget build(BuildContext context) {
@@ -486,7 +490,11 @@ class SectionRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionTitle(section.label, onTap: () => push(context, more)),
+        SectionTitle(
+          section.label,
+          top: above,
+          onTap: () => push(context, more),
+        ),
         row,
       ],
     );
