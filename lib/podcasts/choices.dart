@@ -266,7 +266,7 @@ enum Piece {
     'Inserted Ads',
     'Ad',
     'an ad',
-    'Spots that were cut into the recording. Only in downloaded episodes',
+    'Spots that were cut into the recording, others every time',
   ),
   sponsor('Sponsors', 'Sponsor', 'a sponsor', 'Paid reads by the hosts'),
   promo(
@@ -301,6 +301,17 @@ enum Piece {
 
   static Piece of(String kind) =>
       kind == 'slot' ? ad : values.asNameMap()[kind] ?? sponsor;
+}
+
+/// When an episode that is streamed is fetched ahead of the player, which takes
+/// more data, to find the ads in it.
+enum LookAhead {
+  always('Always'),
+  wifi('On Wi-Fi'),
+  never('Never');
+
+  const LookAhead(this.label);
+  final String label;
 }
 
 /// What to do when such a part comes.

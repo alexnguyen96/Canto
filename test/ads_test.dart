@@ -75,6 +75,24 @@ void main() {
     expect(r.learned, isNotEmpty);
   });
 
+  test('the beginnings of two copies are enough for the ads in them', () {
+    final (a, mid, _) = served(150, 'ad1', 'ad2');
+    final (b, _, _) = served(150, 'ad2');
+    // They break off in different places, and within a frame.
+    final one = scan(a.sublist(0, a.length * 7 ~/ 10));
+    final two = scan(b.sublist(0, b.length * 7 ~/ 10 + 333));
+    final r = detect(one, copy: two.hashes, begun: true);
+    expect(covers(r.cuts, mid), isTrue);
+    expect(total(r.cuts), mid.length);
+    // Without another ad, there is nothing to tell.
+    final (c, _, _) = served(150, '');
+    final short = scan(c.sublist(0, c.length ~/ 2));
+    expect(
+      detect(short, copy: scan(c.sublist(0, 40000)).hashes, begun: true).cuts,
+      isEmpty,
+    );
+  });
+
   test('the same copy says nothing', () {
     final s = scan(served(150, '').$1);
     expect(detect(s, copy: s.hashes).cuts, isEmpty);
@@ -101,6 +119,25 @@ void main() {
     final r = detect(scan(a), library: library);
     expect(covers(r.cuts, mid), isTrue);
     expect(r.cuts.first.why, Why.heard);
+  });
+
+  test('without any sponsors to look for, the ads are still found', () async {
+    final (a, _, _) = served(150, 'ad1', 'ad2');
+    final files = MemoryFiles()..blobs['e.mp3'] = a;
+    final client = MockClient((_) async => http.Response('', 404));
+    final result = await AdChecker(client, files, MemoryStorage()).check(
+      const Show(id: 's', source: ShowSource.feed, title: 'Show'),
+      Episode(
+        id: 'e',
+        show: 's',
+        title: 'One',
+        url: 'https://example.com/e.mp3',
+        published: DateTime(2026),
+      ),
+      'e.mp3',
+      const AdWishes(sponsors: false, secondCopy: false),
+    );
+    expect(result.report.length, greaterThan(5));
   });
 
   test('reads transcripts of each kind', () {

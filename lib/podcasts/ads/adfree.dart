@@ -386,6 +386,9 @@ Detection detect(
 
   /// Whether a transcript opens with a sponsor.
   bool opens = false,
+
+  /// Only its beginning is there. What takes the whole of it to tell waits.
+  bool begun = false,
 }) {
   final h = s.hashes, f = s.perSecond;
   double secs(int n) => n / f;
@@ -397,7 +400,8 @@ Detection detect(
   if (copy != null) {
     final line = chain(runs(h, copy, frames(2)));
     final covered = line.fold(0, (n, r) => n + r.n);
-    if (covered * 2 >= total) {
+    // Of two beginnings, an ad in one moves the end out of the other.
+    if (covered * (begun ? 4 : 2) >= total) {
       for (final g in _gaps(line, h.length, frames(1), inB: false)) {
         final from = math.max(g.from, s.info);
         if (g.to - from >= frames(1) && secs(g.to - from) <= _maxRun) {
@@ -443,7 +447,7 @@ Detection detect(
     final c = _cover(found, p);
     if (c != null) {
       cuts.add(c);
-    } else if (_signature(s, [p]) != sig) {
+    } else if (_signature(s, [p]) != sig && (anyLong || !begun)) {
       cuts.add(Cut(p.from, p.to, Why.marked));
     } else if (anyLong) {
       var i = k, j = k;
@@ -465,8 +469,12 @@ Detection detect(
       }
     }
   }
-  if (_sum(guessed) <= 0.35 * total) cuts.addAll(guessed);
-  cuts = _union([...cuts, ...found]);
+  if (!begun && _sum(guessed) <= 0.35 * total) cuts.addAll(guessed);
+  cuts = _union([
+    for (final c in [...cuts, ...found])
+      // Two beginnings do not end at the same word.
+      if (!begun || c.to < h.length - frames(1)) c,
+  ]);
   if (first != null && opens) {
     cuts = _union([...cuts, Cut(first.from, first.to, Why.opens)]);
     first = null;

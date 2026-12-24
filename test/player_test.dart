@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:canto/core/models.dart';
 import 'package:canto/data/downloads.dart';
 import 'package:canto/data/settings.dart';
+import 'package:canto/podcasts/choices.dart';
 import 'package:canto/podcasts/models.dart';
 import 'package:canto/ui/episodes.dart';
 import 'package:canto/ui/library_page.dart';
@@ -324,6 +325,11 @@ void main() {
     await settle(t, 10);
     await shoot(t, 'line-2-card');
     expect(app.player.isNow(line[3].id), isFalse);
+    // Streams are rid of their ads as well, unless that is turned off.
+    expect(find.text('Download to Skip Ads'), findsNothing);
+    app.settings.lookAhead = LookAhead.never;
+    app.podcasts.star(line[3], true);
+    await settle(t);
     expect(find.text('Download to Skip Ads'), findsOneWidget);
     await t.tap(find.text('To Top'));
     await settle(t);

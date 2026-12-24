@@ -10,6 +10,7 @@ import '../data/files.dart';
 import '../data/library.dart';
 import '../data/settings.dart';
 import '../podcasts/ads/sponsor.dart' show Cue;
+import '../podcasts/ahead.dart';
 import '../podcasts/choices.dart';
 import '../podcasts/effects.dart' show Timeline;
 import '../podcasts/models.dart';
@@ -142,6 +143,13 @@ class Player extends ChangeNotifier {
   /// One that plays now, where the settings say to ask.
   final offered = ValueNotifier<Skip?>(null);
 
+  /// What plays is fetched ahead of it, to find its ads.
+  Ahead? _ahead;
+
+  /// All of it is there, and to be played instead at the next jump.
+  EpisodeAudio? _whole;
+  bool _known = false, _swapping = false;
+
   Listening? _listening;
   Timer? _ticker;
   DateTime _reportedAt = DateTime.now();
@@ -159,8 +167,7 @@ class Player extends ChangeNotifier {
     final r = recording, real = engine.duration;
     if (r == null) return 0;
     // A streamed episode comes with other ads than its feed counted.
-    final streamed =
-        isPodcast && !_opening && downloads['episode:${now!.id}'] == null;
+    final streamed = isPodcast && !_opening && podcasts.copyOf(now!.id) == null;
     if (real != null && real > 0 && (streamed || r.duration <= 0)) {
       return real + _line.gone;
     }
@@ -294,7 +301,14 @@ class Player extends ChangeNotifier {
     final show = podcasts.show(e.show);
     await _open(PlayingEpisode(show, e), () async {
       podcasts.queue(e, 'now');
-      final audio = await podcasts.audio(e, inFile: !engine.shapes);
+      final turn = _turn;
+      final ahead = podcasts.copyOf(e.id) == null
+          ? await podcasts.fetchAhead(e)
+          : null;
+      if (turn != _turn) ahead?.stop();
+      final audio = ahead == null || turn != _turn
+          ? await podcasts.audio(e, inFile: !engine.shapes)
+          : EpisodeAudio(await _signed.serve(_ahead = ahead));
       _line = Timeline(audio.cuts);
       final length = podcasts.report(e.id)?.length ?? e.duration;
       final r = Recording(
@@ -317,6 +331,80 @@ class Player extends ChangeNotifier {
     unawaited(_moreAbout(e, _turn));
   }
 
+  /// Whether it was put in by its host.
+  static bool _isInserted(Skip s) => s.kind == 'ad' || s.kind == 'slot';
+
+  /// Finds the ads in an episode that is streamed, while more of it arrives.
+  Future<void> _lookAhead(Episode e, Ahead a, int turn) async {
+    bool gone() => turn != _turn || recording == null;
+    try {
+      await podcasts.lookInto(e, a, (ads) {
+        if (gone()) return;
+        _ads = [
+          ...ads,
+          for (final s in _ads)
+            if (!_isInserted(s)) s,
+        ];
+        notifyListeners();
+      });
+      final audio = await podcasts.audio(e, inFile: !engine.shapes);
+      final length = podcasts.report(e.id)?.length ?? 0;
+      if (gone()) return;
+      _known = true;
+      _whole = audio;
+      _ads = audio.skips;
+      recording = Recording(
+        tracks: [Track(url: audio.url, duration: length)],
+        chapters: audio.chapters.isEmpty ? chapters : audio.chapters,
+        duration: length,
+      );
+      _leaveOut();
+      notifyListeners();
+      // Its words are placed around the ads now.
+      final t = await podcasts.transcript(e);
+      if (gone() || t.isEmpty) return;
+      cues = t;
+      notifyListeners();
+    } on Cancelled {
+      // The player went on.
+    } catch (error) {
+      debugPrint('Ahead: $error');
+      if (gone() || a.isWhole) return;
+      // The rest does not come this way. The player gets it by itself.
+      final was = engine.playing, audio = await podcasts.audio(e);
+      if (gone()) return;
+      await engine.open([audio.url], seconds: position.value);
+      if (was) await engine.play();
+      problem = null;
+      _engineChanged();
+    }
+  }
+
+  /// Goes on in the finished file, where a place is found exactly. A jump hides
+  /// the change.
+  Future<bool> _swap(double at) async {
+    final audio = _whole;
+    if (audio == null) return false;
+    _whole = null;
+    _swapping = true;
+    try {
+      final was = engine.playing;
+      _line = Timeline(audio.cuts);
+      await engine.open([audio.url], seconds: _line.toTrimmed(at));
+      if (was) await engine.play();
+    } finally {
+      _swapping = false;
+    }
+    return true;
+  }
+
+  void _dropAhead() {
+    _ahead?.stop();
+    _ahead = null;
+    _whole = null;
+    _known = false;
+  }
+
   /// Looks for the sponsors in an episode that is streamed, once it is known
   /// how long this copy of it is.
   Future<void> _lookInStream(Episode e, int turn) async {
@@ -324,8 +412,12 @@ class Player extends ChangeNotifier {
       final length = engine.duration ?? 0;
       if (length > 0 && !_opening) {
         final r = await podcasts.listen(e, length);
-        if (r == null || turn != _turn || recording == null) return;
-        _ads = r.skips;
+        if (r == null || turn != _turn || recording == null || _known) return;
+        _ads = [
+          for (final s in _ads)
+            if (_isInserted(s)) s,
+          ...r.skips,
+        ];
         return notifyListeners();
       }
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -334,14 +426,16 @@ class Player extends ChangeNotifier {
 
   /// Chapters and the transcript, which the audio does not wait for.
   Future<void> _moreAbout(Episode e, int turn) async {
-    if (downloads['episode:${e.id}'] == null) {
+    final streamed = podcasts.copyOf(e.id) == null;
+    if (streamed) {
+      if (_ahead case final a?) unawaited(_lookAhead(e, a, turn));
       unawaited(_lookInStream(e, turn).catchError((Object _) {}));
     }
-    if (chapters.isEmpty && downloads['episode:${e.id}'] == null) {
+    if (chapters.isEmpty && streamed) {
       final c = await podcasts
           .chapters(e, duration)
           .catchError((Object _) => const <Chapter>[]);
-      if (turn != _turn || recording == null) return;
+      if (turn != _turn || recording == null || _known) return;
       recording = Recording(
         tracks: recording!.tracks,
         chapters: c,
@@ -353,7 +447,7 @@ class Player extends ChangeNotifier {
     final t = await podcasts
         .transcript(e)
         .catchError((Object _) => const <Cue>[]);
-    if (turn != _turn) return;
+    if (turn != _turn || _known) return;
     cues = t;
     notifyListeners();
   }
@@ -364,6 +458,7 @@ class Player extends ChangeNotifier {
     find,
   ) async {
     await _leave();
+    _dropAhead();
     final turn = ++_turn;
     now = next;
     podcasts.nowPlaying = next is PlayingEpisode ? next.id : null;
@@ -440,6 +535,7 @@ class Player extends ChangeNotifier {
     if (engine.ended) await engine.seek(0, 0);
     if (!playing) {
       await _backUp();
+      if (_whole != null) await _swap(position.value);
       _sleepAgain();
     }
     await engine.play();
@@ -485,8 +581,10 @@ class Player extends ChangeNotifier {
     }
     position.value = to;
     notifyListeners();
-    final (track, at) = _trackAt(to);
-    await engine.seek(track, at);
+    if (_whole == null || !await _swap(to)) {
+      final (track, at) = _trackAt(to);
+      await engine.seek(track, at);
+    }
     if (byHand) unawaited(_report());
   }
 
@@ -584,8 +682,7 @@ class Player extends ChangeNotifier {
   bool get canShape => switch (now) {
     PlayingEpisode(:final episode) =>
       engine.shapes ||
-          (downloads['episode:${episode.id}']?.files.first.endsWith('.mp3') ??
-              false),
+          (podcasts.copyOf(episode.id)?.files.first.endsWith('.mp3') ?? false),
     _ => false,
   };
 
@@ -722,7 +819,7 @@ class Player extends ChangeNotifier {
 
   @visibleForTesting
   void tick() {
-    if (recording == null || _opening) return;
+    if (recording == null || _opening || _swapping) return;
     final before = chapterIndex, was = position.value;
     if (!engine.loading) position.value = _enginePosition;
     final at = position.value;
@@ -879,6 +976,7 @@ class Player extends ChangeNotifier {
     }
     await _leave();
     _turn++;
+    _dropAhead();
     now = null;
     podcasts.nowPlaying = null;
     problem = null;

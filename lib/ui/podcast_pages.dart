@@ -907,7 +907,7 @@ class _EpisodeBodyState extends State<_EpisodeBody> {
         final kept = app.downloads.has(key), on = app.downloads.progress(key);
         final report = pods.report(_e.id), step = pods.steps[_e.id];
         final notes = plain(_e.notes);
-        final skips = app.settings.findsAds || app.settings.findsSponsors;
+        final needed = app.settings.findsAds && !pods.skipsInStreams;
         final facts = [
           episodeLine(pods, _e),
           if (_e.season > 0 && _e.number > 0)
@@ -1054,7 +1054,7 @@ class _EpisodeBodyState extends State<_EpisodeBody> {
                 ],
               ),
             ),
-            if (report != null || step != null || skips && !kept && on == null)
+            if (report != null || step != null || needed && !kept && on == null)
               Tap(
                 onTap: () => report == null && step == null
                     ? fetchEpisode(context, _e)
@@ -1067,7 +1067,7 @@ class _EpisodeBodyState extends State<_EpisodeBody> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          step ?? report?.summary ?? 'Download to Skip Ads',
+                          step ?? report?.summary ?? pods.downloadLabel,
                           style: context.small.copyWith(color: c.dim),
                         ),
                       ),
@@ -1315,7 +1315,11 @@ class AdSheet extends StatelessWidget {
                               ? 'This episode was not checked.'
                               : own == null
                               ? '${r.sponsors} while streaming. Inserted ads '
-                                    'can only be found in a download.'
+                                    '${switch (app.settings.lookAhead) {
+                                      _ when !pods.skipsInStreams => 'can only be found in a download.',
+                                      LookAhead.always => 'are found once the episode has arrived.',
+                                      _ => 'are found on Wi-Fi or in a download.',
+                                    }}'
                               : '${r.summary}. Nothing is cut from the file, '
                                     'so tap a stretch to hear it.'),
                       style: context.small.copyWith(
@@ -1349,7 +1353,7 @@ class AdSheet extends StatelessWidget {
                     Group(
                       children: [
                         GroupRow(
-                          'Download to Skip Ads',
+                          pods.downloadLabel,
                           chevron: false,
                           onTap: () => fetchEpisode(context, episode),
                         ),

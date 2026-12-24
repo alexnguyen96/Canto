@@ -56,6 +56,9 @@ class AdChecker {
 
   static const _library = 'ads/known', _index = 'ad-index';
 
+  /// The bytes a first look takes: about five minutes.
+  static const beginning = 5 << 20;
+
   /// Episodes whose frames are kept to compare with, and how many of them one
   /// check looks at.
   static const _kept = 40, _same = 6, _other = 6;
@@ -63,6 +66,7 @@ class AdChecker {
   /// One at a time: the known adverts are read and written whole.
   Future<void> _tail = Future.value();
 
+  /// The frames of [other] are fetched here if nobody has done it yet.
   Future<CheckedEpisode> check(
     Show show,
     Episode e,
@@ -70,12 +74,58 @@ class AdChecker {
     AdWishes wishes, {
     void Function(String)? onStep,
     Cancel? cancel,
+    Future<Uint32List?>? other,
   }) {
     final job = _tail.then(
-      (_) => _check(show, e, file, wishes, onStep ?? (_) {}, cancel),
+      (_) => _check(show, e, file, wishes, onStep ?? (_) {}, cancel, other),
     );
     _tail = job.then((_) {}, onError: (Object _) {});
     return job;
+  }
+
+  Future<List<List>> _seen() async =>
+      [...?(jsonDecode(await storage.read(_index) ?? '[]') as List?)]
+          .cast<List>();
+
+  /// The frames of other episodes, of the same show and of others.
+  Future<List<Uint32List>> _peers(
+    Show show,
+    Episode e,
+    List<List> index,
+  ) async {
+    final peers = <Uint32List>[];
+    var same = 0, other = 0;
+    for (final [from, id] in index) {
+      if (id == e.id) continue;
+      if (from == show.id ? same++ >= _same : other++ >= _other) continue;
+      final b = await files.read('ads/$id');
+      if (b != null) peers.add(Uint32List.sublistView(b));
+    }
+    return peers;
+  }
+
+  /// The inserted ads in the [beginning] of an episode that is still on its
+  /// way to the file at [path], with as much of [other], a second copy.
+  Future<List<Skip>> glimpse(
+    Show show,
+    Episode e,
+    String path,
+    Uint8List? other,
+  ) async {
+    final found = await compute(
+      _scan,
+      _Input(
+        path: path,
+        ads: true,
+        other: other,
+        begun: true,
+        peers: await _peers(show, e, await _seen()),
+        library: await files.read(_library),
+        budget: 0,
+        opens: false,
+      ),
+    );
+    return found.cuts;
   }
 
   Future<CheckedEpisode> _check(
@@ -85,6 +135,7 @@ class AdChecker {
     AdWishes wishes,
     void Function(String) step,
     Cancel? cancel,
+    Future<Uint32List?>? other,
   ) async {
     void stop() {
       if (cancel?.isCancelled ?? false) throw const Cancelled();
@@ -94,24 +145,17 @@ class AdChecker {
     final used = <String>[];
     final cues = await _transcript(e);
     final opening = reads(cues);
-    final index = [
-      ...?(jsonDecode(await storage.read(_index) ?? '[]') as List?),
-    ].cast<List>();
-    final peers = <Uint32List>[];
-    if (wishes.ads) {
-      var same = 0, other = 0;
-      for (final [from, id] in index) {
-        if (id == e.id) continue;
-        if (from == show.id ? same++ >= _same : other++ >= _other) continue;
-        final b = await files.read('ads/$id');
-        if (b != null) peers.add(Uint32List.sublistView(b));
-      }
-    }
+    final index = await _seen();
+    final peers = wishes.ads
+        ? await _peers(show, e, index)
+        : const <Uint32List>[];
     Uint32List? copy;
     if (wishes.ads && wishes.secondCopy && !kIsWeb) {
       step('Comparing with a second copy');
       try {
-        copy = await _secondCopy(e.url, await _size(file), cancel);
+        copy =
+            await (other ??
+                secondCopy(e.url, await _size(file), cancel: cancel));
         if (copy != null) used.add('a second copy with other ads');
       } on Cancelled {
         rethrow;
@@ -318,7 +362,7 @@ class AdChecker {
   /// was put in is that ad.
   static List<Skip> _merge(List<Skip> ads, List<Skip> reads) {
     final out = [...ads]..sort((a, b) => a.from.compareTo(b.from));
-    for (final s in reads..sort((a, b) => a.from.compareTo(b.from))) {
+    for (final s in [...reads]..sort((a, b) => a.from.compareTo(b.from))) {
       if (ads.any((a) => s.from >= a.from - .5 && s.to <= a.to + .5)) continue;
       final at = out.lastIndexWhere((o) => o.kind == s.kind);
       if (at >= 0 && s.from <= out[at].to && s.kind != Piece.ad.name) {
@@ -371,8 +415,13 @@ class AdChecker {
   }
 
   /// The frames of another copy, when the server sends one of another size:
-  /// one byte is asked for first, which tells.
-  Future<Uint32List?> _secondCopy(String url, int size, Cancel? cancel) async {
+  /// one byte is asked for first, which tells. [onBegun] gets its [beginning].
+  Future<Uint32List?> secondCopy(
+    String url,
+    int size, {
+    Cancel? cancel,
+    void Function(Uint8List)? onBegun,
+  }) async {
     final uri = Uri.parse(url);
     for (final agent in [
       '$userAgent (second copy)',
@@ -381,6 +430,7 @@ class AdChecker {
       final probe = await client
           .send(
             http.Request('GET', uri)
+              ..maxRedirects = manyRedirects
               ..headers['User-Agent'] = agent
               ..headers['Range'] = 'bytes=0-0',
           )
@@ -395,11 +445,18 @@ class AdChecker {
       await probe.stream.listen(null).cancel();
       if (total == null || total <= 0 || total == size) continue;
       final r = await open(client, uri, {'User-Agent': agent});
-      final scanner = Mp3Scanner();
+      final scanner = Mp3Scanner(), begun = BytesBuilder(copy: false);
+      var told = onBegun == null;
       await for (final piece in r.stream) {
         if (cancel?.isCancelled ?? false) throw const Cancelled();
         scanner.add(piece);
+        if (told) continue;
+        begun.add(piece);
+        if (begun.length < beginning) continue;
+        told = true;
+        onBegun!(begun.takeBytes());
       }
+      if (!told) onBegun!(begun.takeBytes());
       return scanner.close()?.hashes;
     }
     return null;
@@ -431,6 +488,8 @@ class _Input {
     this.bytes,
     required this.ads,
     this.copy,
+    this.other,
+    this.begun = false,
     required this.peers,
     this.library,
     required this.budget,
@@ -440,6 +499,12 @@ class _Input {
   final Uint8List? bytes;
   final bool ads;
   final Uint32List? copy;
+
+  /// The bytes of another copy, instead of its frames.
+  final Uint8List? other;
+
+  /// Only the beginning is there.
+  final bool begun;
   final List<Uint32List> peers;
   final Uint8List? library;
   final double budget;
@@ -484,9 +549,15 @@ _Output _scan(_Input input) {
     scanner.add(piece);
   }
 
-  input.path == null
-      ? take(input.bytes ?? Uint8List(0))
-      : piecesOf(input.path!).forEach(take);
+  if (input.path case final path?) {
+    var left = input.begun ? AdChecker.beginning : 1 << 52;
+    for (final piece in piecesOf(path)) {
+      take(left < piece.length ? Uint8List.sublistView(piece, 0, left) : piece);
+      if ((left -= piece.length) <= 0) break;
+    }
+  } else {
+    take(input.bytes ?? Uint8List(0));
+  }
   final chapters = id3Chapters(head.takeBytes());
   final s = scanner.close();
   if (s == null) return _Output(chapters: chapters);
@@ -496,24 +567,31 @@ _Output _scan(_Input input) {
       : AdLibrary.read(input.library!);
   final d = detect(
     s,
-    copy: input.copy,
+    copy: switch (input.other) {
+      final other? => Mp3Scanner.scan(other)?.hashes,
+      null => input.copy,
+    },
     peers: input.peers,
     library: library,
     budget: input.budget,
     opens: input.opens,
+    begun: input.begun,
   );
+  final cuts = [
+    for (final c in d.cuts)
+      Skip(
+        s.at(c.from),
+        s.at(c.to),
+        c.why == Why.empty ? 'slot' : 'ad',
+        c.why.text,
+      ),
+  ];
+  // The whole of it is looked at before long, and learned from.
+  if (input.begun) return _Output(duration: s.duration, cuts: cuts);
   library.learn(d.learned);
   return _Output(
     duration: s.duration,
-    cuts: [
-      for (final c in d.cuts)
-        Skip(
-          s.at(c.from),
-          s.at(c.to),
-          c.why == Why.empty ? 'slot' : 'ad',
-          c.why.text,
-        ),
-    ],
+    cuts: cuts,
     silences: [for (final p in d.silences) (s.at(p.from), s.at(p.to))],
     frames: s.hashes,
     library: library.write(),

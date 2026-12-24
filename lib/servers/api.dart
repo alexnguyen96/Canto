@@ -58,10 +58,7 @@ class Session {
 /// Asks again when nothing answers, for what does no harm if it arrives twice.
 /// A connection that was left open may have died while the phone slept, and
 /// there is no network for a moment after it wakes up.
-Future<http.Response> insist(
-  Future<http.Response> Function() ask, {
-  int times = 2,
-}) async {
+Future<T> insist<T>(Future<T> Function() ask, {int times = 2}) async {
   for (var i = 0; ; i++) {
     try {
       return await ask();

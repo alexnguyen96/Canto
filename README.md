@@ -193,7 +193,15 @@ something else. Every skip is listed on the episode's page.
 | | Streaming | Downloaded |
 |---|---|---|
 | Sponsors, promotions, intros and the like, from SponsorBlock, chapters and transcripts | ✓ | ✓ |
-| Inserted ads, which are different every time | | ✓ |
+| Inserted ads, which are different every time | On Wi-Fi, not in a browser | ✓ |
+
+While streaming, Canto fetches the episode faster than it plays and looks through
+what has arrived, so breaks further in are usually found well before you reach them.
+An ad in the first seconds may begin before it is found. With a second copy to
+compare, this takes up to twice the data of the whole episode. Choose **Always**,
+**On Wi-Fi** or **Never** under **Settings, Ads and Sponsors**. The last three
+episodes stay on the device until they are played, and tapping **Download** keeps
+one without fetching it again.
 
 Under **Settings, Ads and Sponsors** you choose for each kind whether to skip it, to
 be asked, to only see it on the bar, or to play it. SponsorBlock knows episodes by

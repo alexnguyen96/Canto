@@ -34,6 +34,158 @@ extension EpisodeSound on Podcasts {
     return e.url;
   }
 
+  /// The file of an episode, downloaded or left from listening to it.
+  Kept? copyOf(String id) =>
+      downloads['episode:$id'] ?? downloads['stream:$id'];
+
+  // Ahead of the player
+
+  /// Whether inserted ads are skipped in streams, at least on Wi-Fi.
+  bool get skipsInStreams =>
+      Ahead.works && settings.findsAds && settings.lookAhead != LookAhead.never;
+
+  /// What to call a download, which is the only way to be rid of them when
+  /// streams keep theirs.
+  String get downloadLabel => settings.findsAds && !skipsInStreams
+      ? 'Download to Skip Ads'
+      : 'Download';
+
+  /// Begins to fetch an episode that is about to be streamed. Null when it is
+  /// to be streamed the plain way.
+  Future<Ahead?> fetchAhead(Episode e) async {
+    if (!skipsInStreams) return null;
+    final url = Uri.tryParse(e.url);
+    // Only MP3 files can be checked for inserted ads, and a server at home
+    // inserts none.
+    if (url == null ||
+        !url.scheme.startsWith('http') ||
+        e.isVideo ||
+        e.show == PocketCasts.filesShow ||
+        show(e.show)?.source == ShowSource.server ||
+        _extension(e, url) != 'mp3' ||
+        downloads.progress('episode:${e.id}') != null) {
+      return null;
+    }
+    if (settings.lookAhead == LookAhead.wifi && await isMetered()) return null;
+    final path = await files.path('streams/parts/${newId()}');
+    if (path == null) return null;
+    final a = Ahead(client, url, path);
+    try {
+      await a.start();
+      return a;
+    } on Exception catch (error) {
+      debugPrint('Ahead: $error');
+      a.stop();
+      return null;
+    }
+  }
+
+  /// Finds the ads in an episode while it arrives. [soon] hears of those in its
+  /// first minutes. When this is done, its file is kept for a while, and
+  /// [audio] knows all of them.
+  Future<void> lookInto(
+    Episode e,
+    Ahead a,
+    void Function(List<Skip>) soon,
+  ) async {
+    final done = Completer<void>();
+    done.future.ignore();
+    _ahead[e.id] = (a, done);
+    final key = 'stream:${e.id}', name = 'streams/${fileName(e.id)}.mp3';
+    try {
+      final show =
+          this.show(e.show) ??
+          Show(id: e.show, source: ShowSource.feed, title: '');
+      // The player goes first.
+      await a.reach(1 << 20);
+      final begun = Completer<Uint8List?>();
+      Future<Uint32List?>? other;
+      if (settings.secondCopy) {
+        other = checker
+            .secondCopy(
+              e.url,
+              a.total,
+              cancel: a.cancel,
+              onBegun: begun.complete,
+            )
+            .whenComplete(() {
+              if (!begun.isCompleted) begun.complete(null);
+            });
+        other.ignore();
+      } else {
+        begun.complete(null);
+      }
+      await a.reach(AdChecker.beginning);
+      // Ads that are known already do not wait for the other copy.
+      soon(await checker.glimpse(show, e, a.path, null));
+      final first = await begun.future;
+      if (a.cancel.isCancelled) throw const Cancelled();
+      if (first != null) soon(await checker.glimpse(show, e, a.path, first));
+      await a.whole;
+      await a.moveTo((await files.path(name))!);
+      final info = await _check(e, name, a.cancel, other: other, quiet: true);
+      if (a.cancel.isCancelled) throw const Cancelled();
+      a.kept = true;
+      downloads.replace(
+        key,
+        Kept([name, 'episodes/${fileName(e.id)}.cues'], a.total, info: info),
+      );
+      sweep();
+      done.complete();
+    } catch (error) {
+      done.completeError(error);
+      rethrow;
+    } finally {
+      _ahead.remove(e.id);
+    }
+  }
+
+  /// What the player has fetched, or is about to have, is not fetched twice.
+  Future<Kept?> _fromPlayer(
+    Episode e,
+    void Function(double) onProgress,
+    Cancel cancel,
+  ) async {
+    if (_ahead[e.id] case (final a, final done)) {
+      final clock = Timer.periodic(const Duration(milliseconds: 300), (_) {
+        onProgress(a.part);
+        if (a.isWhole && steps[e.id] == null) {
+          steps[e.id] = 'Checking for ads';
+          _redraw();
+        }
+      });
+      try {
+        await Future.any([done.future, cancel.asked]);
+      } catch (_) {
+        // The player went on to something else.
+      } finally {
+        clock.cancel();
+        steps.remove(e.id);
+      }
+      if (cancel.isCancelled) throw const Cancelled();
+    }
+    return downloads['stream:${e.id}'];
+  }
+
+  /// Files that are only left from listening go once their episode was heard to
+  /// the end, and all but the last few.
+  void sweep() {
+    final left = [
+      for (final k in downloads.keys)
+        if (k.startsWith('stream:')) k.substring(7),
+    ];
+    for (final (i, id) in left.reversed.indexed) {
+      if (isDownloaded(id)) {
+        downloads.forgetKept('stream:$id');
+        continue;
+      }
+      final s = state(id);
+      if (id != nowPlaying && (i >= 3 || s.played || s.archived)) {
+        unawaited(downloads.remove('stream:$id'));
+      }
+    }
+  }
+
   /// Speed, trimming and boost for a show, its own or everyone's.
   ({double speed, Trim trim, bool boost}) effects(String show) {
     final p = prefs(show);
@@ -49,7 +201,7 @@ extension EpisodeSound on Podcasts {
   /// [inFile] is whether trimming and boost have to be done to the file, for
   /// players that cannot do it as they go.
   Future<EpisodeAudio> audio(Episode e, {bool inFile = true}) async {
-    final kept = downloads['episode:${e.id}'];
+    final kept = copyOf(e.id);
     if (kept == null) return EpisodeAudio(await _address(e));
     final info = kept.info ?? const {};
     var name = kept.files.first;
@@ -112,7 +264,7 @@ extension EpisodeSound on Podcasts {
       };
     }
     downloads.replace(
-      'episode:${e.id}',
+      isDownloaded(e.id) ? 'episode:${e.id}' : 'stream:${e.id}',
       Kept(
         [...kept.files.where((f) => f != file), if (out != null) file],
         kept.size,
@@ -150,8 +302,7 @@ extension EpisodeSound on Podcasts {
   }
 
   AdReport? report(String episode) {
-    final info = downloads['episode:$episode']?.info;
-    final r = info?['report'] as Json?;
+    final r = copyOf(episode)?.info?['report'] as Json?;
     return r == null ? null : AdReport.fromJson(r);
   }
 
@@ -176,6 +327,8 @@ extension EpisodeSound on Podcasts {
     _changed();
     return downloads
         .add('episode:${e.id}', (onProgress, cancel) async {
+          final had = await _fromPlayer(e, onProgress, cancel);
+          if (had != null) return had;
           final url = Uri.parse(await _address(e));
           final name = 'episodes/${fileName(e.id)}.${_extension(e, url)}';
           final size = await files.fetch(
@@ -203,7 +356,10 @@ extension EpisodeSound on Podcasts {
             steps.remove(e.id);
           }
         })
-        .whenComplete(_changed);
+        .whenComplete(() {
+          if (isDownloaded(e.id)) downloads.forgetKept('stream:${e.id}');
+          _changed();
+        });
   }
 
   /// Its file is here, though nobody has looked into it yet.
@@ -220,7 +376,13 @@ extension EpisodeSound on Podcasts {
   }
 
   /// What the player should know of a downloaded file.
-  Future<Json> _check(Episode e, String name, Cancel? cancel) async {
+  Future<Json> _check(
+    Episode e,
+    String name,
+    Cancel? cancel, {
+    Future<Uint32List?>? other,
+    bool quiet = false,
+  }) async {
     final f = await full(e);
     final result = await checker.check(
       show(e.show) ?? Show(id: e.show, source: ShowSource.feed, title: ''),
@@ -233,10 +395,13 @@ extension EpisodeSound on Podcasts {
         secondCopy: settings.secondCopy && f.url.startsWith('http'),
       ),
       cancel: cancel,
-      onStep: (s) {
-        steps[e.id] = s;
-        _redraw();
-      },
+      other: other,
+      onStep: quiet
+          ? null
+          : (s) {
+              steps[e.id] = s;
+              _redraw();
+            },
     );
     if (result.cues.isNotEmpty) {
       await files.put(

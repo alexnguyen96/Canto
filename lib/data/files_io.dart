@@ -58,6 +58,12 @@ class _DiskFiles implements LocalFiles {
   }
 
   @override
+  Future<void> clear(String folder) async {
+    final all = (await _file('$folder/x')).parent;
+    if (await all.exists()) await all.delete(recursive: true);
+  }
+
+  @override
   Future<int> fetch(
     String name,
     http.Client client,

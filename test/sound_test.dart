@@ -340,7 +340,7 @@ void main() {
     final s = app.settings;
     expect(s.passing(Piece.ad), Passing.skip);
     expect(s.passing(Piece.sponsor), Passing.skip);
-    expect(s.passing(Piece.promo), Passing.play);
+    expect(s.passing(Piece.promo), Passing.skip);
     expect(s.passing(Piece.intro), Passing.play);
   });
 

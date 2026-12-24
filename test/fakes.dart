@@ -164,6 +164,7 @@ Services servicesFor(
   MemoryStorage? disk,
   MemoryFiles? files,
   Device device = const Device(),
+  http.Client? through,
 }) {
   // Tests run as if on Android.
   Settings.paperAtFirst = false;
@@ -171,7 +172,7 @@ Services servicesFor(
     storage: disk ?? MemoryStorage(),
     secrets: MemorySecrets(),
     files: files ?? MemoryFiles(),
-    client: net.client,
+    client: through ?? net.client,
     device: device,
     engine: engine ?? FakeEngine(),
   );

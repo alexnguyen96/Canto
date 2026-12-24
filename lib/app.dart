@@ -90,6 +90,8 @@ class Services {
 
   /// Goes on with what was on its way when the app was closed.
   Future<void> finishDownloads() async {
+    // What the player was in the middle of fetching.
+    await files.clear('streams/parts');
     final wait = settings.wifiOnly && await device.isMetered();
     for (final key in downloads.interrupted) {
       final cut = key.indexOf(':');

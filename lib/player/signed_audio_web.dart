@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:web/web.dart' as web;
 
 import '../data/files_base.dart';
+import '../podcasts/ahead.dart';
 import '../servers/through.dart';
 
 /// Browsers cannot send a sign-in along with audio. Canto's own server can;
@@ -12,6 +13,9 @@ import '../servers/through.dart';
 class SignedAudio {
   SignedAudio(this.client);
   final http.Client client;
+
+  /// There is no such thing in a browser.
+  Future<String> serve(Ahead a) => throw UnsupportedError('Not in a browser');
   final _open = <String>[];
   Timer? _renewing;
 

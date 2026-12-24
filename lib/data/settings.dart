@@ -214,7 +214,7 @@ class Settings extends ChangeNotifier {
     switch (p) {
           Piece.ad => _get('skipAds', true),
           Piece.sponsor => _get('skipSponsors', true),
-          Piece.promo => _get('skipPromos', false),
+          Piece.promo => _get('skipPromos', true),
           _ => false,
         }
         ? Passing.skip
@@ -231,6 +231,10 @@ class Settings extends ChangeNotifier {
   set shortest(int v) => _set('shortest', v);
   bool get secondCopy => _get('secondCopy', true);
   set secondCopy(bool v) => _set('secondCopy', v);
+
+  LookAhead get lookAhead =>
+      _name('lookAhead', LookAhead.values, LookAhead.wifi);
+  set lookAhead(LookAhead v) => _set('lookAhead', v.name);
 
   /// A tap in Up Next plays the episode instead of showing what it is about.
   bool get tapPlays => _get('tapPlays', false);

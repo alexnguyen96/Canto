@@ -1144,7 +1144,7 @@ class _Title extends StatelessWidget {
               )
             else if (!app.downloads.has('episode:${episode.id}'))
               MenuItem(
-                'Download to Skip Ads',
+                app.podcasts.downloadLabel,
                 () => fetchEpisode(context, episode),
                 icon: CupertinoIcons.cloud_download,
               ),

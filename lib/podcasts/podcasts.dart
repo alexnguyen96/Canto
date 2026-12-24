@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -20,6 +21,7 @@ import '../servers/audiobookshelf.dart';
 import '../servers/server.dart';
 import 'ads/check.dart';
 import 'ads/sponsor.dart';
+import 'ahead.dart';
 import 'archive_rules.dart';
 import 'choices.dart';
 import 'directory.dart';
@@ -116,6 +118,10 @@ class Podcasts extends ChangeNotifier {
 
   /// What a check for ads is doing, by episode.
   final steps = <String, String>{};
+
+  /// Episodes that are fetched while they play, by episode. The other part ends
+  /// when their ads are known.
+  final _ahead = <String, (Ahead, Completer<void>)>{};
 
   /// What is known of episodes that were streamed, by episode.
   final streamed = <String, AdReport>{};
@@ -1383,6 +1389,7 @@ class Podcasts extends ChangeNotifier {
       );
     }
     if (out.isNotEmpty) archive(out, true);
+    sweep();
   }
 
   // The account, see account.dart

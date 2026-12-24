@@ -10,6 +10,7 @@ import '../core/models.dart';
 import '../core/text.dart';
 import '../data/settings.dart';
 import '../podcasts/ads/sources.dart';
+import '../podcasts/ahead.dart';
 import '../podcasts/choices.dart';
 import '../servers/api.dart';
 import 'eink.dart';
@@ -284,22 +285,50 @@ class _AdsPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) => SheetPage('Ads and Sponsors', [
-        const Group(
+        Group(
           title: 'What is skipped, and when',
+          footer: Ahead.works
+              ? 'For this, Canto fetches the episode faster than it plays, '
+                    'with up to twice its data. An ad in the first seconds may '
+                    'begin before it is found. It works for MP3, which nearly '
+                    'all podcasts are.'
+              : null,
           children: [
-            _When(
-              'Streaming',
+            const _When(
+              'Always',
               'Sponsors and the rest below, if listeners marked them in '
-                  'SponsorBlock, or the chapters or the transcript name them. '
-                  'Inserted ads play: they are different every time.',
-              CupertinoIcons.antenna_radiowaves_left_right,
+                  'SponsorBlock, or the chapters or the transcript name them.',
+              CupertinoIcons.checkmark_circle,
             ),
             _When(
               'Downloaded',
-              'The same, and inserted ads too. Canto looks through the file '
-                  'on this device right after the download.',
+              'Inserted ads too. They are different every time, so Canto '
+                  'looks through the file on this device.',
               CupertinoIcons.cloud_download,
             ),
+            _When(
+              'Streaming',
+              !Ahead.works
+                  ? 'Inserted ads play in a browser. Download the episode to '
+                        'skip them.'
+                  : switch (s.lookAhead) {
+                      LookAhead.always =>
+                        'Inserted ads too, some seconds after the start.',
+                      LookAhead.wifi =>
+                        'Inserted ads too when on Wi-Fi, some seconds after '
+                            'the start. On mobile data they play.',
+                      LookAhead.never =>
+                        'Inserted ads play. Download the episode to skip them.',
+                    },
+              CupertinoIcons.antenna_radiowaves_left_right,
+            ),
+            if (Ahead.works)
+              Pick<LookAhead>(
+                'Skip in Streams',
+                {for (final v in LookAhead.values) v: v.label},
+                s.lookAhead,
+                (v) => s.lookAhead = v,
+              ),
           ],
         ),
         Group(
@@ -714,7 +743,7 @@ class _StoragePage extends StatelessWidget {
         for (final k in d.keys) {
           final cut = k.indexOf(':');
           final kind = k.substring(0, cut), id = k.substring(cut + 1);
-          final title = kind == 'episode'
+          final title = kind == 'episode' || kind == 'stream'
               ? app.podcasts.episode(id)?.title
               : app.library.book(id)?.title;
           // Files opened from the device are the only copy.
