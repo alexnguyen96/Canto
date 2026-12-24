@@ -921,13 +921,22 @@ class _EpisodePageState extends State<EpisodePage> {
                   Expanded(
                     child: PillButton(
                       on != null
-                          ? step ?? '${(on * 100).round()}%'
+                          ? step != null || on >= 1
+                                ? 'Checking'
+                                : '${(on * 100).round()}%'
                           : kept
                           ? 'Downloaded'
                           : 'Download',
                       icon: kept
                           ? CupertinoIcons.checkmark
                           : CupertinoIcons.cloud_download,
+                      sign: on == null
+                          ? null
+                          : FetchRing(
+                              on,
+                              busy: on >= 1 || step != null,
+                              size: 21,
+                            ),
                       quiet: true,
                       wide: true,
                       onTap: on != null

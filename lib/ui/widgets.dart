@@ -1425,12 +1425,16 @@ class PillButton extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.quiet = false,
+    this.sign,
     this.busy = false,
     this.wide = false,
   });
   final String text;
   final VoidCallback? onTap;
   final IconData? icon;
+
+  /// In place of the icon.
+  final Widget? sign;
 
   /// Beside a louder one.
   final bool quiet;
@@ -1463,8 +1467,8 @@ class PillButton extends StatelessWidget {
             if (busy)
               Spinner(color: ink)
             else ...[
-              if (icon != null) ...[
-                Icon(icon, size: 18, color: ink),
+              if (sign != null || icon != null) ...[
+                sign ?? Icon(icon, size: 18, color: ink),
                 const SizedBox(width: 8),
               ],
               Flexible(
@@ -1515,6 +1519,79 @@ class Ring extends StatelessWidget {
       child: Center(child: child),
     ),
   );
+}
+
+/// How far a download is, as a ring around the sign that stops it. While its
+/// ads are looked for, the ring turns: nobody knows how long that takes.
+class FetchRing extends StatefulWidget {
+  const FetchRing(
+    this.part, {
+    super.key,
+    required this.busy,
+    this.stops = true,
+    this.size = 24,
+    this.color,
+  });
+  final double part;
+  final bool busy, stops;
+  final double size;
+  final Color? color;
+
+  @override
+  State<FetchRing> createState() => _FetchRingState();
+}
+
+class _FetchRingState extends State<FetchRing>
+    with SingleTickerProviderStateMixin {
+  late final _turn = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _set();
+  }
+
+  @override
+  void didUpdateWidget(FetchRing old) {
+    super.didUpdateWidget(old);
+    _set();
+  }
+
+  void _set() {
+    if (!widget.busy || context.isEink) {
+      _turn.reset();
+    } else if (!_turn.isAnimating) {
+      unawaited(_turn.repeat());
+    }
+  }
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget, color = w.color ?? context.colors.ink;
+    if (w.busy && context.isEink) {
+      return Spinner(color: color, radius: w.size / 2);
+    }
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        RotationTransition(
+          turns: _turn,
+          child: Ring(w.busy ? .3 : w.part, size: w.size, color: color),
+        ),
+        if (w.stops)
+          Icon(CupertinoIcons.stop_fill, size: w.size * .4, color: color),
+      ],
+    );
+  }
 }
 
 class _RingPainter extends CustomPainter {

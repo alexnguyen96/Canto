@@ -193,11 +193,14 @@ class _FaceState extends State<_Face> {
   }
 
   /// To the chapter that plays, with a few before it.
-  void _toChapters() => _go(
-    _tall -
-        _Top.height +
-        math.max(0, widget.player.chapterIndex - 2) * ChapterRow.height,
-  );
+  void _toChapters() {
+    final before = widget.player.chapterIndex - 2;
+    _go(
+      _tall -
+          _Top.height +
+          (before > 0 ? _Extras.height + before * ChapterRow.height : 0),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -239,53 +242,45 @@ class _FaceState extends State<_Face> {
                 ),
               ),
               SliverToBoxAdapter(
-                child: Container(
-                  height: 52,
-                  padding: EdgeInsets.fromLTRB(side, 4, side, 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Tap(
-                            onTap: _toChapters,
-                            child: Text.rich(
-                              TextSpan(
-                                text: more
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: side),
+                  child: _Unfolding(
+                    _scroll!,
+                    still: c.eink,
+                    row: _Extras(player: p, now: widget.now, c: c),
+                    child: Tap(
+                      onTap: _toChapters,
+                      child: SizedBox(
+                        height: 52,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                more
                                     ? 'Chapters'
                                     : p.isPodcast
                                     ? 'Up Next'
                                     : 'This Audiobook',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: context.strong.copyWith(
                                   fontSize: 20,
                                   color: c.ink,
                                 ),
-                                children: [
-                                  if (more || next.isNotEmpty)
-                                    TextSpan(
-                                      text: more
-                                          ? '  ${p.chapterIndex + 1} of '
-                                                '${p.chapters.length}'
-                                          : '  ${next.length}',
-                                      style: context.note.copyWith(
-                                        color: c.dim,
-                                      ),
-                                    ),
-                                ],
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
+                            if (more || next.isNotEmpty)
+                              Text(
+                                more
+                                    ? '${p.chapterIndex + 1} of '
+                                          '${p.chapters.length}'
+                                    : '${next.length}',
+                                style: context.small.copyWith(color: c.dim),
+                              ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      _Risen(
-                        _scroll!,
-                        still: c.eink,
-                        child: _Extras(player: p, now: widget.now, c: c),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -363,61 +358,123 @@ class _FaceState extends State<_Face> {
       );
 }
 
-/// Comes into sight as the list is pulled up. Before, it would only be more to
-/// look at.
-class _Risen extends StatelessWidget {
-  const _Risen(this.scroll, {required this.child, required this.still});
+/// A heading that looks out beneath the player. As it is pulled up, [row] opens
+/// between the two, while the heading waits where it is.
+class _Unfolding extends StatelessWidget {
+  const _Unfolding(
+    this.scroll, {
+    required this.row,
+    required this.child,
+    required this.still,
+  });
   final ScrollController scroll;
+  final Widget row;
   final Widget child;
+
+  /// At once, for e-ink.
   final bool still;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: scroll,
-    builder: (context, child) {
+    builder: (context, _) {
       final far = scroll.hasClients ? scroll.offset : 0.0;
-      final on = still ? (far > 4 ? 1.0 : 0.0) : (far / 40).clamp(0.0, 1.0);
-      return IgnorePointer(
-        ignoring: on < .3,
-        child: Opacity(opacity: on, alwaysIncludeSemantics: true, child: child),
+      final open = still
+          ? (far > 4 ? 1.0 : 0.0)
+          : (far / _Extras.height).clamp(0.0, 1.0);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          IgnorePointer(
+            ignoring: open < .6,
+            child: Opacity(
+              opacity: open * open,
+              alwaysIncludeSemantics: true,
+              child: row,
+            ),
+          ),
+          Transform.translate(
+            offset: Offset(0, (open - 1) * _Extras.height),
+            child: child,
+          ),
+        ],
       );
     },
-    child: child,
   );
 }
 
-/// What is done to an episode or a book now and then, at the right of the
-/// heading, where Music had Shuffle and Repeat.
+/// What is done to an episode or a book now and then, in a row of its own, where
+/// Music had Shuffle and Repeat.
 class _Extras extends StatelessWidget {
   const _Extras({required this.player, required this.now, required this.c});
   final Player player;
   final Playing now;
   final PlayerColors c;
+  static const height = 58.0, gap = 10.0;
 
   @override
   Widget build(BuildContext context) {
     final app = App.of(context);
     return ListenableBuilder(
       listenable: Listenable.merge([app.podcasts, app.downloads]),
-      builder: (context, _) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final t in _tiles(context, app))
-            Padding(padding: const EdgeInsets.only(left: 8), child: t),
-        ],
+      builder: (context, _) => Container(
+        height: height,
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final tiles = _tiles(context, app);
+            final wide = (box.maxWidth + gap) / tiles.length - gap;
+            final size = c.eink
+                ? _size(context, tiles, wide - 2 * _Tile.edge)
+                : null;
+            return Row(
+              children: [
+                for (final (i, t) in tiles.indexed) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  Expanded(child: size == null ? t : t.named(size)),
+                ],
+              ],
+            );
+          },
+        ),
       ),
     );
   }
 
-  List<Widget> _tiles(BuildContext context, Services app) {
+  /// One size for all of them, at which the longest name they can have still
+  /// fits, so that nothing changes its size when a download is done. On narrow
+  /// screens the icons make room for the names.
+  static ({double scale, bool icons}) _size(
+    BuildContext context,
+    List<_Tile> tiles,
+    double room,
+  ) {
+    var text = 0.0;
+    for (final t in {'Downloaded', for (final t in tiles) t.text}) {
+      final painter = TextPainter(
+        text: TextSpan(text: t, style: _Tile.style(context)),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      text = math.max(text, painter.width.ceilToDouble());
+      painter.dispose();
+    }
+    final all = room / (text + _Tile.icons + _Tile.space);
+    return all < .8
+        ? (scale: math.min(1, room / text), icons: false)
+        : (scale: math.min(1, all), icons: true);
+  }
+
+  List<_Tile> _tiles(BuildContext context, Services app) {
     switch (now) {
       case PlayingBook(:final book):
         return [
           _Tile(
             c,
             CupertinoIcons.bookmark,
-            'Add Bookmark',
+            'Bookmark',
             (_) => _bookmark(context, player),
+            label: 'Add Bookmark',
           ),
           _download(
             app,
@@ -442,8 +499,9 @@ class _Extras extends StatelessWidget {
           _Tile(
             c,
             starred ? CupertinoIcons.star_fill : CupertinoIcons.star,
-            starred ? 'Remove Star' : 'Star',
+            starred ? 'Starred' : 'Star',
             (_) => app.podcasts.star(episode, !starred),
+            label: starred ? 'Remove Star' : null,
             on: starred,
           ),
           _download(
@@ -451,6 +509,7 @@ class _Extras extends StatelessWidget {
             'episode:${episode.id}',
             fetch: () => fetchEpisode(context, episode),
             kept: () => showSheet<void>(context, (_) => AdSheet(episode)),
+            checks: app.podcasts.steps[episode.id] != null,
           ),
           if (shares.isNotEmpty)
             _Tile(
@@ -465,78 +524,132 @@ class _Extras extends StatelessWidget {
     }
   }
 
-  Widget _download(
+  _Tile _download(
     Services app,
     String key, {
     required VoidCallback fetch,
     required VoidCallback kept,
+    bool checks = false,
   }) {
     final done = app.downloads.has(key), at = app.downloads.progress(key);
-    return at != null
-        ? _Tile(
-            c,
-            null,
-            'Stop the download',
-            (_) => app.downloads.stop(key),
-            text: '${(at * 100).round()}%',
-          )
-        : _Tile(
-            c,
-            done ? CupertinoIcons.checkmark : CupertinoIcons.cloud_download,
-            done ? 'Downloaded' : 'Download',
-            (_) => done ? kept() : fetch(),
-            on: done,
-          );
+    final busy = checks || at == 1;
+    return _Tile(
+      c,
+      done
+          ? CupertinoIcons.arrow_down_circle_fill
+          : CupertinoIcons.cloud_download,
+      busy
+          ? ''
+          : at != null
+          ? '${(at * 100).round()}%'
+          : done
+          ? 'Downloaded'
+          : 'Download',
+      (_) => at != null
+          ? app.downloads.stop(key)
+          : done
+          ? kept()
+          : fetch(),
+      label: at != null
+          ? 'Stop the download'
+          : done
+          ? 'Downloaded'
+          : null,
+      on: done,
+      sign: at == null && !busy
+          ? null
+          : FetchRing(
+              at ?? 1,
+              busy: busy,
+              stops: at != null,
+              size: c.eink ? 20 : 24,
+              color: done ? c.ground : c.ink,
+            ),
+    );
   }
 }
 
-/// A button on a small plate, which is filled while it is on.
+/// A button on a plate, which is filled while it is on. It is an icon alone, and
+/// has its name beside it in Paper Mode.
 class _Tile extends StatelessWidget {
   const _Tile(
     this.c,
     this.icon,
-    this.label,
+    this.text,
     this.onTap, {
+    this.label,
     this.on = false,
-    this.text = '',
+    this.sign,
+    this.size,
   });
+  static const edge = 6.0, icons = 19.0, space = 6.0;
+  static TextStyle style(BuildContext context) =>
+      context.small.copyWith(fontWeight: FontWeight.w600);
+
   final PlayerColors c;
-  final IconData? icon;
-  final String label;
+  final IconData icon;
+  final String text;
   final void Function(BuildContext) onTap;
+
+  /// For screen readers, when [text] does not say it.
+  final String? label;
   final bool on;
 
-  /// Instead of the icon.
-  final String text;
+  /// In place of the icon.
+  final Widget? sign;
+
+  /// Null while the icon is enough.
+  final ({double scale, bool icons})? size;
+
+  _Tile named(({double scale, bool icons}) size) =>
+      _Tile(c, icon, text, onTap, label: label, on: on, sign: sign, size: size);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Builder(
+    builder: (context) => Tap(
+      label: label ?? text,
+      onTap: () {
+        unawaited(HapticFeedback.selectionClick());
+        onTap(context);
+      },
+      child: ExcludeSemantics(child: _plate(context)),
+    ),
+  );
+
+  Widget _plate(BuildContext context) {
     final ink = on ? c.ground : c.ink;
-    return Builder(
-      builder: (context) => Tap(
-        label: label,
-        onTap: () {
-          unawaited(HapticFeedback.selectionClick());
-          onTap(context);
-        },
-        child: Container(
-          width: 46,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on
-                ? c.ink
-                : c.eink
-                ? null
-                : c.ink.withValues(alpha: .1),
-            border: c.eink ? Border.all(color: c.ink) : null,
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: icon == null
-              ? Text(text, style: context.note.copyWith(color: ink))
-              : Icon(icon, size: 21, color: ink),
-        ),
+    return Container(
+      height: 46,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: edge),
+      decoration: BoxDecoration(
+        color: on
+            ? c.ink
+            : c.eink
+            ? null
+            : c.ink.withValues(alpha: .1),
+        border: c.eink ? Border.all(color: c.ink) : null,
+        borderRadius: BorderRadius.circular(10),
       ),
+      child: switch (size) {
+        null => sign ?? Icon(icon, size: 21, color: ink),
+        final size => Transform.scale(
+          scale: size.scale,
+          child: OverflowBox(
+            maxWidth: double.infinity,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (sign != null || size.icons)
+                  sign ?? Icon(icon, size: icons, color: ink),
+                if (text != '' && (sign != null || size.icons))
+                  const SizedBox(width: space),
+                Text(text, style: style(context).copyWith(color: ink)),
+              ],
+            ),
+          ),
+        ),
+      },
     );
   }
 }

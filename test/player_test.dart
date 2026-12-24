@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:canto/core/models.dart';
+import 'package:canto/data/downloads.dart';
 import 'package:canto/data/settings.dart';
 import 'package:canto/podcasts/models.dart';
 import 'package:canto/ui/library_page.dart';
@@ -8,6 +9,7 @@ import 'package:canto/ui/player.dart';
 import 'package:canto/ui/player_sheets.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/reading_now.dart';
+import 'package:canto/ui/widgets.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart' hide Skip;
 
@@ -128,7 +130,12 @@ void main() {
     await settle(t, 10);
     final star = find.bySemanticsLabel('Star');
     expect(star.hitTestable(), findsNothing);
-    expect(find.text('1 of 3', findRichText: true), findsNothing);
+    // The heading at the left edge, the count at the right one.
+    final page = t.getRect(find.byType(PlayerScreen));
+    expect(
+      t.getRect(find.text('Chapters')).left - page.left,
+      moreOrLessEquals(page.right - t.getRect(find.text('1 of 3')).right),
+    );
     await t.tap(find.bySemanticsLabel('More').last);
     await settle(t);
     await shoot(t, 'under-1-menu');
@@ -148,6 +155,47 @@ void main() {
     expect(find.bySemanticsLabel('Download').hitTestable(), findsOneWidget);
     expect(find.bySemanticsLabel('Share').hitTestable(), findsOneWidget);
     await shoot(t, 'under-3-starred');
+
+    // Icons alone, except where grey says too little.
+    expect(find.text('Share'), findsNothing);
+    app.settings.paper = true;
+    await settle(t);
+    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
+    await settle(t);
+    for (final name in ['Starred', 'Download', 'Share']) {
+      expect(find.text(name).hitTestable(), findsOneWidget, reason: name);
+    }
+    await shoot(t, 'under-3-paper');
+    app.settings.paper = false;
+    await settle(t);
+    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
+    await settle(t);
+
+    // A download on its way can be stopped where it was started.
+    final key = 'episode:${e.id}', held = Completer<Kept>();
+    unawaited(
+      app.downloads.add(key, (progress, _) {
+        progress(.4);
+        return held.future;
+      }),
+    );
+    await settle(t);
+    expect(
+      find.bySemanticsLabel('Stop the download').hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text('40%'), findsNothing);
+    await shoot(t, 'under-3-downloading');
+    app.podcasts.steps[e.id] = 'Checking for ads';
+    app.podcasts.star(e, true);
+    await settle(t);
+    expect(t.widget<FetchRing>(find.byType(FetchRing).last).busy, isTrue);
+    await shoot(t, 'under-3-checking');
+    app.podcasts.steps.remove(e.id);
+    held.complete(const Kept([], 1));
+    await settle(t);
+    expect(find.bySemanticsLabel('Downloaded').hitTestable(), findsOneWidget);
+    await shoot(t, 'under-3-downloaded');
 
     // Without chapters, what plays next.
     final r = app.player.recording!;
