@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// The system's font on Apple devices, Inter elsewhere.
 String? get uiFont =>
@@ -187,6 +188,17 @@ CupertinoThemeData themeOf(Brightness brightness, {bool eink = false}) {
     ),
   );
 }
+
+/// The clock and the rest around the app, to be read on a page that is
+/// [brightness].
+SystemUiOverlayStyle barsOn(Brightness brightness) =>
+    (brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark)
+        .copyWith(
+          statusBarColor: const Color(0x00000000),
+          systemNavigationBarColor: const Color(0x00000000),
+        );
 
 /// Text in the app's few sizes.
 extension Type on BuildContext {

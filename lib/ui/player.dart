@@ -27,14 +27,19 @@ import 'widgets.dart';
 
 part 'player_bar.dart';
 
-Future<void> openPlayer(BuildContext context) {
+/// [from] and [speed] are of the finger that pulled it out of the bar.
+Future<void> openPlayer(
+  BuildContext context, {
+  double from = 0,
+  double speed = 0,
+}) {
   final window = MediaQuery.sizeOf(
     Navigator.of(context, rootNavigator: true).context,
   );
   return showSheet<void>(
     context,
     (_) => const PlayerScreen(),
-    height: .955,
+    card: CardStart(rest: MiniPlayer.rest(window), from: from, speed: speed),
     color: const Color(0x00000000),
     // With the chapters beside it, or a phone on its side.
     large: onDesk && (window.width >= 910 || window.height < 500)
@@ -89,7 +94,10 @@ class SkipTap extends StatelessWidget {
 }
 
 class PlayerScreen extends StatelessWidget {
-  const PlayerScreen({super.key});
+  const PlayerScreen({super.key, this.held = false});
+
+  /// It is not a sheet yet, but on its way with a finger.
+  final bool held;
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +107,7 @@ class PlayerScreen extends StatelessWidget {
       builder: (context, _) {
         final now = p.now;
         if (now == null) {
+          if (held) return const SizedBox();
           // It was closed, or came to its end.
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (context.mounted) unawaited(Navigator.of(context).maybePop());
@@ -234,6 +243,7 @@ class _FaceState extends State<_Face> {
             },
             child: CustomScrollView(
               controller: _scroll,
+              physics: c.eink ? null : const _Stops(_Extras.height),
               slivers: [
                 SliverToBoxAdapter(
                   child: SizedBox(
@@ -347,6 +357,41 @@ class _FaceState extends State<_Face> {
         beside: widget.beside,
         toChapters: toChapters,
       );
+}
+
+/// Lets a list come to rest at its top or [stop] pixels further, and not in
+/// between. Letting go leads there in one movement.
+class _Stops extends ScrollPhysics {
+  const _Stops(this.stop, {super.parent});
+  final double stop;
+
+  @override
+  _Stops applyTo(ScrollPhysics? ancestor) =>
+      _Stops(stop, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    final free = super.createBallisticSimulation(position, velocity);
+    final at = position.pixels;
+    // Ten seconds on, everything has come to rest.
+    final end = free?.x(10) ?? at;
+    if (position.outOfRange || end <= .5 || end >= stop - .5) return free;
+    final to = velocity.abs() > 100
+        ? (velocity > 0 ? stop : 0.0)
+        : (end > stop / 2 ? stop : 0.0);
+    return (to - at).abs() < .5
+        ? null
+        : ScrollSpringSimulation(
+            spring,
+            at,
+            math.min(to, position.maxScrollExtent),
+            velocity,
+            tolerance: toleranceFor(position),
+          );
+  }
 }
 
 /// A heading that looks out beneath the player. As it is pulled up, [row] opens
@@ -791,6 +836,7 @@ class _First extends StatelessWidget {
                   author: now.author,
                   square: true,
                   radius: 8,
+                  before: MiniPlayer.cover,
                 ),
               ),
             ),
@@ -1666,7 +1712,9 @@ class SkippedPill extends StatelessWidget {
 }
 
 /// What plays, floating above the tabs.
-class MiniPlayer extends StatelessWidget {
+///
+/// The player is pulled out of it, and follows the finger from the start.
+class MiniPlayer extends StatefulWidget {
   const MiniPlayer({super.key, this.wide = false});
   final bool wide;
   static const _tall = 56.0, _gap = 8.0;
@@ -1674,8 +1722,99 @@ class MiniPlayer extends StatelessWidget {
   /// With the air beneath it.
   static const height = _tall + _gap;
 
+  /// How wide the cover in it is.
+  static const cover = 40.0;
+
+  static final _bar = GlobalKey();
+
+  /// Its top above the bottom of the window, 0 while there is none.
+  static double rest(Size window) =>
+      switch (_bar.currentContext?.findRenderObject()) {
+        final RenderBox box when box.attached && box.hasSize =>
+          window.height - box.localToGlobal(Offset.zero).dy,
+        _ => 0,
+      };
+
+  @override
+  State<MiniPlayer> createState() => _MiniPlayerState();
+}
+
+class _MiniPlayerState extends State<MiniPlayer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _up = AnimationController(vsync: this)
+    ..addListener(() {
+      if (_card != null) StepsBack.at.value = _up.value;
+    });
+  OverlayEntry? _card;
+  bool _held = false;
+  double _travel = 1;
+
+  @override
+  void dispose() {
+    if (_card != null) scheduleMicrotask(() => StepsBack.at.value = 0);
+    _letGo();
+    _up.dispose();
+    super.dispose();
+  }
+
+  void _letGo() {
+    _card?.remove();
+    _card?.dispose();
+    _card = null;
+  }
+
+  void _begin(DragStartDetails _) {
+    if (widget.wide || context.isWide || App.of(context).settings.paper) return;
+    _held = true;
+    // Caught on its way back.
+    if (_card != null) return _up.stop();
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final media = MediaQuery.of(navigator.context);
+    final theme = CupertinoTheme.of(context);
+    final start = CardStart(rest: MiniPlayer.rest(media.size));
+    _travel = start.travel(media);
+    _up.value = 0;
+    final card = _card = OverlayEntry(
+      builder: (_) => CupertinoTheme(
+        data: theme,
+        child: HeldCard(
+          _up,
+          start,
+          child: const ExcludeSemantics(child: PlayerScreen(held: true)),
+        ),
+      ),
+    );
+    navigator.overlay!.insert(card);
+  }
+
+  void _move(DragUpdateDetails d) {
+    if (_held) _up.value -= d.delta.dy / _travel;
+  }
+
+  /// [v] is how fast the finger went down as it let go.
+  void _end(double v) {
+    if (!_held) {
+      if (v < -200) unawaited(openPlayer(context));
+      return;
+    }
+    _held = false;
+    final speed = -v / _travel;
+    if (v < -400 || v < 100 && _up.value > .3) {
+      unawaited(openPlayer(context, from: _up.value, speed: speed));
+      // The sheet is there from the next frame on, in the same place.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _letGo());
+      return;
+    }
+    _up.animateBackWith(sheetSpring(_up.value, 0, speed)).whenCompleteOrCancel(
+      () {
+        if (mounted && !_held) _letGo();
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final wide = widget.wide;
     final p = App.of(context).player;
     return ListenableBuilder(
       listenable: Listenable.merge([p, p.settings]),
@@ -1695,19 +1834,21 @@ class MiniPlayer extends StatelessWidget {
                 wide ? 16 : 8,
                 0,
                 wide ? 16 : 8,
-                _gap,
+                MiniPlayer._gap,
               ),
               child: GestureDetector(
-                onVerticalDragEnd: (d) {
-                  if ((d.primaryVelocity ?? 0) < -200) {
-                    unawaited(openPlayer(context));
-                  }
+                onVerticalDragStart: _begin,
+                onVerticalDragUpdate: _move,
+                onVerticalDragEnd: (d) => _end(d.primaryVelocity ?? 0),
+                onVerticalDragCancel: () {
+                  if (_held) _end(0);
                 },
                 child: Tap(
                   label: 'Open the player',
                   onTap: () => openPlayer(context),
                   child: Container(
-                    height: _tall,
+                    key: MiniPlayer._bar,
+                    height: MiniPlayer._tall,
                     padding: const EdgeInsets.fromLTRB(8, 0, 4, 0),
                     decoration: BoxDecoration(
                       color: ground,
@@ -1730,7 +1871,7 @@ class MiniPlayer extends StatelessWidget {
                     child: Row(
                       children: [
                         SizedBox.square(
-                          dimension: 40,
+                          dimension: MiniPlayer.cover,
                           child: CoverView(
                             p.cover,
                             title: now.title,

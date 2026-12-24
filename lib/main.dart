@@ -228,14 +228,7 @@ class _CantoAppState extends State<CantoApp> {
                 themeOf(brightness, eink: s.paper).scaffoldBackgroundColor,
               );
               return AnnotatedRegion<SystemUiOverlayStyle>(
-                value:
-                    (brightness == Brightness.dark
-                            ? SystemUiOverlayStyle.light
-                            : SystemUiOverlayStyle.dark)
-                        .copyWith(
-                          statusBarColor: const Color(0x00000000),
-                          systemNavigationBarColor: const Color(0x00000000),
-                        ),
+                value: barsOn(brightness),
                 child: ValueListenableBuilder(
                   valueListenable: screenEdges,
                   builder: (context, edges, child) {

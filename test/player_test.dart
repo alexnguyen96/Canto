@@ -66,6 +66,80 @@ void main() {
     });
   }
 
+  testWidgets('the player goes where the finger goes', (t) async {
+    await start(t);
+    await visit(t);
+    await t.runAsync(() => app.player.playEpisode(fresh.first));
+    await settle(t);
+    final mini = find.byType(MiniPlayer), card = find.byType(PlayerScreen);
+    double top() => t.getTopLeft(card).dy;
+    final bar = t.getTopLeft(mini).dy;
+
+    // Pulled out of the bar, it follows at once, and the app steps back.
+    var g = await t.startGesture(t.getCenter(mini));
+    await g.moveBy(const Offset(0, -30));
+    await g.moveBy(const Offset(0, -100));
+    await t.pump();
+    final first = top();
+    expect(first, lessThan(bar - 90));
+    await g.moveBy(const Offset(0, -150));
+    await t.pump();
+    expect(top(), closeTo(first - 150, .5));
+    expect(StepsBack.at.value, greaterThan(.2));
+    await shoot(t, 'pull-1-up');
+    // Back down and let go, it is a bar again.
+    await g.moveBy(const Offset(0, 180));
+    await t.pump(const Duration(milliseconds: 100));
+    await g.up();
+    await settle(t, 10);
+    expect(card, findsNothing);
+    expect(StepsBack.at.value, 0);
+
+    // Let go further up, it goes on from there.
+    g = await t.startGesture(t.getCenter(mini));
+    await g.moveBy(const Offset(0, -30));
+    await g.moveBy(const Offset(0, -400));
+    await t.pump(const Duration(milliseconds: 200));
+    final before = top();
+    await g.up();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 16));
+    expect(card, findsOneWidget);
+    expect(top(), inInclusiveRange(before - 60, before));
+    await settle(t, 10);
+    final open = top();
+    expect(open, lessThan(70));
+    expect(StepsBack.at.value, 1);
+    await shoot(t, 'pull-2-open');
+
+    // Down again, it moves as far as the finger, from the first pixel on.
+    g = await t.startGesture(t.getCenter(card));
+    await g.moveBy(const Offset(0, 30));
+    await t.pump();
+    final from = top();
+    // Smaller steps than these begin a little late, against trembling.
+    for (final far in [30, 50, 120]) {
+      await g.moveBy(Offset(0, far.toDouble()));
+      await t.pump();
+    }
+    expect(top(), closeTo(from + 200, .5));
+    // Not far enough, and slowly: it goes back.
+    await t.pump(const Duration(milliseconds: 200));
+    await g.up();
+    await settle(t, 10);
+    expect(top(), closeTo(open, .5));
+
+    // A short flick is enough.
+    await t.fling(card, const Offset(0, 90), 1200);
+    await settle(t, 10);
+    expect(card, findsNothing);
+    expect(StepsBack.at.value, 0);
+    await t.fling(mini, const Offset(0, -60), 1200);
+    await settle(t, 10);
+    expect(top(), closeTo(open, .5));
+    await end(t);
+  });
+
   testWidgets('the player at night, and a podcast in it', (t) async {
     await start(t);
     app.settings.theme = ThemeMode.dark;

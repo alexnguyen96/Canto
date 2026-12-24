@@ -60,11 +60,14 @@ class Covers {
     }
   }
 
+  /// The colours found so far, for what is drawn without waiting.
+  final known = <String, Color?>{};
+
   /// The colour a cover is remembered by.
   Future<Color?> color(CoverSource s) => _colors[s.key] ??= () async {
     try {
       final b = await bytes(s);
-      return b == null ? null : await mainColor(b);
+      return b == null ? null : known[s.key] = await mainColor(b);
     } catch (_) {
       _colors.remove(s.key);
       return null;

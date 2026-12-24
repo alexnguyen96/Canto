@@ -119,12 +119,18 @@ jobs:
             echo "ANDROID_KEYSTORE_PASSWORD=$PASSWORD"
           } >> "$GITHUB_ENV"
       - name: Build
-        run: >-
-          flutter build apk --release --no-pub
-          --target-platform android-arm,android-arm64
-          --build-name="$VERSION" --build-number="$GITHUB_RUN_NUMBER"
-          --dart-define="VERSION=$VERSION"
-          2>&1 | tee build.log
+        # The servers with Gradle's packages turn GitHub away now and then.
+        run: |
+          for wait in 60 180 0; do
+            if flutter build apk --release --no-pub \
+              --target-platform android-arm,android-arm64 \
+              --build-name="$VERSION" --build-number="$GITHUB_RUN_NUMBER" \
+              --dart-define="VERSION=$VERSION" \
+              2>&1 | tee build.log; then exit 0; fi
+            grep -q "Could not \(resolve\|GET\|download\)" build.log || exit 1
+            sleep "$wait"
+          done
+          exit 1
       - *errors
       - name: Package
         run: |

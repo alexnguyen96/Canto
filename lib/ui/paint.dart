@@ -1,9 +1,10 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 
 import '../app.dart';
-import '../data/covers.dart';
 import '../data/settings.dart';
 import '../servers/server.dart';
 import 'theme.dart';
@@ -107,7 +108,13 @@ class _PlayerPaintState extends State<PlayerPaint> {
     final cover = widget.cover;
     if (cover == _of) return;
     _of = cover;
-    final c = cover == null ? null : await App.of(context).covers.color(cover);
+    final covers = App.of(context).covers;
+    // At once, or a player that opens would change its colour on the way.
+    if (cover != null && covers.known.containsKey(cover.key)) {
+      _color = covers.known[cover.key];
+      return;
+    }
+    final c = cover == null ? null : await covers.color(cover);
     if (mounted && _of == cover) setState(() => _color = c);
   }
 
@@ -157,31 +164,118 @@ class PlayerGround extends StatelessWidget {
         ? child
         : Stack(
             children: [
-              Positioned.fill(
-                child: ClipRect(
-                  child: ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(sigmaX: 50, sigmaY: 50),
-                    child: Transform.scale(
-                      scale: 1.4,
-                      child: Image(
-                        image: ResizeImage(
-                          CoverImage(App.of(context).covers, cover!),
-                          width: 60,
-                        ),
-                        fit: BoxFit.cover,
-                        // Even a white cover is dark enough for white then.
-                        color: const Color(0x9e000000),
-                        colorBlendMode: BlendMode.srcATop,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, _, _) => const SizedBox(),
-                        excludeFromSemantics: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              Positioned.fill(child: _Haze(cover!)),
               child,
             ],
           ),
+  );
+}
+
+/// A cover out of focus. It is blurred once and kept as a small picture, as
+/// doing it again for every step of a moving player makes the player stutter.
+class _Haze extends StatefulWidget {
+  const _Haze(this.cover);
+  final CoverSource cover;
+  @override
+  State<_Haze> createState() => _HazeState();
+}
+
+class _HazeState extends State<_Haze> {
+  static const _size = 96.0;
+
+  /// The last one, for the player that opens next.
+  static (CoverSource, ui.Image)? _last;
+
+  ui.Image? _image;
+  CoverSource? _of;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    unawaited(_find());
+  }
+
+  @override
+  void didUpdateWidget(_Haze oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    unawaited(_find());
+  }
+
+  @override
+  void dispose() {
+    _image?.dispose();
+    super.dispose();
+  }
+
+  void _show(ui.Image image) {
+    _image?.dispose();
+    _image = image.clone();
+  }
+
+  Future<void> _find() async {
+    final cover = widget.cover;
+    if (cover == _of) return;
+    _of = cover;
+    if (_last case (final of, final image) when of == cover) {
+      return _show(image);
+    }
+    try {
+      final bytes = await App.of(context).covers.bytes(cover);
+      if (bytes == null) return;
+      final image = await _blur(bytes);
+      _last?.$2.dispose();
+      _last = (cover, image);
+      if (mounted && _of == cover) setState(() => _show(image));
+    } catch (_) {
+      // The ground alone will do.
+    }
+  }
+
+  static Future<ui.Image> _blur(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(
+      bytes,
+      targetWidth: _size.round(),
+    );
+    final sharp = (await codec.getNextFrame()).image;
+    codec.dispose();
+    const all = Rect.fromLTWH(0, 0, _size, _size);
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder)
+      ..clipRect(all)
+      ..drawImageRect(
+        sharp,
+        // The middle, if it is not square.
+        Alignment.center.inscribe(
+          Size.square(sharp.width < sharp.height ? _size : sharp.height * 1.0),
+          Rect.fromLTWH(0, 0, sharp.width * 1.0, sharp.height * 1.0),
+        ),
+        all,
+        Paint()
+          ..filterQuality = FilterQuality.medium
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: _size * .045,
+            sigmaY: _size * .045,
+            tileMode: TileMode.clamp,
+          ),
+      )
+      // Even a white cover is dark enough for white then.
+      ..drawColor(const Color(0x9e000000), BlendMode.srcATop);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(_size.round(), _size.round());
+    picture.dispose();
+    sharp.dispose();
+    return image;
+  }
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    child: Transform.scale(
+      scale: 1.4,
+      child: RawImage(
+        image: _image,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+      ),
+    ),
   );
 }

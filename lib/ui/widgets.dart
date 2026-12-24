@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show Tooltip;
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../app.dart';
@@ -599,6 +600,162 @@ class Frosted extends StatelessWidget {
   }
 }
 
+/// How sheets move when no finger does it: a spring that does not swing, and
+/// takes over the speed of the finger.
+Simulation sheetSpring(double from, double to, [double speed = 0]) =>
+    SpringSimulation(_spring, from, to, speed, snapToEnd: true);
+final _spring = SpringDescription.withDampingRatio(mass: 1, stiffness: 260);
+
+const _shade = Color(0x52000000);
+
+/// Where a sheet comes from when it is a card on top of the app: out of the bar
+/// above the tabs, while the app steps back.
+class CardStart {
+  const CardStart({this.rest = 0, this.from = 0, this.speed = 0});
+
+  /// The bar's top, in pixels above the bottom of the screen.
+  final double rest;
+
+  /// How far it was pulled out of there already, 1 being all the way, and how
+  /// fast.
+  final double from;
+  final double speed;
+
+  /// What is left free above the card.
+  static double gap(MediaQueryData media) =>
+      math.max(media.padding.top + 10, media.size.height * .045);
+  double travel(MediaQueryData media) =>
+      math.max(1, media.size.height - gap(media) - rest);
+}
+
+/// The app beneath a card. It becomes smaller as the card comes up, and its top
+/// looks out behind it.
+class StepsBack extends StatelessWidget {
+  const StepsBack({super.key, required this.child});
+  final Widget child;
+
+  /// How far the card is up.
+  static final at = ValueNotifier<double>(0);
+
+  @override
+  Widget build(BuildContext context) {
+    final top = CardStart.gap(MediaQuery.of(context)) - 10;
+    return ValueListenableBuilder(
+      valueListenable: at,
+      child: RepaintBoundary(child: child),
+      builder: (context, t, child) => ColoredBox(
+        color: Color(t > 0 ? 0xff000000 : 0x00000000),
+        child: Transform(
+          alignment: Alignment.topCenter,
+          transform: Matrix4.translationValues(0, top * t, 0)
+            ..scaleByDouble(1 - .07 * t, 1 - .07 * t, 1, 1),
+          child: ClipRRect(
+            clipBehavior: t > 0 ? Clip.antiAlias : Clip.none,
+            borderRadius: BorderRadius.circular(12 * t),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A sheet on its way, at [t] of [travel] pixels.
+class _Moving extends StatelessWidget {
+  const _Moving(this.t, this.travel, {required this.card, required this.child});
+  final double t;
+  final double travel;
+  final bool card;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final moved = Transform.translate(
+      offset: Offset(0, (1 - t) * travel),
+      child: child,
+    );
+    if (!card) return moved;
+    return AnnotatedRegion(
+      // The clock stands on black once the app has stepped back.
+      value: barsOn(
+        t > .5 ? Brightness.dark : CupertinoTheme.brightnessOf(context),
+      ),
+      child: Opacity(
+        // It comes out of the bar, and goes back into it.
+        opacity: (t / .08).clamp(0, 1),
+        alwaysIncludeSemantics: true,
+        child: moved,
+      ),
+    );
+  }
+}
+
+/// A card while a finger pulls it out of the bar, before it is a sheet.
+class HeldCard extends StatelessWidget {
+  const HeldCard(this.motion, this.start, {super.key, required this.child});
+  final Animation<double> motion;
+  final CardStart start;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return AnimatedBuilder(
+      animation: motion,
+      builder: (context, child) => ColoredBox(
+        color: _shade.withValues(alpha: _shade.a * motion.value),
+        child: _Moving(
+          motion.value,
+          start.travel(media),
+          card: true,
+          child: child!,
+        ),
+      ),
+      child: RepaintBoundary(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: _surface(
+            context,
+            Size(media.size.width, media.size.height - CardStart.gap(media)),
+            const Color(0x00000000),
+            wide: false,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _surface(
+  BuildContext context,
+  Size size,
+  Color? color, {
+  required bool wide,
+  required Widget child,
+}) {
+  final media = MediaQuery.of(context), c = context.colors;
+  return Container(
+    height: size.height,
+    width: size.width,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: color ?? c.card,
+      border: c.edge,
+      borderRadius: wide
+          ? BorderRadius.circular(14)
+          : const BorderRadius.vertical(top: Radius.circular(12)),
+    ),
+    child: MediaQuery(
+      data: media.copyWith(
+        padding: wide ? EdgeInsets.zero : media.padding.copyWith(top: 0),
+        viewInsets: media.viewInsets,
+      ),
+      child: child,
+    ),
+  );
+}
+
 /// A sheet that slides up, or stands in the middle of a large window.
 ///
 /// [large] is how much of such a window it may take.
@@ -608,6 +765,7 @@ Future<T?> showSheet<T>(
   double height = .92,
   Color? color,
   Size large = const Size(560, 760),
+  CardStart? card,
 }) {
   final theme = CupertinoTheme.of(context);
   return Navigator.of(context, rootNavigator: true).push<T>(
@@ -620,21 +778,69 @@ Future<T?> showSheet<T>(
       large,
       color,
       App.of(context).settings.paper,
+      card,
     ),
   );
 }
 
 class _SheetRoute<T> extends PopupRoute<T> {
-  _SheetRoute(this.builder, this.height, this.large, this.color, this.still);
+  _SheetRoute(
+    this.builder,
+    this.height,
+    this.large,
+    this.color,
+    this.still,
+    this.card,
+  );
   final WidgetBuilder builder;
   final double height;
   final Size large;
   final Color? color;
   final bool still;
+  final CardStart? card;
   AnimationController get motion => controller!;
 
+  /// Of the finger that lets go, in ways per second.
+  double? _speed;
+
   @override
-  Color? get barrierColor => still ? null : const Color(0x52000000);
+  void install() {
+    super.install();
+    if (card != null && !still) motion.addListener(_stepBack);
+  }
+
+  void _stepBack() => StepsBack.at.value = motion.value;
+
+  @override
+  void dispose() {
+    if (card != null) scheduleMicrotask(() => StepsBack.at.value = 0);
+    super.dispose();
+  }
+
+  @override
+  Simulation? createSimulation({required bool forward}) {
+    if (still) return null;
+    final speed = _speed ?? (forward ? card?.speed : null) ?? 0;
+    _speed = null;
+    return sheetSpring(
+      forward ? math.max(motion.value, card?.from ?? 0) : motion.value,
+      forward ? 1 : 0,
+      speed,
+    );
+  }
+
+  /// The pixels between shut and open.
+  double travel(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return context.isWide
+        ? media.size.height
+        : card?.travel(media) ?? media.size.height * height;
+  }
+
+  @override
+  Color? get barrierColor => still ? null : _shade;
+  @override
+  Curve get barrierCurve => Curves.linear;
   @override
   bool get barrierDismissible => true;
   @override
@@ -656,16 +862,18 @@ class _SheetRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondary,
     Widget child,
-  ) => SlideTransition(
-    position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(
-      CurvedAnimation(
-        parent: animation,
-        curve: Curves.fastEaseInToSlowEaseOut,
-        reverseCurve: Curves.easeInCubic,
-      ),
-    ),
-    child: child,
-  );
+  ) => still
+      ? child
+      : AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (context, child) => _Moving(
+            animation.value,
+            travel(context),
+            card: card != null && !context.isWide,
+            child: child!,
+          ),
+        );
 }
 
 class _Sheet extends StatefulWidget {
@@ -677,12 +885,14 @@ class _Sheet extends StatefulWidget {
 }
 
 class _SheetState extends State<_Sheet> {
-  double _pulled = 0, _height = 1;
+  double _pulled = 0, _height = 1, _travel = 1;
+
+  /// The sheet goes where the finger goes.
   void _drag(double by) {
     final c = widget.route.motion;
     _pulled += by;
     if (widget.route.still) return;
-    c.value -= by / _height;
+    c.value -= by / _travel;
   }
 
   /// [v] is how fast the finger went down as it let go.
@@ -694,54 +904,50 @@ class _SheetState extends State<_Sheet> {
       if (pulled > 60) Navigator.pop(context);
       return;
     }
-    if (v > 600 || v > -200 && c.value < .65) {
+    // Where it would come to rest.
+    final end = (1 - c.value) * _travel + v * .15;
+    if (v > 600 || v > -100 && end > _height * .33) {
+      widget.route._speed = -v / _travel;
       Navigator.pop(context);
     } else {
-      unawaited(c.forward());
+      unawaited(c.animateWith(sheetSpring(c.value, 1, -v / _travel)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final wide = context.isWide;
-    final c = context.colors;
+    final wide = context.isWide, route = widget.route;
     final height = wide
         ? math.min(
             media.size.height - (media.size.height < 500 ? 16 : 80),
-            widget.route.large.height,
+            route.large.height,
           )
-        : media.size.height * widget.route.height;
+        : route.card != null
+        ? media.size.height - CardStart.gap(media)
+        : media.size.height * route.height;
     _height = math.max(1, height);
+    _travel = math.max(1, route.travel(context));
     final surface = GestureDetector(
       onVerticalDragUpdate: (d) => _drag(d.delta.dy),
       onVerticalDragEnd: (d) => _drop(d.velocity.pixelsPerSecond.dy),
-      child: Container(
-        height: height + (wide ? 0 : media.viewInsets.bottom * 0),
-        width: wide
-            ? math.min(widget.route.large.width, media.size.width - 48)
-            : double.infinity,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: widget.route.color ?? c.card,
-          border: c.edge,
-          borderRadius: wide
-              ? BorderRadius.circular(14)
-              : const BorderRadius.vertical(top: Radius.circular(12)),
+      child: _surface(
+        context,
+        Size(
+          wide
+              ? math.min(route.large.width, media.size.width - 48)
+              : media.size.width,
+          height,
         ),
-        child: MediaQuery(
-          data: media.copyWith(
-            padding: wide ? EdgeInsets.zero : media.padding.copyWith(top: 0),
-            viewInsets: media.viewInsets,
-          ),
-          child: widget.route.still
-              // Lists turn page by page there. Before the first there is none.
-              ? Pulls(
-                  onPull: () => Navigator.maybePop(context),
-                  child: widget.child,
-                )
-              : widget.child,
-        ),
+        route.color,
+        wide: wide,
+        child: route.still
+            // Lists turn page by page there. Before the first there is none.
+            ? Pulls(
+                onPull: () => Navigator.maybePop(context),
+                child: widget.child,
+              )
+            : widget.child,
       ),
     );
     return Align(
@@ -856,7 +1062,12 @@ class CoverView extends StatelessWidget {
     this.shadow = true,
     this.square = false,
     this.fit = BoxFit.contain,
+    this.before,
   });
+
+  /// The width of a copy that is on the screen already, to show until this one
+  /// is there.
+  final double? before;
   final CoverSource? source;
   final String title;
   final String author;
@@ -899,7 +1110,10 @@ class CoverView extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth.isFinite ? box.maxWidth : 300.0;
-        final pixels = (width * MediaQuery.devicePixelRatioOf(context)).ceil();
+        final dense = MediaQuery.devicePixelRatioOf(context);
+        final pixels = (width * dense).ceil();
+        ImageProvider wideAs(int pixels) =>
+            ResizeImage.resizeIfNeeded(pixels, null, CoverImage(app.covers, s));
         Widget frame(BuildContext _, Widget child, int? frame, bool sync) =>
             frame == null && !sync
             ? AspectRatio(
@@ -909,6 +1123,17 @@ class CoverView extends StatelessWidget {
                     color: context.colors.fill,
                     border: context.colors.edge,
                   ),
+                  child: before == null
+                      ? null
+                      : framed(
+                          Image(
+                            image: wideAs((before! * dense).ceil()),
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.high,
+                            errorBuilder: (_, _, _) => const SizedBox(),
+                            excludeFromSemantics: true,
+                          ),
+                        ),
                 ),
               )
             : framed(child);
@@ -927,11 +1152,7 @@ class CoverView extends StatelessWidget {
         }
         return Center(
           child: Image(
-            image: ResizeImage.resizeIfNeeded(
-              pixels,
-              null,
-              CoverImage(app.covers, s),
-            ),
+            image: wideAs(pixels),
             width: fit == BoxFit.cover ? double.infinity : null,
             height: fit == BoxFit.cover ? double.infinity : null,
             fit: fit,

@@ -269,29 +269,32 @@ class _HomeState extends State<Home> {
   }
 
   Widget _narrow(Size size, EdgeInsets safe, double mini) {
-    const bar = 50.0;
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: _pages(
-            Room.tabs,
-            size,
-            safe.copyWith(bottom: safe.bottom + bar + mini),
+    // Where there is nothing beneath the names, they need some air there.
+    final bar = safe.bottom > 0 ? 54.0 : 58.0;
+    return StepsBack(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: _pages(
+              Room.tabs,
+              size,
+              safe.copyWith(bottom: safe.bottom + bar + mini),
+            ),
           ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (mini > 0) const MiniPlayer(),
-              _TabBar(_tab, _show, bar, safe.bottom),
-            ],
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (mini > 0) const MiniPlayer(),
+                _TabBar(_tab, _show, bar, safe.bottom),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -353,8 +356,8 @@ class _TabBar extends StatelessWidget {
                     label: t.title,
                     onTap: () => onTap(i),
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
+                        const SizedBox(height: 10),
                         Icon(
                           i == tab ? t.open : t.icon,
                           size: 24,
