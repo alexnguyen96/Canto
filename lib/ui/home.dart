@@ -53,6 +53,13 @@ const List<_Tab> _tabs = [
   ),
 ];
 
+const _Tab _settings = (
+  title: 'Settings',
+  icon: CupertinoIcons.gear,
+  open: CupertinoIcons.gear,
+  page: SizedBox(),
+);
+
 /// The tabs, each with its own way back, and the player above them.
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -93,6 +100,7 @@ class _HomeState extends State<Home> {
   int _tab = 0;
   final _seen = {0};
   final _navigators = [for (final _ in _tabs) GlobalKey<NavigatorState>()];
+  final _firsts = [for (final _ in _tabs) GlobalKey()];
 
   /// What each tab shows on top, by the names the sidebar gave.
   late final _tops = [
@@ -133,14 +141,35 @@ class _HomeState extends State<Home> {
 
   void _show(int tab) {
     if (tab == _tab) {
-      _navigators[tab].currentState?.popUntil((r) => r.isFirst);
-      return;
+      final navigator = _navigators[tab].currentState;
+      return navigator?.canPop() ?? false
+          ? navigator!.popUntil((r) => r.isFirst)
+          : _toTop(tab);
     }
     unawaited(HapticFeedback.selectionClick());
     setState(() {
       _tab = tab;
       _seen.add(tab);
     });
+  }
+
+  /// Back up to where the page of a tab begins.
+  void _toTop(int tab) {
+    final page = _firsts[tab].currentContext;
+    final list = page == null ? null : PrimaryScrollController.maybeOf(page);
+    if (list == null || !list.hasClients) return;
+    final at = list.positions.last;
+    if (App.of(context).settings.paper) return at.jumpTo(0);
+    // All of a long list would not be ready in time to be seen.
+    final near = at.viewportDimension * 3;
+    if (at.pixels > near) at.jumpTo(near);
+    unawaited(
+      at.animateTo(
+        0,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+      ),
+    );
   }
 
   /// The pages, which only know of the room that is left for them.
@@ -161,8 +190,10 @@ class _HomeState extends State<Home> {
                       child: Navigator(
                         key: _navigators[i],
                         observers: [_tops[i]],
-                        onGenerateRoute: (_) =>
-                            CupertinoPageRoute<void>(builder: (_) => t.page),
+                        onGenerateRoute: (_) => CupertinoPageRoute<void>(
+                          builder: (_) =>
+                              KeyedSubtree(key: _firsts[i], child: t.page),
+                        ),
                       ),
                     ),
                   ),
@@ -183,7 +214,7 @@ class _HomeState extends State<Home> {
       builder: (context, _) {
         final playing = app.player.isOpen;
         if (room == Room.tabs) {
-          return _narrow(size, safe, playing ? MiniPlayer.height : 0);
+          return _narrow(context, size, safe, playing: playing);
         }
         final side = room == Room.rail ? _Rail.width : _Sidebar.width;
         // The bar of a window takes its room; the one of a tablet floats.
@@ -267,30 +298,41 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Widget _narrow(Size size, EdgeInsets safe, double mini) {
-    const bar = 50.0;
+  Widget _narrow(
+    BuildContext context,
+    Size size,
+    EdgeInsets safe, {
+    required bool playing,
+  }) {
+    final mini = playing ? MiniPlayer.over(context) : 0.0;
+    final under = _TabBar.height + safe.bottom;
     return StepsBack(
       child: Stack(
         children: [
           Positioned.fill(
-            child: _pages(
-              Room.tabs,
-              size,
-              safe.copyWith(bottom: safe.bottom + bar + mini),
-            ),
+            child: _pages(Room.tabs, size, safe.copyWith(bottom: under + mini)),
           ),
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (mini > 0) const MiniPlayer(),
-                _TabBar(_tab, _show, bar, safe.bottom),
-              ],
+            child: ValueListenableBuilder(
+              valueListenable: StepsBack.at,
+              child: _TabBar(_tab, _show, safe.bottom, over: mini),
+              // Out of view as the player comes up, just ahead of its edge.
+              builder: (context, at, child) => Transform.translate(
+                offset: Offset(0, at * (under + mini - MiniPlayer.height)),
+                child: child,
+              ),
             ),
           ),
+          if (playing)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: under,
+              child: const MiniPlayer(),
+            ),
         ],
       ),
     );
@@ -327,22 +369,27 @@ class _Top extends NavigatorObserver {
 }
 
 class _TabBar extends StatelessWidget {
-  const _TabBar(this.tab, this.onTap, this.height, this.safe);
+  const _TabBar(this.tab, this.onTap, this.safe, {required this.over});
   final int tab;
   final ValueChanged<int> onTap;
-  final double height;
   final double safe;
+
+  /// How high what floats over it reaches.
+  final double over;
+  static const height = 50.0;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    return Frosted(
-      color: c.paper.withValues(alpha: .86),
+    final c = context.colors, floats = over > 0 && !c.eink;
+    final bar = Frosted(
+      color: c.paper.withValues(alpha: floats ? .92 : .86),
       child: Container(
         height: height + safe,
         padding: EdgeInsets.only(bottom: safe),
         decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: c.hair, width: .5)),
+          border: floats
+              ? null
+              : Border(top: BorderSide(color: c.hair, width: .5)),
         ),
         child: Row(
           children: [
@@ -353,34 +400,82 @@ class _TabBar extends StatelessWidget {
                   child: Tap(
                     label: t.title,
                     onTap: () => onTap(i),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          i == tab ? t.open : t.icon,
-                          size: 24,
-                          color: i == tab ? c.ink : c.dim,
-                        ),
-                        const SizedBox(height: 2),
-                        ExcludeSemantics(
-                          child: Text(
-                            t.title,
-                            maxLines: 1,
-                            style: context.note.copyWith(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w500,
-                              color: i == tab ? c.ink : c.dim,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: _Face(t, on: i == tab, size: 24, gap: 2),
                   ),
                 ),
               ),
           ],
         ),
       ),
+    );
+    if (!floats) return bar;
+    // The page fades out beneath the player, and no line cuts it off.
+    return Stack(
+      alignment: Alignment.bottomCenter,
+      children: [
+        IgnorePointer(
+          child: Container(
+            height: over + 14,
+            margin: EdgeInsets.only(bottom: height + safe),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  c.paper.withValues(alpha: 0),
+                  c.paper.withValues(alpha: .92),
+                ],
+              ),
+            ),
+          ),
+        ),
+        bar,
+      ],
+    );
+  }
+}
+
+/// The icon and the name of a tab. The one that is open has heavier lines, as
+/// not every icon has a filled one.
+class _Face extends StatelessWidget {
+  const _Face(this.tab, {required this.on, this.size = 22, this.gap = 4});
+  final _Tab tab;
+  final bool on;
+  final double size;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors, color = on ? c.ink : c.dim;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        BoldIcon(
+          on ? tab.open : tab.icon,
+          size: size,
+          color: color,
+          by: on ? .05 : .025,
+        ),
+        SizedBox(height: gap),
+        ExcludeSemantics(
+          // The narrowest phones have no room for the longest name.
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                tab.title,
+                maxLines: 1,
+                style: context.note.copyWith(
+                  fontSize: 10.5,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -395,44 +490,26 @@ class _Rail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    Widget item(String title, IconData icon, VoidCallback onTap, bool on) =>
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Semantics(
-            selected: on,
-            child: Tap(
-              label: title,
-              onTap: onTap,
-              child: Container(
-                width: double.infinity,
-                height: 54,
-                decoration: BoxDecoration(
-                  color: on && !c.eink ? c.ink.withValues(alpha: .09) : null,
-                  border: on ? c.edge : null,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(icon, size: 22, color: on ? c.ink : c.dim),
-                    const SizedBox(height: 4),
-                    ExcludeSemantics(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        style: context.note.copyWith(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
-                          color: on ? c.ink : c.dim,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+    Widget item(_Tab tab, VoidCallback onTap, bool on) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      child: Semantics(
+        selected: on,
+        child: Tap(
+          label: tab.title,
+          onTap: onTap,
+          child: Container(
+            width: double.infinity,
+            height: 54,
+            decoration: BoxDecoration(
+              color: on && !c.eink ? c.ink.withValues(alpha: .09) : null,
+              border: on ? c.edge : null,
+              borderRadius: BorderRadius.circular(8),
             ),
+            child: _Face(tab, on: on),
           ),
-        );
+        ),
+      ),
+    );
     return ColoredBox(
       color: c.fill.withValues(alpha: .5),
       child: SafeArea(
@@ -445,12 +522,7 @@ class _Rail extends StatelessWidget {
               SliverList.list(
                 children: [
                   for (final (i, t) in _tabs.indexed)
-                    item(
-                      t.title,
-                      i == tab ? t.open : t.icon,
-                      () => onTap(i),
-                      i == tab,
-                    ),
+                    item(t, () => onTap(i), i == tab),
                 ],
               ),
               SliverFillRemaining(
@@ -459,12 +531,7 @@ class _Rail extends StatelessWidget {
                   alignment: Alignment.bottomCenter,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: item(
-                      'Settings',
-                      CupertinoIcons.gear,
-                      () => openSettings(context),
-                      false,
-                    ),
+                    child: item(_settings, () => openSettings(context), false),
                   ),
                 ),
               ),

@@ -13,8 +13,9 @@ under [AGPL-3.0-only](LICENSE).
 - **Everything your servers have.** Continue, up next in series, want to read,
   recently added, discover, read again and more, in **Reading Now**, **Books** and
   **Audiobooks**. Choose what each page shows, and in which order, under
-  **Settings, Sections**. Your smart scopes and playlists are there too. Look at
-  all servers together, at one, or at one of its libraries.
+  **Settings, Sections**. Your smart scopes and playlists are there too. **Show
+  All** has every book, sorted as you like, with a series as one if you want that.
+  Look at all servers together, at one, or at one of its libraries.
 - **Player in one colour.** White, black, the colour of the cover, or whichever
   suits the light or dark appearance. A blurred cover is there too. Change it
   under **Settings, Player Colour**. Text stays easy to read on every cover. Scroll
@@ -24,12 +25,12 @@ under [AGPL-3.0-only](LICENSE).
   side on wide screens, scrolling if you prefer, a choice of fonts, highlights and
   notes, bookmarks and search. Opens EPUB, PDF and CBZ, also from your device.
 - **Listening.** Chapters, bookmarks, speed, a sleep timer for any time or until
-  the end of a chapter, a history of places to get back to, skips from 5 to 60 seconds, and controls on the lock screen and
-  headphones.
+  the end of a chapter, a history of places to get back to, skips from 5 to 60
+  seconds, and controls on the lock screen and headphones.
 - **Podcasts.** Any RSS feed, shows from Audiobookshelf, or your Pocket Casts
   account, with Up Next, transcripts and downloads. Drag Up Next into order,
-  swipe an episode to the top, the bottom or away, tap it for its details, or hold
-  it to play it. **Choose** over the chapters says which of them play. Ads and
+  swipe an episode to the top or away, tap it for its details, or hold it to play
+  it. **Choose** over the chapters says which of them play. Ads and
   sponsors can be passed over while playing; see [Podcasts](#podcasts).
 - **Offline.** Downloads read and play without a connection, and places are sent
   when it is back.

@@ -43,10 +43,14 @@ Future<void> addFiles(BuildContext context) async {
   if (n > 0 && context.mounted) say(context, '${plural(n, 'book')} added');
 }
 
-/// The books, or the audiobooks: every way they are grouped, then all of them.
+/// The books, or the audiobooks: every way they are grouped, then the first of
+/// all of them.
 class LibraryPage extends StatelessWidget {
   const LibraryPage({super.key, this.audio = false});
   final bool audio;
+
+  /// How many of all are here. The rest is on a page of its own.
+  static const top = 10;
 
   @override
   Widget build(BuildContext context) {
@@ -77,21 +81,13 @@ class LibraryPage extends StatelessWidget {
                   for (final x in s.arranged(_page, _rows))
                     SectionRow(x, lens, page: _page),
                   SectionTitle(
-                    audio ? 'All Audiobooks' : 'All Books',
+                    AllBooks.title(lens),
                     trailing: Tap(
                       minSize: 34,
-                      onTap: () => showMenuAt(context, _sorts(s)),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(s.sort.label, style: context.note),
-                          const SizedBox(width: 4),
-                          Icon(
-                            CupertinoIcons.chevron_down,
-                            size: 12,
-                            color: context.colors.dim,
-                          ),
-                        ],
+                      onTap: () => push(context, AllBooks(lens)),
+                      child: Text(
+                        'Show All',
+                        style: context.label.copyWith(fontSize: 15),
                       ),
                     ),
                   ),
@@ -101,7 +97,7 @@ class LibraryPage extends StatelessWidget {
             if (books.isEmpty)
               SliverToBoxAdapter(child: _Nothing(audio: audio))
             else
-              BookShelf.of(books, lens: lens, square: audio),
+              BookShelf.of(books.take(top).toList(), lens: lens, square: audio),
           ],
         );
       },
@@ -119,24 +115,8 @@ class LibraryPage extends StatelessWidget {
         : '';
   }
 
-  static List<MenuItem> _sorts(Settings s) => [
-    for (final b in BookSort.values)
-      MenuItem(b.label, () => s.sort = b, checked: s.sort == b),
-  ];
-
   List<MenuItem> _menu(BuildContext context, Settings s) => [
-    MenuItem(
-      'Grid',
-      () => s.list = false,
-      icon: CupertinoIcons.square_grid_2x2,
-      checked: !s.list,
-    ),
-    MenuItem(
-      'List',
-      () => s.list = true,
-      icon: CupertinoIcons.list_bullet,
-      checked: s.list,
-    ),
+    ..._layouts(s),
     MenuItem(
       'Open Files…',
       () => addFiles(context),
@@ -174,6 +154,105 @@ class LibraryPage extends StatelessWidget {
           ),
     ];
   }
+}
+
+List<MenuItem> _layouts(Settings s) => [
+  MenuItem(
+    'Grid',
+    () => s.list = false,
+    icon: CupertinoIcons.square_grid_2x2,
+    checked: !s.list,
+  ),
+  MenuItem(
+    'List',
+    () => s.list = true,
+    icon: CupertinoIcons.list_bullet,
+    checked: s.list,
+  ),
+];
+
+/// Every book there is, in the order that is set here. The tab shows the first
+/// of them in the same one.
+class AllBooks extends StatelessWidget {
+  const AllBooks(this.lens, {super.key});
+  final Lens lens;
+
+  static String title(Lens lens) =>
+      lens.audio ?? false ? 'All Audiobooks' : 'All Books';
+
+  @override
+  Widget build(BuildContext context) {
+    final app = App.of(context), lib = app.library, s = app.settings;
+    return WhileSeen(
+      listenable: Listenable.merge([lib, s, app.downloads]),
+      builder: (context) {
+        final all = lib.sections.all(lens);
+        return LargePage(
+          title: title(lens),
+          trailing: Builder(
+            builder: (context) => Tap(
+              label: 'Order',
+              minSize: 44,
+              onTap: () => showMenuAt(context, _orders(s)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    s.sort.label,
+                    style: context.label.copyWith(fontSize: 15),
+                  ),
+                  const SizedBox(width: 5),
+                  Icon(
+                    CupertinoIcons.arrow_up_arrow_down,
+                    size: 15,
+                    color: context.colors.ink,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                child: Text(
+                  lens.audio ?? false
+                      ? plural(all.length, 'audiobook')
+                      : plural(all.length, 'book'),
+                  style: context.note,
+                ),
+              ),
+            ),
+            BookShelf.of(
+              lib.shelved(all),
+              lens: lens,
+              square: lens.audio ?? false,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  List<MenuItem> _orders(Settings s) => [
+    for (final b in BookSort.values)
+      MenuItem(b.label, () => s.sort = b, checked: s.sort == b),
+    MenuItem(
+      'Group by Series',
+      () => s.bySeries = !s.bySeries,
+      icon: CupertinoIcons.square_stack_3d_up,
+      checked: s.bySeries,
+      apart: true,
+    ),
+    for (final (i, m) in _layouts(s).indexed)
+      MenuItem(
+        m.title,
+        m.onTap,
+        icon: m.icon,
+        checked: m.checked,
+        apart: i == 0,
+      ),
+  ];
 }
 
 IconData iconOf(Facet g) => switch (g) {
@@ -399,17 +478,6 @@ class SectionRow extends StatelessWidget {
           height: ContinueCard.height,
           count: books.length,
           card: (_, i) => ContinueCard(books[i]),
-        ),
-        Section.pick => CardStrip(
-          height: ContinueCard.height,
-          count: books.length,
-          card: (_, i) => ContinueCard(
-            books[i],
-            line: all
-                .picks(lens)
-                .firstWhere((p) => p.book.id == books[i].id)
-                .why,
-          ),
         ),
         Section.next => _next(context, books),
         _ => BookStrip(books),

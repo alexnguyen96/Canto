@@ -14,7 +14,6 @@ import '../player/player.dart';
 import '../player/video.dart';
 import '../podcasts/models.dart' show Episode;
 import 'chapters.dart';
-import 'eink.dart';
 import 'book_edit.dart';
 import 'book_page.dart';
 import 'book_views.dart' show download;
@@ -23,6 +22,7 @@ import 'library_page.dart' show ShelfPage;
 import 'paint.dart';
 import 'player_sheets.dart';
 import 'episodes.dart';
+import 'flight.dart';
 import 'podcast_pages.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -41,7 +41,7 @@ Future<void> openPlayer(
   return showSheet<void>(
     context,
     (_) => const PlayerScreen(),
-    card: CardStart(rest: MiniPlayer.rest(window), from: from, speed: speed),
+    card: CardStart(spot: MiniPlayer.spot, from: from, speed: speed),
     color: const Color(0x00000000),
     // With the chapters beside it, or a phone on its side.
     large: onDesk && (window.width >= 910 || window.height < 500)
@@ -95,7 +95,7 @@ class SkipTap extends StatelessWidget {
   }
 }
 
-/// Play and pause. A ring turns around it while the audio is on its way.
+/// Play and pause.
 class PlayTap extends StatelessWidget {
   const PlayTap(
     this.player, {
@@ -114,41 +114,14 @@ class PlayTap extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final p = player, waits = p.loading;
-    if (waits && context.isEink) {
-      return SizedBox.square(
-        dimension: room,
-        child: Center(
-          child: Spinner(color: color, radius: size * .4),
-        ),
-      );
-    }
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        if (waits)
-          IgnorePointer(
-            child: FetchRing(
-              0,
-              busy: true,
-              stops: false,
-              size: math.min(room, size * 1.36 + 4),
-              color: color,
-            ),
-          ),
-        IconTap(
-          p.playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
-          label: p.playing ? 'Pause' : 'Play',
-          // It keeps clear of the ring.
-          size: waits ? size * .72 : size,
-          room: room,
-          color: color,
-          onTap: onTap ?? p.toggle,
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => IconTap(
+    player.playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
+    label: player.playing ? 'Pause' : 'Play',
+    size: size,
+    room: room,
+    color: color,
+    onTap: onTap ?? player.toggle,
+  );
 }
 
 class PlayerScreen extends StatelessWidget {
@@ -177,27 +150,52 @@ class PlayerScreen extends StatelessWidget {
           builder: (context, c) => PlayerGround(
             colors: c,
             cover: p.cover,
-            child: SafeArea(
-              top: false,
-              child: LayoutBuilder(
-                builder: (context, box) => box.maxWidth < 860
-                    ? _Face(player: p, now: now, c: c)
-                    : Row(
-                        children: [
-                          Expanded(
-                            flex: 6,
-                            child: _Face(
-                              player: p,
-                              now: now,
-                              c: c,
-                              beside: true,
-                            ),
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: Leaves(
+                    to: .4,
+                    builder: (context, _) =>
+                        ColoredBox(color: MiniPlayer.ground(context, c)),
+                  ),
+                ),
+                SafeArea(
+                  top: false,
+                  child: LayoutBuilder(
+                    builder: (context, box) => box.maxWidth < 860
+                        ? _Face(player: p, now: now, c: c)
+                        : Row(
+                            children: [
+                              Expanded(
+                                flex: 6,
+                                child: _Face(
+                                  player: p,
+                                  now: now,
+                                  c: c,
+                                  beside: true,
+                                ),
+                              ),
+                              Container(width: .5, color: c.faint),
+                              Expanded(flex: 5, child: ContentsBeside(p)),
+                            ],
                           ),
-                          Container(width: .5, color: c.faint),
-                          Expanded(flex: 5, child: ContentsBeside(p)),
-                        ],
-                      ),
-              ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: Leaves(
+                    to: .25,
+                    builder: (context, spot) => Container(
+                      width: spot.bar.width,
+                      height: spot.bar.height,
+                      margin: EdgeInsets.only(left: spot.bar.left),
+                      child: _MiniRow(p, now, c, rest: true),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -378,15 +376,17 @@ class _FaceState extends State<_Face> {
             listenable: _scroll!,
             builder: (context, _) {
               final steps = _passed;
-              return _Shown(
-                steps > 0,
-                c,
-                child: _Top(
-                  player: p,
-                  now: widget.now,
-                  c: c,
-                  steps: steps,
-                  onTap: () => _go(0),
+              return Arrives(
+                child: _Shown(
+                  steps > 0,
+                  c,
+                  child: _Top(
+                    player: p,
+                    now: widget.now,
+                    c: c,
+                    steps: steps,
+                    onTap: () => _go(0),
+                  ),
                 ),
               );
             },
@@ -573,7 +573,7 @@ class _First extends StatelessWidget {
     final low = box.maxHeight < 620;
     // A phone on its side has room beside the cover, and none beneath.
     final lying = box.maxHeight < 440 && box.maxWidth > 520;
-    final p = player;
+    final p = player, scale = p.playing || p.settings.paper ? 1.0 : .88;
     final grip = Container(
       width: 36,
       height: 5,
@@ -587,25 +587,14 @@ class _First extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsets.symmetric(vertical: low ? 12 : 20),
-          child: AnimatedScale(
-            scale: p.playing || p.settings.paper ? 1 : .88,
-            duration: const Duration(milliseconds: 280),
-            curve: Curves.easeOutCubic,
-            child: _Picture(
-              player: p,
-              child: Hero(
-                tag: 'player-cover',
-                child: CoverView(
-                  p.cover,
-                  title: now.title,
-                  author: now.author,
-                  square: true,
-                  radius: 8,
-                  // It may have the colour of what it lies on.
-                  line: c.ink.withValues(alpha: c.eink ? 1 : .22),
-                  before: MiniPlayer.cover,
-                ),
-              ),
+          child: Flies(
+            from: (bar) => bar.cover,
+            scale: (bar, own) => bar.cover.width / own.shortestSide / scale,
+            child: AnimatedScale(
+              scale: scale,
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              child: _Picture(player: p, child: _Art(p, now, c)),
             ),
           ),
         ),
@@ -613,7 +602,9 @@ class _First extends StatelessWidget {
           left: 0,
           right: 0,
           bottom: low ? 20 : 34,
-          child: SkippedPill(player: p, c: c),
+          child: Arrives(
+            child: SkippedPill(player: p, c: c),
+          ),
         ),
       ],
     );
@@ -642,7 +633,7 @@ class _First extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: side),
       child: Column(
         children: [
-          if (!beside) grip,
+          if (!beside) Arrives(child: grip),
           if (lying)
             Expanded(
               child: Row(
@@ -667,6 +658,42 @@ class _First extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The cover, whose corners stay as round as they are in the bar while it grows
+/// out of there.
+class _Art extends StatelessWidget {
+  const _Art(this.player, this.now, this.c);
+  final Player player;
+  final Playing now;
+  final PlayerColors c;
+
+  @override
+  Widget build(BuildContext context) {
+    final flight = CardFlight.of(context);
+    if (flight == null) return _cover(1, 1);
+    return LayoutBuilder(
+      builder: (context, box) => AnimatedBuilder(
+        animation: flight.at,
+        builder: (context, _) {
+          final t = flight.part(0, 1), from = flight.spot()?.cover.width;
+          final small = (from ?? 1) / math.max(1, box.biggest.shortestSide);
+          return _cover(t, from == null ? 1 : small + (1 - small) * t);
+        },
+      ),
+    );
+  }
+
+  Widget _cover(double t, double scale) => CoverView(
+    player.cover,
+    title: now.title,
+    author: now.author,
+    square: true,
+    radius: (7 + t) / scale,
+    // It may have the colour of what it lies on.
+    line: c.ink.withValues(alpha: c.eink ? 1 : .22 * t),
+    before: MiniPlayer.cover,
+  );
 }
 
 /// The video of an episode that has one, in place of the cover.
@@ -812,22 +839,58 @@ class _Title extends StatelessWidget {
       color: c.ink,
     );
     final about = now.author;
+    // The one in the bar, as large as this is.
+    final small = _MiniLines.title(context, c), by = 20 / small.fontSize!;
     return Row(
       children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Tap(
-                onTap: () => _leaveFor(context, switch (now) {
-                  PlayingBook(:final book) => BookPage(book),
-                  PlayingEpisode(:final episode) => EpisodePage(episode),
-                }),
-                child: Text(
-                  now.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
+              Flies(
+                from: (bar) => bar.title,
+                scale: (_, _) => 1 / by,
+                anchor: Alignment.topLeft,
+                // Out of the way of the cover.
+                curve: Curves.decelerate,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Arrives(
+                      from: 0,
+                      to: .35,
+                      child: Tap(
+                        onTap: () => _leaveFor(context, switch (now) {
+                          PlayingBook(:final book) => BookPage(book),
+                          PlayingEpisode(:final episode) => EpisodePage(
+                            episode,
+                          ),
+                        }),
+                        child: Text(
+                          now.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: style,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      child: Leaves(
+                        to: .35,
+                        builder: (context, bar) => SizedBox(
+                          width: bar.title.width * by,
+                          child: Text(
+                            now.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: small.copyWith(fontSize: 20),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (about.isNotEmpty)
@@ -1480,30 +1543,38 @@ class SkippedPill extends StatelessWidget {
   );
 }
 
-/// What plays, on top of the tabs and as wide as they are. Beside a sidebar it
-/// floats.
+/// What plays, on a small card that floats low over the tabs. On paper it is a
+/// plain strip on top of them.
 ///
-/// The player is pulled out of it, and follows the finger from the start.
+/// The player grows out of it, and follows the finger from the start.
 class MiniPlayer extends StatefulWidget {
   const MiniPlayer({super.key, this.wide = false});
   final bool wide;
-  static const height = 56.0, _gap = 8.0;
+  static const height = 56.0, _gap = 8.0, _low = 4.0;
 
   /// With the air beneath it.
   static const floating = height + _gap;
 
+  /// The same where it lies over the tabs.
+  static double over(BuildContext context) =>
+      height + (context.isEink ? 0 : _low);
+
   /// How wide the cover in it is.
   static const cover = 40.0;
 
-  static final _bar = GlobalKey();
+  static final _bar = GlobalKey(), _cover = GlobalKey(), _title = GlobalKey();
 
-  /// Its top above the bottom of the window, 0 while there is none.
-  static double rest(Size window) =>
-      switch (_bar.currentContext?.findRenderObject()) {
-        final RenderBox box when box.attached && box.hasSize =>
-          window.height - box.localToGlobal(Offset.zero).dy,
-        _ => 0,
-      };
+  /// Where it lies, and what is in it. Null while there is none over the tabs.
+  static BarSpot? spot() {
+    final all = [_bar, _cover, _title].map(StepsBack.placeOf).nonNulls.toList();
+    return all.length < 3 ? null : BarSpot(all[0], all[1], all[2]);
+  }
+
+  /// In the app's own colours it is a card, not a hole in the page.
+  static Color ground(BuildContext context, PlayerColors c) =>
+      App.of(context).settings.look == PlayerLook.match && !c.eink
+      ? context.colors.card
+      : c.ground;
 
   @override
   State<MiniPlayer> createState() => _MiniPlayerState();
@@ -1541,7 +1612,7 @@ class _MiniPlayerState extends State<MiniPlayer>
     final navigator = Navigator.of(context, rootNavigator: true);
     final media = MediaQuery.of(navigator.context);
     final theme = CupertinoTheme.of(context);
-    final start = CardStart(rest: MiniPlayer.rest(media.size));
+    const start = CardStart(spot: MiniPlayer.spot);
     _travel = start.travel(media);
     _up.value = 0;
     final card = _card = OverlayEntry(
@@ -1591,97 +1662,126 @@ class _MiniPlayerState extends State<MiniPlayer>
       builder: (context, _) {
         final now = p.now;
         if (now == null) return const SizedBox();
-        final s = p.settings, card = context.colors.card;
         return PlayerPaint(
           cover: p.cover,
-          builder: (context, c) {
-            // In the app's own colours it is a card, not a hole in the page.
-            final ground = s.look == PlayerLook.match && !c.eink
-                ? card
-                : c.ground;
-            return Padding(
-              padding: wide
-                  ? const EdgeInsets.fromLTRB(16, 0, 16, MiniPlayer._gap)
-                  : EdgeInsets.zero,
-              child: GestureDetector(
-                onVerticalDragStart: _begin,
-                onVerticalDragUpdate: _move,
-                onVerticalDragEnd: (d) => _end(d.primaryVelocity ?? 0),
-                onVerticalDragCancel: () {
-                  if (_held) _end(0);
-                },
+          builder: (context, c) => Padding(
+            padding: wide
+                ? const EdgeInsets.fromLTRB(16, 0, 16, MiniPlayer._gap)
+                : c.eink
+                ? EdgeInsets.zero
+                : const EdgeInsets.fromLTRB(8, 0, 8, MiniPlayer._low),
+            child: GestureDetector(
+              onVerticalDragStart: _begin,
+              onVerticalDragUpdate: _move,
+              onVerticalDragEnd: (d) => _end(d.primaryVelocity ?? 0),
+              onVerticalDragCancel: () {
+                if (_held) _end(0);
+              },
+              child: ValueListenableBuilder(
+                valueListenable: StepsBack.at,
+                // The player that grows out of it takes its place.
+                builder: (context, at, child) =>
+                    Opacity(opacity: at > 0 && !wide ? 0 : 1, child: child),
                 child: Tap(
                   label: 'Open the player',
                   onTap: () => openPlayer(context),
-                  child: Container(
-                    key: MiniPlayer._bar,
-                    height: MiniPlayer.height,
-                    padding: EdgeInsets.fromLTRB(wide ? 8 : 16, 0, 4, 0),
-                    decoration: BoxDecoration(
-                      color: ground,
-                      borderRadius: wide ? BorderRadius.circular(14) : null,
-                      border: !wide
-                          ? Border(
-                              top: BorderSide(
-                                color: c.eink ? c.ink : context.colors.hair,
-                                width: c.eink ? 1 : .5,
-                              ),
-                            )
-                          : c.eink
-                          ? Border.all(color: c.ink)
-                          : null,
-                      boxShadow: c.eink || !wide
-                          ? null
-                          : const [
-                              BoxShadow(
-                                color: Color(0x2e000000),
-                                blurRadius: 18,
-                                offset: Offset(0, 5),
-                              ),
-                              BoxShadow(
-                                color: Color(0x1a000000),
-                                blurRadius: 1.5,
-                              ),
-                            ],
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox.square(
-                          dimension: MiniPlayer.cover,
-                          child: CoverView(
-                            p.cover,
-                            title: now.title,
-                            square: true,
-                            shadow: false,
-                            radius: 7,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _MiniLines(player: p, now: now, c: c),
-                        ),
-                        if (wide) SkipTap(p, back: true, color: c.ink),
-                        PlayTap(p, size: 25, color: c.ink),
-                        SkipTap(p, back: false, color: c.ink),
-                      ],
-                    ),
-                  ),
+                  child: _bar(context, now, c),
                 ),
               ),
-            );
-          },
+            ),
+          ),
         );
       },
     );
   }
+
+  Widget _bar(BuildContext context, Playing now, PlayerColors c) {
+    final wide = widget.wide, p = App.of(context).player;
+    final flat = c.eink && !wide, app = context.colors;
+    return Container(
+      key: MiniPlayer._bar,
+      height: MiniPlayer.height,
+      decoration: BoxDecoration(
+        color: MiniPlayer.ground(context, c),
+        borderRadius: flat ? null : BorderRadius.circular(BarSpot.radius),
+        border: flat
+            ? Border(top: BorderSide(color: c.ink))
+            : c.eink
+            ? Border.all(color: c.ink)
+            // Nobody sees a shadow at night.
+            : app.dark
+            ? Border.all(color: app.hair, width: .5)
+            : null,
+        boxShadow: c.eink ? null : FlightShadow.shadows,
+      ),
+      child: _MiniRow(p, now, c, wide: wide, flat: flat),
+    );
+  }
+}
+
+/// What is in the small player. The [rest] of it fades away on the big one as
+/// that comes up: all but the cover and the title, which go to their places.
+class _MiniRow extends StatelessWidget {
+  const _MiniRow(
+    this.player,
+    this.now,
+    this.c, {
+    this.wide = false,
+    this.flat = false,
+    this.rest = false,
+  });
+  final Player player;
+  final Playing now;
+  final PlayerColors c;
+  final bool wide;
+  final bool flat;
+  final bool rest;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(flat ? 16 : 8, 0, 4, 0),
+    child: Row(
+      children: [
+        SizedBox.square(
+          key: rest ? null : MiniPlayer._cover,
+          dimension: MiniPlayer.cover,
+          child: rest
+              ? null
+              : CoverView(
+                  player.cover,
+                  title: now.title,
+                  square: true,
+                  shadow: false,
+                  radius: 7,
+                ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _MiniLines(player: player, now: now, c: c, rest: rest),
+        ),
+        if (wide) SkipTap(player, back: true, color: c.ink),
+        PlayTap(player, size: 25, color: c.ink),
+        SkipTap(player, back: false, color: c.ink),
+      ],
+    ),
+  );
 }
 
 /// The title, and beneath it only what wants to be told.
 class _MiniLines extends StatelessWidget {
-  const _MiniLines({required this.player, required this.now, required this.c});
+  const _MiniLines({
+    required this.player,
+    required this.now,
+    required this.c,
+    required this.rest,
+  });
   final Player player;
   final Playing now;
   final PlayerColors c;
+  final bool rest;
+
+  static TextStyle title(BuildContext context, PlayerColors c) =>
+      context.small.copyWith(color: c.ink, fontWeight: FontWeight.w500);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -1720,13 +1820,14 @@ class _MiniLines extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            now.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: context.small.copyWith(
-              color: c.ink,
-              fontWeight: FontWeight.w500,
+          SizedBox(
+            key: rest ? null : MiniPlayer._title,
+            width: double.infinity,
+            child: Text(
+              rest ? '' : now.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: title(context, c),
             ),
           ),
           if (text != null) act == null ? text : Tap(onTap: act, child: text),

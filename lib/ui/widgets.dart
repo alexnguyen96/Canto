@@ -12,6 +12,7 @@ import '../data/covers.dart';
 import '../servers/server.dart';
 import '../servers/through.dart';
 import 'eink.dart';
+import 'flight.dart';
 import 'theme.dart';
 
 part 'bar.dart';
@@ -304,9 +305,18 @@ class IconTap extends StatelessWidget {
 /// An icon with heavier lines. The icons come in one weight only, so their
 /// outline is drawn once more.
 class BoldIcon extends StatelessWidget {
-  const BoldIcon(this.icon, {super.key, this.size = 24, this.color});
+  const BoldIcon(
+    this.icon, {
+    super.key,
+    this.size = 24,
+    this.color,
+    this.by = .028,
+  });
   final IconData icon;
   final double size;
+
+  /// How much is added, as a part of the size.
+  final double by;
   final Color? color;
 
   @override
@@ -330,7 +340,7 @@ class BoldIcon extends StatelessWidget {
               foreground: Paint()
                 ..style = PaintingStyle.stroke
                 ..strokeJoin = StrokeJoin.round
-                ..strokeWidth = size * .028
+                ..strokeWidth = size * by
                 ..color = ink,
             ),
           ),
@@ -672,10 +682,10 @@ const _shade = Color(0x52000000);
 /// Where a sheet comes from when it is a card on top of the app: out of the bar
 /// above the tabs, while the app steps back.
 class CardStart {
-  const CardStart({this.rest = 0, this.from = 0, this.speed = 0});
+  const CardStart({required this.spot, this.from = 0, this.speed = 0});
 
-  /// The bar's top, in pixels above the bottom of the screen.
-  final double rest;
+  /// Asked anew every time, as the bar may have come or gone.
+  final BarSpot? Function() spot;
 
   /// How far it was pulled out of there already, 1 being all the way, and how
   /// fast.
@@ -686,7 +696,7 @@ class CardStart {
   static double gap(MediaQueryData media) =>
       math.max(media.padding.top + 10, media.size.height * .045);
   double travel(MediaQueryData media) =>
-      math.max(1, media.size.height - gap(media) - rest);
+      math.max(1, (spot()?.bar.top ?? media.size.height) - gap(media));
 }
 
 /// The app beneath a card. It becomes smaller as the card comes up, and its top
@@ -698,18 +708,31 @@ class StepsBack extends StatelessWidget {
   /// How far the card is up.
   static final at = ValueNotifier<double>(0);
 
+  static final _page = GlobalKey();
+
+  /// Where something of the app lies while it has not stepped back.
+  static Rect? placeOf(GlobalKey key) {
+    final page = _page.currentContext?.findRenderObject();
+    return switch (key.currentContext?.findRenderObject()) {
+      final RenderBox box when page != null && box.attached && box.hasSize =>
+        box.localToGlobal(Offset.zero, ancestor: page) & box.size,
+      _ => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final top = CardStart.gap(MediaQuery.of(context)) - 10;
+    final media = MediaQuery.of(context);
+    // Its lower edge stays where it is, or black would show beneath it.
+    final less = (CardStart.gap(media) - 10) / media.size.height;
     return ValueListenableBuilder(
       valueListenable: at,
-      child: RepaintBoundary(child: child),
+      child: RepaintBoundary(key: _page, child: child),
       builder: (context, t, child) => ColoredBox(
         color: Color(t > 0 ? 0xff000000 : 0x00000000),
         child: Transform(
-          alignment: Alignment.topCenter,
-          transform: Matrix4.translationValues(0, top * t, 0)
-            ..scaleByDouble(1 - .07 * t, 1 - .07 * t, 1, 1),
+          alignment: Alignment.bottomCenter,
+          transform: Matrix4.diagonal3Values(1 - less * t, 1 - less * t, 1),
           child: ClipRRect(
             clipBehavior: t > 0 ? Clip.antiAlias : Clip.none,
             borderRadius: BorderRadius.circular(12 * t),
@@ -721,31 +744,59 @@ class StepsBack extends StatelessWidget {
   }
 }
 
-/// A sheet on its way, at [t] of [travel] pixels.
-class _Moving extends StatelessWidget {
-  const _Moving(this.t, this.travel, {required this.card, required this.child});
-  final double t;
-  final double travel;
-  final bool card;
+/// A card on its way out of the bar and back, driven by a finger or a spring.
+class FlyingCard extends StatefulWidget {
+  const FlyingCard(this.motion, this.start, {super.key, required this.child});
+  final Animation<double> motion;
+  final CardStart start;
   final Widget child;
+  @override
+  State<FlyingCard> createState() => _FlyingCardState();
+}
+
+class _FlyingCardState extends State<FlyingCard> {
+  final _frame = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
-    final moved = Transform.translate(
-      offset: Offset(0, (1 - t) * travel),
-      child: child,
-    );
-    if (!card) return moved;
-    return AnnotatedRegion(
-      // The clock stands on black once the app has stepped back.
-      value: barsOn(
-        t > .5 ? Brightness.dark : CupertinoTheme.brightnessOf(context),
-      ),
-      child: Opacity(
-        // It comes out of the bar, and goes back into it.
-        opacity: (t / .08).clamp(0, 1),
-        alwaysIncludeSemantics: true,
-        child: moved,
+    final top = CardStart.gap(MediaQuery.of(context));
+    return AnimatedBuilder(
+      animation: widget.motion,
+      builder: (context, child) {
+        final t = widget.motion.value, spot = widget.start.spot();
+        final shape = FlightShape(t, spot, top);
+        return AnnotatedRegion(
+          // The clock stands on black once the app has stepped back.
+          value: barsOn(
+            t > .5 ? Brightness.dark : CupertinoTheme.brightnessOf(context),
+          ),
+          child: CustomPaint(
+            painter: FlightShadow(shape),
+            child: ClipRRect(
+              clipper: shape,
+              clipBehavior: t < 1 ? Clip.antiAlias : Clip.none,
+              child: Transform.translate(
+                offset: Offset(
+                  0,
+                  (1 - t) *
+                      ((spot?.bar.top ?? MediaQuery.sizeOf(context).height) -
+                          top),
+                ),
+                child: child,
+              ),
+            ),
+          ),
+        );
+      },
+      child: CardFlight(
+        at: widget.motion,
+        spot: widget.start.spot,
+        frame: _frame,
+        top: top,
+        child: RepaintBoundary(
+          key: _frame,
+          child: Align(alignment: Alignment.bottomCenter, child: widget.child),
+        ),
       ),
     );
   }
@@ -765,23 +816,17 @@ class HeldCard extends StatelessWidget {
       animation: motion,
       builder: (context, child) => ColoredBox(
         color: _shade.withValues(alpha: _shade.a * motion.value),
-        child: _Moving(
-          motion.value,
-          start.travel(media),
-          card: true,
-          child: child!,
-        ),
+        child: child,
       ),
-      child: RepaintBoundary(
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: _surface(
-            context,
-            Size(media.size.width, media.size.height - CardStart.gap(media)),
-            const Color(0x00000000),
-            wide: false,
-            child: child,
-          ),
+      child: FlyingCard(
+        motion,
+        start,
+        child: _surface(
+          context,
+          Size(media.size.width, media.size.height - CardStart.gap(media)),
+          const Color(0x00000000),
+          wide: false,
+          child: child,
         ),
       ),
     );
@@ -931,18 +976,22 @@ class _SheetRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondary,
     Widget child,
-  ) => still
-      ? child
-      : AnimatedBuilder(
-          animation: animation,
-          child: child,
-          builder: (context, child) => _Moving(
-            animation.value,
-            travel(context),
-            card: card != null && !context.isWide,
-            child: child!,
-          ),
-        );
+  ) => switch (card) {
+    _ when still => child,
+    final start? when !context.isWide => FlyingCard(
+      motion,
+      start,
+      child: child,
+    ),
+    _ => AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(0, (1 - animation.value) * travel(context)),
+        child: child,
+      ),
+    ),
+  };
 }
 
 class _Sheet extends StatefulWidget {
@@ -1186,6 +1235,7 @@ class CoverView extends StatelessWidget {
         child: over == null && line == null
             ? child
             : Stack(
+                fit: StackFit.passthrough,
                 children: [
                   child,
                   if (line != null)
@@ -1368,6 +1418,8 @@ class LargePage extends StatelessWidget {
             controller: controller,
             // For the keys that scroll.
             primary: onDesk && controller == null ? true : null,
+            // To see what was found.
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             physics: context.isEink
                 ? null
                 : const AlwaysScrollableScrollPhysics(
@@ -1959,12 +2011,11 @@ class FetchRing extends StatefulWidget {
     this.part, {
     super.key,
     required this.busy,
-    this.stops = true,
     this.size = 24,
     this.color,
   });
   final double part;
-  final bool busy, stops;
+  final bool busy;
   final double size;
   final Color? color;
 
@@ -2018,8 +2069,7 @@ class _FetchRingState extends State<FetchRing>
           turns: _turn,
           child: Ring(w.busy ? .3 : w.part, size: w.size, color: color),
         ),
-        if (w.stops)
-          Icon(CupertinoIcons.stop_fill, size: w.size * .4, color: color),
+        Icon(CupertinoIcons.stop_fill, size: w.size * .4, color: color),
       ],
     );
   }
@@ -2924,7 +2974,7 @@ class Swipe extends StatefulWidget {
 }
 
 class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
-  static const _step = 76.0;
+  static const _step = 76.0, _far = 220.0;
   late final AnimationController _back = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 240),
@@ -2933,7 +2983,16 @@ class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
   int _armed = 0;
 
   List<SwipeAction> get _side => _dx > 0 ? widget.right : widget.left;
-  int _at(double dx) => (dx.abs() / _step).floor().clamp(0, _side.length);
+
+  /// The second one is far off, so that a long swipe is not taken for it.
+  int _at(double dx) => math.min(
+    dx.abs() < _step
+        ? 0
+        : dx.abs() < _far
+        ? 1
+        : 2,
+    _side.length,
+  );
 
   @override
   void dispose() {
@@ -2982,13 +3041,26 @@ class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
                       : Alignment.centerRight,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Semantics(
-                      label: shown.label,
-                      child: Icon(
-                        shown.icon,
-                        size: 24,
-                        color: n == 0 ? c.ink : c.paper,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      textDirection: _dx > 0
+                          ? TextDirection.ltr
+                          : TextDirection.rtl,
+                      children: [
+                        Icon(
+                          shown.icon,
+                          size: 24,
+                          color: n == 0 ? c.ink : c.paper,
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          shown.label,
+                          style: context.label.copyWith(
+                            fontSize: 15,
+                            color: n == 0 ? c.ink : c.paper,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

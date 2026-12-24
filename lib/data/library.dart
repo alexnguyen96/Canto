@@ -284,9 +284,15 @@ class Library extends ChangeNotifier {
     return out;
   }
 
-  /// The same, with the books of a series as one where there are several.
+  /// The same, with the books of a series as one where there are several and
+  /// the user wants that.
   List<Bundle> shelved(Iterable<Book> list) {
     final all = sorted(list), series = <String, List<Book>>{};
+    if (!settings.bySeries) {
+      return [
+        for (final b in all) (name: b.title, books: [b]),
+      ];
+    }
     for (final b in all) {
       if (b.series.isNotEmpty) (series[b.series] ??= []).add(b);
     }

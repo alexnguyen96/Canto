@@ -1,11 +1,13 @@
 import 'package:canto/core/models.dart';
 import 'package:canto/data/sections.dart';
+import 'package:canto/data/settings.dart';
 import 'package:canto/ui/book_page.dart';
 import 'package:canto/ui/covers.dart';
 import 'package:canto/ui/library_page.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart' hide Skip;
 
+import 'fakes.dart' show moreBooks;
 import 'screens.dart';
 
 /// A library with something in every row: the first Holmes is read, and two
@@ -77,7 +79,7 @@ void main() {
   testWidgets('names lead on, and the rest is on the cover', (t) async {
     await start(t);
     await fill(t);
-    await visit(t, const LibraryPage());
+    await visit(t, const AllBooks(Lens(audio: false)));
     await to(t, title('Moby-Dick'));
     // How far it is, is a line on the cover.
     expect(find.text('64%'), findsNothing);
@@ -121,7 +123,7 @@ void main() {
 
   testWidgets('a series is one on the shelf, and opens as one', (t) async {
     await start(t);
-    await visit(t, const LibraryPage());
+    await visit(t, const AllBooks(Lens(audio: false)));
     final series = find.byType(SeriesTile);
     await to(t, series);
     expect(find.text('Sherlock Holmes'), findsWidgets);
@@ -133,6 +135,45 @@ void main() {
     expect(title('A Study in Scarlet'), findsOneWidget);
     expect(title('The Sign of the Four'), findsOneWidget);
     await shoot(t, 'books-series');
+    // Or not, if that is not wanted.
+    Navigator.pop(t.element(find.byType(ShelfPage)));
+    await settle(t, 10);
+    await t.tap(find.bySemanticsLabel('Order'));
+    await settle(t);
+    await shoot(t, 'books-order');
+    await t.tap(find.text('Group by Series'));
+    await settle(t, 10);
+    expect(series, findsNothing);
+    expect(app.settings.bySeries, isFalse);
+    await end(t);
+  });
+
+  testWidgets('a tab shows the first of all, in the same order', (t) async {
+    moreBooks = 12;
+    addTearDown(() => moreBooks = 0);
+    await start(t);
+    app.settings.bySeries = false;
+    final all = app.library.sections.all(const Lens(audio: false));
+    expect(all.length, greaterThan(LibraryPage.top));
+    await visit(t, const LibraryPage());
+    await to(t, find.text('Show All'));
+    for (final sort in [BookSort.title, BookSort.author]) {
+      app.settings.sort = sort;
+      await settle(t);
+      final shelf = t.widget<BookShelf>(find.byType(BookShelf));
+      expect(
+        shelf.items.map((g) => g.books.single.id),
+        app.library.sorted(all).take(LibraryPage.top).map((b) => b.id),
+      );
+    }
+    expect(find.bySemanticsLabel('Order'), findsNothing);
+    await shoot(t, 'books-top');
+    await t.tap(find.text('Show All'));
+    await settle(t, 10);
+    expect(find.byType(AllBooks), findsOneWidget);
+    await shoot(t, 'books-all');
+    final shelf = t.widget<BookShelf>(find.byType(BookShelf).last);
+    expect(shelf.items, hasLength(all.length));
     await end(t);
   });
 
@@ -143,12 +184,6 @@ void main() {
     const books = Lens(audio: false), heard = Lens(audio: true);
     expect(s.books(Section.next, books).map((b) => b.remote), ['li5']);
     expect(s.quotes(books), hasLength(2));
-    // Asked in either way, in any order.
-    final picks = s.picks(books);
-    expect(picks.first.why, 'Next in Sherlock Holmes');
-    expect(s.books(Section.pick, books), [for (final p in picks) p.book]);
-    expect(s.picks(books), picks);
-    expect({for (final p in picks) p.book.id}, hasLength(picks.length));
     expect(s.row(Section.mySeries, books).map((g) => g.name), [
       'Sherlock Holmes',
     ]);

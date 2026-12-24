@@ -428,11 +428,8 @@ String percentOf(Place p) => '${(p.fraction * 100).clamp(1, 99).round()}%';
 
 /// A book on its way, as under Continue in Books.
 class ContinueCard extends StatelessWidget {
-  const ContinueCard(this.book, {super.key, this.line});
+  const ContinueCard(this.book, {super.key});
   final Book book;
-
-  /// Instead of how far it is.
-  final String? line;
   static const width = 264.0, height = 88.0;
 
   String _far(Place? p) {
@@ -489,7 +486,7 @@ class ContinueCard extends StatelessWidget {
                       const SizedBox(height: 1),
                       if (book.author.isNotEmpty) text(book.author, small),
                       const SizedBox(height: 1),
-                      text(line ?? _far(lib.place(book.id)), small),
+                      text(_far(lib.place(book.id)), small),
                     ],
                   ),
                 ),

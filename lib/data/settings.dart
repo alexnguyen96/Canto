@@ -118,6 +118,10 @@ class Settings extends ChangeNotifier {
   // Library
   BookSort get sort => _name('sort', BookSort.values, BookSort.recent);
   set sort(BookSort v) => _set('sort', v.name);
+
+  /// The books of a series are one on the shelf.
+  bool get bySeries => _get('bySeries', true);
+  set bySeries(bool v) => _set('bySeries', v);
   bool get list => _get('list', false);
   set list(bool v) => _set('list', v);
 

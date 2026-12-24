@@ -12,7 +12,6 @@ enum Section {
   listening('Continue Listening'),
   next('Up Next in Series'),
   quotes('Highlights'),
-  pick('Pick for Me'),
   want('Want to Read'),
   added('Recently Added'),
   series('Recent Series'),
@@ -34,11 +33,11 @@ enum Section {
   /// What BookOrbit has on its home page, in the order of a shelf: what is
   /// open, what comes next, and then what else there is.
   static const forBooks = [
-    reading, next, quotes, added, discover, want, pick, //
+    reading, next, quotes, added, discover, want, //
     mySeries, myAuthors, again,
   ];
   static const forAudio = [
-    listening, next, added, discover, want, pick, //
+    listening, next, added, discover, want, //
     mySeries, myAuthors, series, hearAgain, authors,
   ];
 
@@ -72,9 +71,6 @@ enum Facet {
 
 /// Several books under one name: a series, an author, a genre.
 typedef Bundle = ({String name, List<Book> books});
-
-/// A book to begin, and what speaks for it.
-typedef Suggestion = ({Book book, String why});
 
 /// Which part of all books a page shows.
 class Lens {
@@ -171,8 +167,6 @@ class Sections {
         return _next(lens);
       case Section.discover:
         return _discover(lens);
-      case Section.pick:
-        return [for (final p in picks(lens)) p.book];
       case Section.quotes ||
           Section.series ||
           Section.authors ||
@@ -220,46 +214,6 @@ class Sections {
             if (m.isHighlight && m.text.trim().isNotEmpty) (b, m),
     ]..shuffle(_today);
     return all.take(12).toList();
-  });
-
-  /// A few books to begin, each for a reason of its own.
-  List<Suggestion> picks(Lens lens) => _once('picks', lens, () {
-    final day = _today, out = <Suggestion>[];
-    final fresh = all(lens).where(_isNew).toList()
-      ..sort((a, b) => a.added.compareTo(b.added));
-    void add(Iterable<Book> from, String Function(Book) why) {
-      final left = [
-        for (final b in from)
-          if (!out.any((p) => p.book.id == b.id)) b,
-      ];
-      if (left.isEmpty) return;
-      final b = left[day.nextInt(left.length)];
-      out.add((book: b, why: why(b)));
-    }
-
-    add(_next(lens).take(3), (b) => 'Next in ${b.series}');
-    add(lib.wanted.where(lens.holds), (_) => 'You want to read it');
-    add(
-      fresh.where((b) => (lib.opinion(b.id)?.rating ?? 0) >= 4),
-      (_) => 'You rated it highly',
-    );
-    add(
-      fresh.where(
-        (b) => lens.audio == true
-            ? b.duration > 0 && b.duration < 6 * 3600
-            : b.pages > 0 && b.pages <= 250,
-      ),
-      (b) => lens.audio == true
-          ? 'Short, ${span(b.duration)}'
-          : 'Short, ${b.pages} pages',
-    );
-    // Servers that do not say when a book came leave the date at its start.
-    final dated = fresh.where((b) => b.added.year > 2005).toList();
-    // Nothing waits the longest where all came on the same day.
-    if (dated.isNotEmpty && dated.last.added.isAfter(dated.first.added)) {
-      add(dated.take(5), (b) => 'Waiting since ${b.added.year}');
-    }
-    return out;
   });
 
   List<Book> _discover(Lens lens) {

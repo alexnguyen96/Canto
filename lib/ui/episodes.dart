@@ -729,8 +729,8 @@ class EpisodeTile extends StatelessWidget {
   }
 }
 
-/// A row of Up Next: to the right it goes to the top, or further to the bottom,
-/// and to the left out of the line.
+/// A row of Up Next: to the right it goes to the top, however far it is pushed,
+/// and to the left out of the line. To the bottom it goes by its menu.
 class LineSwipe extends StatelessWidget {
   const LineSwipe(
     this.episode, {
@@ -748,16 +748,11 @@ class LineSwipe extends StatelessWidget {
     if (!on) return Swipe(child: child);
     return Swipe(
       right: [
-        SwipeAction(
-          CupertinoIcons.arrow_up_to_line,
-          'Move to top',
-          () => pods.toEnd([episode], top: true),
-        ),
-        SwipeAction(
-          CupertinoIcons.arrow_down_to_line,
-          'Move to bottom',
-          () => pods.toEnd([episode], top: false),
-        ),
+        SwipeAction(CupertinoIcons.arrow_up_to_line, 'Move to Top', () {
+          pods.toEnd([episode], top: true);
+          // It may leave what is seen of the list.
+          say(context, 'Moved to the top of Up Next');
+        }),
       ],
       left: [
         SwipeAction(

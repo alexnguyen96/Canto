@@ -8,6 +8,7 @@ import 'package:canto/ui/folder_pages.dart';
 import 'package:canto/ui/player_sheets.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/podcasts_page.dart';
+import 'package:canto/ui/widgets.dart';
 import 'package:canto/ui/reading_now.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart' hide Skip;
@@ -66,6 +67,37 @@ void main() {
     });
   }
 
+  testWidgets('looking for a show', (t) async {
+    await start(t);
+    final pods = app.podcasts, wanted = pods.shows.last;
+    pods.saveFolder(const Folder(id: 'f1', name: 'Evenings'), [wanted.id]);
+    app.settings.showList = true;
+    await visit(t, const PodcastsPage());
+    final field = find.byType(SearchField);
+    final before = t.getTopLeft(field).dy;
+    await t.tap(field);
+    await settle(t, 40);
+    // Out of the way of the keyboard, right under the title of the page.
+    expect(t.getTopLeft(field).dy, lessThan(before));
+    expect(t.getTopLeft(find.text('Shows')).dy, inInclusiveRange(90, 150));
+    // One that lies in a folder is found as well.
+    await t.enterText(field, wanted.title.toUpperCase());
+    await settle(t);
+    expect(find.byType(ShowRow), findsOneWidget);
+    expect(find.text(wanted.title), findsWidgets);
+    await shoot(t, 'pod-search');
+    await t.enterText(field, 'even');
+    await settle(t);
+    expect(find.text('Evenings'), findsOneWidget);
+    await t.enterText(field, 'qqq');
+    await settle(t);
+    expect(find.text('None of your shows match.'), findsOneWidget);
+    await t.enterText(field, '');
+    await settle(t);
+    expect(find.byType(ShowRow), findsNWidgets(pods.shows.length - 1));
+    await end(t);
+  });
+
   testWidgets('swiping and picking episodes', (t) async {
     await start(t);
     final pods = app.podcasts, list = [...fresh];
@@ -75,9 +107,12 @@ void main() {
     await t.drag(tile.at(0), const Offset(100, 0));
     await settle(t);
     expect(pods.upNext.single.id, list[0].id);
-    await t.drag(tile.at(1), const Offset(190, 0));
+    // It takes a long way, so that nobody ends up there by chance.
+    await t.drag(tile.at(1), const Offset(260, 0));
     await settle(t);
-    expect(pods.upNext.last.id, list[1].id);
+    await t.drag(tile.at(3), const Offset(190, 0));
+    await settle(t);
+    expect(pods.upNext.map((e) => e.id), [list[0].id, list[3].id, list[1].id]);
     await t.drag(tile.at(2), const Offset(-100, 0));
     await settle(t);
     expect(pods.state(list[2].id).archived, isTrue);

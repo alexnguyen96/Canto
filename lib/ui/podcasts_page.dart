@@ -9,6 +9,7 @@ import '../core/text.dart';
 import '../podcasts/choices.dart';
 import '../podcasts/feed.dart';
 import '../podcasts/models.dart';
+import '../podcasts/podcasts.dart';
 import 'eink.dart';
 import 'discover_page.dart';
 import 'episode_lists.dart';
@@ -20,8 +21,50 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// The line, what is new, and the shows that are followed.
-class PodcastsPage extends StatelessWidget {
+class PodcastsPage extends StatefulWidget {
   const PodcastsPage({super.key});
+  @override
+  State<PodcastsPage> createState() => _PodcastsPageState();
+}
+
+class _PodcastsPageState extends State<PodcastsPage> {
+  final _words = TextEditingController(), _shows = GlobalKey();
+  late final _focus = FocusNode()..addListener(_up);
+
+  @override
+  void dispose() {
+    _words.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  /// Brings the shows to the top, or the keyboard would lie over them.
+  Future<void> _up() async {
+    setState(() {});
+    // Once more when the keyboard is there, as it moves the page as well.
+    for (final wait in const [0, 400]) {
+      await Future<void>.delayed(Duration(milliseconds: wait));
+      final shows = _shows.currentContext;
+      if (!mounted || !_focus.hasFocus || shows == null || !shows.mounted) {
+        return;
+      }
+      unawaited(
+        Scrollable.ensureVisible(
+          shows,
+          duration: Duration(milliseconds: context.isEink ? 0 : 280),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
+  /// What the words fit, in folders too.
+  List<Object> _found(Podcasts pods, String words) => [
+    for (final f in pods.folders)
+      if (matches(words, f.name)) f,
+    for (final s in pods.shows)
+      if (matches(words, '${s.title} ${s.author}')) s,
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +72,8 @@ class PodcastsPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([pods, app.downloads, s]),
       builder: (context, _) {
-        final c = context.colors;
+        final c = context.colors, words = _words.text.trim();
+        final shown = words.isEmpty ? pods.home : _found(pods, words);
         return LargePage(
           title: 'Podcasts',
           back: false,
@@ -97,6 +141,7 @@ class PodcastsPage extends StatelessWidget {
             if (pods.shows.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: SectionTitle(
+                  key: _shows,
                   'Shows',
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -118,7 +163,33 @@ class PodcastsPage extends StatelessWidget {
                   ),
                 ),
               ),
-              ShowsSliver(pods.home),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: SearchField(
+                    _words,
+                    'Search Shows',
+                    focus: _focus,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ),
+              if (shown.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Text(
+                      'None of your shows match.',
+                      style: context.note,
+                    ),
+                  ),
+                ),
+              ShowsSliver(shown),
+              // Few matches do not pull the page down again.
+              if (_focus.hasFocus || words.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: SizedBox(height: MediaQuery.sizeOf(context).height),
+                ),
             ],
           ],
         );

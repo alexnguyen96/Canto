@@ -349,6 +349,9 @@ Uint8List demoEpub() => makeEpub([
     '<body><h2>Chapter $c</h2>${[for (var p = 0; p < 24; p++) '<p>${_lorem.substring(0, 180 + (p * 53) % 200)}</p>'].join()}</body>',
 ]);
 
+/// How many books more the small library has, to fill a page.
+var moreBooks = 0;
+
 /// An Audiobookshelf with a small library.
 void addAudiobookshelf(FakeNet net, [String base = 'https://abs.example']) {
   Map<String, Object?> item(_B b) => {
@@ -436,7 +439,19 @@ void addAudiobookshelf(FakeNet net, [String base = 'https://abs.example']) {
       'GET',
       '$base/api/libraries/lib1/items',
       (_, _) => {
-        'results': [for (final b in demoBooks) item(b)],
+        'results': [
+          for (final b in demoBooks) item(b),
+          for (var i = 1; i <= moreBooks; i++)
+            item((
+              id: 'more$i',
+              title: 'Volume ${i * 7 % 10}$i',
+              author: 'Author ${i * 3 % 10}$i',
+              series: null,
+              text: true,
+              audio: false,
+              color: 0,
+            )),
+        ],
         'total': demoBooks.length,
       },
     )

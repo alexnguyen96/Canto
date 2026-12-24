@@ -14,7 +14,7 @@ import 'package:canto/ui/reading_now.dart';
 import 'package:canto/ui/widgets.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoPicker;
 import 'package:flutter/material.dart'
-    show Scrollable, ScrollableState, ThemeMode, ValueKey;
+    show Rect, Scrollable, ScrollableState, ThemeMode, ValueKey;
 import 'package:flutter_test/flutter_test.dart' hide Skip;
 
 import 'screens.dart';
@@ -76,17 +76,47 @@ void main() {
     final mini = find.byType(MiniPlayer), card = find.byType(PlayerScreen);
     double top() => t.getTopLeft(card).dy;
     final bar = t.getTopLeft(mini).dy;
+    Rect part(Type type, Finder of) =>
+        t.getRect(find.descendant(of: find.byType(type), matching: of).first);
+    final cover = part(MiniPlayer, find.byType(CoverView));
+    final title = part(MiniPlayer, find.text(fresh.first.title));
+    final tabs = t.getCenter(find.bySemanticsLabel('Podcasts').first).dy;
+    // It floats, low over the tabs.
+    expect(cover.left, 16);
+    expect(tabs - cover.bottom, inInclusiveRange(20, 45));
 
     // Pulled out of the bar, it follows at once, and the app steps back.
     var g = await t.startGesture(t.getCenter(mini));
     await g.moveBy(const Offset(0, -30));
+    await t.pump();
+    // The cover and the title start where the bar has them.
+    expect(StepsBack.at.value, lessThan(.06));
+    Rect big() => part(PlayerScreen, find.byType(CoverView));
+    expect(big().width, inInclusiveRange(cover.width, cover.width * 1.7));
+    expect(big().center.dx, closeTo(cover.center.dx, 12));
+    expect(big().top, greaterThan(bar - 60));
+    Rect name() => part(PlayerScreen, find.text(fresh.first.title));
+    expect(name().left, closeTo(title.left, 3));
+    await shoot(t, 'pull-0-begun');
     await g.moveBy(const Offset(0, -100));
     await t.pump();
+    await shoot(t, 'pull-0-fifth');
+    // The title goes ahead of the cover, not across it.
+    expect(name().top, greaterThan(big().bottom - 2));
+    // All else comes up from below, with the card.
+    double play() => part(PlayerScreen, find.byType(PlayTap)).top;
+    final low = play();
+    // The tabs sink.
+    expect(
+      t.getCenter(find.bySemanticsLabel('Podcasts').first).dy,
+      greaterThan(tabs + 10),
+    );
     final first = top();
     expect(first, lessThan(bar - 90));
     await g.moveBy(const Offset(0, -150));
     await t.pump();
     expect(top(), closeTo(first - 150, .5));
+    expect(play(), closeTo(low - 150, .5));
     expect(StepsBack.at.value, greaterThan(.2));
     await shoot(t, 'pull-1-up');
     // Back down and let go, it is a bar again.
@@ -421,7 +451,7 @@ void main() {
     await settle(t);
     Finder inside(Finder f) => find.descendant(of: player, matching: f);
     expect(inside(find.text('Downloading, 43%')), findsOneWidget);
-    expect(inside(find.byType(FetchRing)), findsOneWidget);
+    expect(inside(find.byType(FetchRing)), findsNothing);
     await shoot(t, 'under-5-downloading');
     tell!(1);
     app.podcasts.steps[e.id] = 'Removing ads';
@@ -433,7 +463,6 @@ void main() {
     engine.loading = false;
     other.complete(const Kept(['e.mp3'], 1));
     await settle(t);
-    expect(inside(find.byType(FetchRing)), findsNothing);
 
     // One name opens the episode, the other the podcast.
     final own = find.descendant(of: player, matching: find.text(e.title));
@@ -549,14 +578,16 @@ void main() {
     await settle(t);
     expect(now().take(2), ids([line[1], line[0]]));
 
-    // A swipe to the right, to the top and further to the bottom.
-    await t.drag(rowOf(line[2]), const Offset(110, 0));
-    await settle(t);
-    expect(now().first, line[2].id);
-    expect(pods.upNext.first.id, app.player.now!.id);
-    await t.drag(rowOf(line[2]), const Offset(200, 0));
-    await settle(t);
-    expect(now().last, line[2].id);
+    // A swipe to the right goes to the top, however long or quick it is.
+    for (final (i, far) in const [(2, 110.0), (3, 220.0), (2, 330.0)]) {
+      i == 3
+          ? await t.fling(rowOf(line[i]), Offset(far, 0), 2500)
+          : await t.drag(rowOf(line[i]), Offset(far, 0));
+      await settle(t);
+      expect(now().first, line[i].id);
+      expect(pods.upNext.first.id, app.player.now!.id);
+      expect(find.text('Moved to the top of Up Next'), findsWidgets);
+    }
     await t.drag(rowOf(line[1]), const Offset(-110, 0));
     await settle(t);
     expect(now(), isNot(contains(line[1].id)));
