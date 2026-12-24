@@ -506,22 +506,6 @@ void addAudiobookshelf(FakeNet net, [String base = 'https://abs.example']) {
     ..on('PATCH', '$base/api/me/progress/.*', (_, _) => 'OK')
     ..on(
       'GET',
-      '$base/api/collections',
-      (_, _) => {
-        'collections': [
-          {
-            'id': 'c1',
-            'name': 'Rainy days',
-            'books': [
-              {'id': 'li6'},
-              {'id': 'li4'},
-            ],
-          },
-        ],
-      },
-    )
-    ..on(
-      'GET',
       '$base/api/playlists',
       (_, _) => {
         'playlists': [
@@ -670,22 +654,6 @@ class FakeOrbit {
         },
       )
       ..on('GET', '$api/annotations', (_, _) => {'items': []})
-      ..on(
-        'GET',
-        '$api/collections',
-        (_, _) => [
-          {'id': 5, 'name': 'Seaside'},
-        ],
-      )
-      ..on(
-        'GET',
-        '$api/collections/5/books',
-        (_, _) => {
-          'items': [
-            {'id': 3},
-          ],
-        },
-      )
       ..on('GET', '$api/smart-scopes', (_, _) => []);
   }
 

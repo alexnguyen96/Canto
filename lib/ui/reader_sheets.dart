@@ -352,7 +352,7 @@ class _TextSheetState extends State<TextSheet> {
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
     child: Row(
       children: [
-        SizedBox(width: 118, child: Text(title, style: context.body)),
+        SizedBox(width: 118, child: Text(title, style: context.label)),
         Expanded(
           child: Bar(
             value: (value - from) / (to - from),
@@ -538,7 +538,7 @@ class _ContentsSheetState extends State<ContentsSheet> {
                     Expanded(
                       child: Text(
                         r.title,
-                        style: (r.here ? context.strong : context.body)
+                        style: (r.here ? context.strong : context.label)
                             .copyWith(
                               color: r.depth > 0 && !r.here ? c.dim : c.ink,
                             ),

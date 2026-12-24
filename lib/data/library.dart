@@ -237,8 +237,6 @@ class Library extends ChangeNotifier {
   bool get manyOrigins => _books.values.where((b) => b.isNotEmpty).length > 1;
 
   List<Book> on(Shelf s) => [for (final id in s.books) ?book(id)];
-  bool isOn(String shelf, Book b) =>
-      shelves.any((s) => s.id == shelf && s.books.contains(b.id));
 
   List<Book> inSeries(String series) => Sections.inOrder([
     for (final b in books)
@@ -286,6 +284,30 @@ class Library extends ChangeNotifier {
     return out;
   }
 
+  /// The same, with the books of a series as one where there are several.
+  List<Bundle> shelved(Iterable<Book> list) {
+    final all = sorted(list), series = <String, List<Book>>{};
+    for (final b in all) {
+      if (b.series.isNotEmpty) (series[b.series] ??= []).add(b);
+    }
+    final out = <Bundle>[];
+    final seen = <String>{};
+    for (final b in all) {
+      final some = series[b.series] ?? const [];
+      if (some.length < 2) {
+        out.add((name: b.title, books: [b]));
+      } else if (seen.add(b.series)) {
+        // Another list, as this one is still walked through.
+        out.add((name: b.series, books: Sections.inOrder([...some])));
+      }
+    }
+    if (settings.sort == BookSort.title) {
+      final keys = {for (final g in out) g: sortTitle(g.name)};
+      out.sort((a, b) => keys[a]!.compareTo(keys[b]!));
+    }
+    return out;
+  }
+
   // Loading and signing in
 
   Future<void> load() async {
@@ -312,16 +334,16 @@ class Library extends ChangeNotifier {
           for (final l in v as List) ServerLibrary.fromJson(l as Json),
         ],
       );
-      final all = [
-        for (final s in j['shelves'] as List) Shelf.fromJson(s as Json),
-      ];
+      final all = (j['shelves'] as List).cast<Json>();
       shelves = [
         for (final s in all)
-          if (s.id != _oldWant) s,
+          // Those without a kind were collections, up to version 1.0.20.
+          if (s['kind'] != null) Shelf.fromJson(s),
       ];
-      for (final s in all.where((s) => s.id == _oldWant)) {
+      for (final s in all.where((s) => s['id'] == _oldWant)) {
         // Oldest first, so that the latest stays at the front.
-        for (final (i, id) in s.books.reversed.indexed) {
+        final books = (s['books'] as List).cast<String>();
+        for (final (i, id) in books.reversed.indexed) {
           if (_places[id]?.started ?? false) continue;
           _opinions[id] = Opinion(
             status: ReadStatus.want,
@@ -517,7 +539,7 @@ class Library extends ChangeNotifier {
         _libraries[id] = all;
       }
       unawaited(s.desk.rights().then((_) {}, onError: (_) {}));
-      if (await also('collections', s.shelves) case final theirs?) {
+      if (await also('lists', s.shelves) case final theirs?) {
         shelves = [
           for (final s in shelves)
             if (s.account != id) s,
@@ -1072,83 +1094,6 @@ class Library extends ChangeNotifier {
     if (!await _send(b, () => serverOf(b)!.removeMark(b, m))) {
       _owe('remove', b, m);
     }
-  }
-
-  // Collections
-
-  void _putOn(String shelf, Book b, bool on) {
-    shelves = [
-      for (final s in shelves)
-        s.id == shelf
-            ? s.copyWith(
-                books: [
-                  if (on) b.id,
-                  for (final x in s.books)
-                    if (x != b.id) x,
-                ],
-              )
-            : s,
-    ];
-    _state.soon();
-    notifyListeners();
-  }
-
-  Future<void> putOn(Shelf shelf, Book b, bool on) async {
-    _putOn(shelf.id, b, on);
-    if (shelf.account == null) return;
-    try {
-      await servers[shelf.account]!.putOnShelf(shelf, b, on);
-    } on ServerException {
-      _putOn(shelf.id, b, !on);
-      rethrow;
-    }
-    // Audiobookshelf removes a playlist with its last book.
-    if (shelf.kind == ShelfKind.playlist) {
-      shelves = [
-        for (final s in shelves)
-          if (s.id != shelf.id || s.books.isNotEmpty) s,
-      ];
-      notifyListeners();
-    }
-  }
-
-  /// A new collection on this device, or on the server the books are on.
-  Future<void> addShelf(
-    String name,
-    List<Book> books, {
-    String? account,
-    ShelfKind kind = ShelfKind.collection,
-  }) async {
-    final server = servers[account];
-    final shelf = server == null
-        ? Shelf(id: newId(), name: name, books: [for (final b in books) b.id])
-        : await server.addShelf(name, books, kind: kind);
-    shelves = [...shelves, shelf];
-    _state.soon();
-    notifyListeners();
-  }
-
-  Future<void> renameShelf(Shelf shelf, String name) async {
-    if (shelf.account != null) {
-      await servers[shelf.account]!.renameShelf(shelf, name);
-    }
-    shelves = [
-      for (final s in shelves) s.id == shelf.id ? s.copyWith(name: name) : s,
-    ];
-    _state.soon();
-    notifyListeners();
-  }
-
-  Future<void> removeShelf(Shelf shelf) async {
-    if (shelf.account != null) {
-      await servers[shelf.account]!.removeShelf(shelf);
-    }
-    shelves = [
-      for (final s in shelves)
-        if (s.id != shelf.id) s,
-    ];
-    _state.soon();
-    notifyListeners();
   }
 
   /// Books like this one: what the server says, or else what has the most

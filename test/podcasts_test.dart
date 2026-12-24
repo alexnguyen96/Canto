@@ -236,7 +236,7 @@ void main() {
       };
       expect(some, {3, 0, 2});
       expect(line(), [1, 3, 0, 2], reason: 'the order stays');
-      pods.clearLine();
+      pods.setLine([list[1]]);
       expect(pods.nextAfter(list[1]), isNull);
     });
     test('come from the page when nothing changed', () async {

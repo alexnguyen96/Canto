@@ -249,7 +249,7 @@ class NavRow extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.body,
+                  style: context.label,
                 ),
               ),
               if (count != null) Text('$count', style: context.note),

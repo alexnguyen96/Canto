@@ -173,12 +173,17 @@ void main() {
     disk.files['state'] = jsonEncode({
       'places': <String, Object>{},
       'shelves': [
-        const Shelf(
-          id: 'want',
-          name: 'Want to Read',
-          account: 'device',
-          books: ['x:2', 'x:1'],
-        ),
+        {
+          'id': 'want',
+          'name': 'Want to Read',
+          'books': ['x:2', 'x:1'],
+        },
+        // Collections are gone.
+        {
+          'id': 'c',
+          'name': 'Rainy days',
+          'books': ['x:2'],
+        },
       ],
       'marks': <String, Object>{},
       'unsent': <String>[],

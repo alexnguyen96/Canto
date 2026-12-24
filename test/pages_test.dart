@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:canto/data/sections.dart';
 import 'package:canto/data/settings.dart';
 import 'package:canto/ui/book_page.dart';
+import 'package:canto/ui/episodes.dart' show Handle;
 import 'package:canto/ui/library_page.dart';
 import 'package:canto/ui/discover_page.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/reading_now.dart';
 import 'package:canto/ui/search_page.dart';
 import 'package:canto/ui/settings_page.dart';
+import 'package:canto/ui/theme.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart' hide Skip;
 
@@ -22,7 +25,11 @@ void main() {
     expect(find.text('About This Book'), findsOneWidget);
     await shoot(t, 'page-book');
     await visit(t, const LibraryPage());
-    expect(find.text('Collections'), findsOneWidget);
+    // The ways to look through them stay, without collections made by hand.
+    for (final name in ['Series', 'Authors', 'Genres']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    expect(find.textContaining('ollection'), findsNothing);
     await shoot(t, 'page-books');
     await visit(t, const LibraryPage(audio: true));
     await shoot(t, 'page-audiobooks');
@@ -55,6 +62,68 @@ void main() {
     await end(t);
   });
 
+  testWidgets('sections are chosen in the settings', (t) async {
+    await start(t);
+    await visit(t);
+    unawaited(openSettings(t.element(find.byType(ReadingNow))));
+    await settle(t);
+    await Scrollable.ensureVisible(t.element(find.text('Sections')));
+    await settle(t);
+    await shoot(t, 'settings-sections');
+    for (final (title, first) in [
+      ('Books', 'Continue Reading'),
+      ('Audiobooks', 'Continue Listening'),
+    ]) {
+      await t.tap(find.text(title).hitTestable());
+      await settle(t);
+      expect(find.text(first).hitTestable(), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('Back').hitTestable());
+      await settle(t);
+    }
+    await t.tap(find.text('Reading Now').hitTestable());
+    await settle(t);
+    await shoot(t, 'page-now-sections');
+
+    // The eye hides one, and its handle takes it elsewhere.
+    final s = app.settings, all = Section.forReading;
+    List<Section> rows() => s.arranged('now', all);
+    expect(rows(), all);
+    await t.tap(find.bySemanticsLabel('Hide Up Next in Series'));
+    await settle(t);
+    expect(s.hiddenRows, {'now:next'});
+    await t.timedDrag(
+      find.byType(Handle).at(4),
+      const Offset(0, -52.0 * 4 - 20),
+      const Duration(milliseconds: 600),
+    );
+    await settle(t);
+    await shoot(t, 'page-now-arranged');
+    expect(rows().take(3), [Section.added, Section.reading, Section.listening]);
+    expect(rows().toSet(), all.toSet());
+    expect(rows(), hasLength(all.length));
+    await t.tap(find.text('Done'));
+    await settle(t, 10);
+    t.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+    await settle(t);
+    double top(String name) => t.getTopLeft(find.text(name)).dy;
+    expect(top('Recently Added'), lessThan(top('Continue Reading')));
+    expect(find.text('Up Next in Series'), findsNothing);
+    await shoot(t, 'page-now-in-order');
+
+    // A section that comes with an update has its place after the one before.
+    s.arrange('x', [Section.added, Section.listening]);
+    expect(
+      s.arranged('x', const [
+        Section.reading,
+        Section.listening,
+        Section.next,
+        Section.added,
+      ]),
+      [Section.reading, Section.added, Section.listening, Section.next],
+    );
+    await end(t);
+  });
+
   testWidgets('settings and signing in', (t) async {
     await start(t);
     await visit(t);
@@ -62,6 +131,34 @@ void main() {
     unawaited(openSettings(at));
     await settle(t);
     await shoot(t, 'settings-1');
+
+    // All of it turns dark, the settings too, and fades from one to the other.
+    await t.drag(find.text('Player Colour'), const Offset(0, -400));
+    await settle(t);
+    final sheet = t.element(find.text('Paper Mode'));
+    final old = find.byType(RawImage);
+    final images = old.evaluate().length;
+    expect(sheet.colors.dark, isFalse);
+    await t.tap(find.text('Appearance').last);
+    await settle(t);
+    await t.tap(find.text('Dark'));
+    await t.pump();
+    expect(sheet.colors.dark, isTrue);
+    expect(at.colors.dark, isTrue);
+    expect(old, findsNWidgets(images + 1));
+    await t.pump(const Duration(milliseconds: 200));
+    await shoot(t, 'settings-1-turning');
+    await settle(t);
+    expect(old, findsNWidgets(images));
+    await shoot(t, 'settings-1-dark');
+    await t.tap(find.text('Appearance').last);
+    await settle(t);
+    await t.tap(find.text('Automatic').last);
+    await settle(t);
+    expect(sheet.colors.dark, isFalse);
+    await t.drag(find.text('Paper Mode'), const Offset(0, 500));
+    await settle(t);
+
     await t.tap(find.text('Player Colour'));
     await settle(t);
     await t.tap(find.text('Black'));

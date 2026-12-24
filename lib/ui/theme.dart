@@ -167,6 +167,7 @@ CupertinoThemeData themeOf(Brightness brightness, {bool eink = false}) {
     color: p.ink,
     decoration: TextDecoration.none,
   );
+  final pressed = text.copyWith(fontWeight: FontWeight.w500);
   return CupertinoThemeData(
     brightness: brightness,
     primaryColor: p.ink,
@@ -176,8 +177,8 @@ CupertinoThemeData themeOf(Brightness brightness, {bool eink = false}) {
     textTheme: CupertinoTextThemeData(
       primaryColor: p.ink,
       textStyle: text,
-      actionTextStyle: text,
-      navActionTextStyle: text,
+      actionTextStyle: pressed,
+      navActionTextStyle: pressed,
       navTitleTextStyle: text.copyWith(fontWeight: FontWeight.w600),
       navLargeTitleTextStyle: text.copyWith(
         fontSize: 34,
@@ -210,6 +211,13 @@ extension Type on BuildContext {
 
   TextStyle get body => _base;
   TextStyle get strong => _base.copyWith(fontWeight: FontWeight.w600);
+
+  /// Whatever can be pressed or chosen: rows, buttons, menus and tiles.
+  TextStyle get label => _base.copyWith(
+    fontSize: 16,
+    fontWeight: FontWeight.w500,
+    letterSpacing: -.2,
+  );
   TextStyle get small => _base.copyWith(fontSize: 15, letterSpacing: -.2);
   TextStyle get note =>
       _base.copyWith(fontSize: 13, letterSpacing: -.08, color: colors.dim);
@@ -248,17 +256,22 @@ Color inkOn(Color ground) =>
 /// [ground] itself, or as much darker or lighter as it takes for white or
 /// black to read well on it. Seven to one is the stricter of WCAG's two marks,
 /// and leaves room for quieter texts above the other, 4.5.
-Color readable(Color ground) {
+///
+/// With [apart], what has the colour of [ground] can be told from the result
+/// by that much contrast.
+Color readable(Color ground, {double apart = 1}) {
   final hsl = HSLColor.fromColor(ground);
-  (double, Color) moved(Color ink, double way) {
-    for (var by = 0.0; ; by += .01) {
-      final l = hsl.lightness + way * by;
-      final c = hsl.withLightness(l.clamp(0, 1)).toColor();
-      if (contrast(ink, c) >= 7 || l <= 0 || l >= 1) return (by, c);
+  (double, Color)? dark, light;
+  for (var by = 0.0; by <= 1 && (dark == null || light == null); by += .01) {
+    for (final way in [-1, 1]) {
+      final l = (hsl.lightness + way * by).clamp(0.0, 1.0);
+      final c = hsl.withLightness(l).toColor();
+      if (contrast(c, ground) < apart) continue;
+      if (contrast(_white, c) >= 7) dark ??= (by, c);
+      if (contrast(_black, c) >= 7) light ??= (by, c);
     }
   }
-
-  final dark = moved(_white, -1), light = moved(_black, 1);
+  if (dark == null || light == null) return (dark ?? light)?.$2 ?? _black;
   // Where both are as near, white on dark looks more like the cover.
   return dark.$1 <= light.$1 * 1.4 ? dark.$2 : light.$2;
 }

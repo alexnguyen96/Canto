@@ -79,6 +79,14 @@ String ago(DateTime d) {
 String plural(int n, String one, [String? many]) =>
     n == 1 ? '1 $one' : '$n ${many ?? '${one}s'}';
 
+/// `23:45`, or `11:45 PM` where the clock is not [long].
+String timeOfDay(DateTime d, {required bool long}) {
+  final m = '${d.minute}'.padLeft(2, '0');
+  return long
+      ? '${d.hour}:$m'
+      : '${(d.hour + 11) % 12 + 1}:$m ${d.hour < 12 ? 'AM' : 'PM'}';
+}
+
 /// `1,234`.
 String thousands(int n) =>
     '$n'.replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');

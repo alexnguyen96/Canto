@@ -55,9 +55,10 @@ class PlayerColors {
       case PlayerLook.black:
         return const PlayerColors(black, white);
       case PlayerLook.cover:
-        return cover == null
-            ? PlayerColors(app.paper, app.ink)
-            : PlayerColors(readable(cover), inkOn(readable(cover)));
+        if (cover == null) return PlayerColors(app.paper, app.ink);
+        // Not the very same colour, or nobody could tell where a cover ends.
+        final ground = readable(cover, apart: 1.7);
+        return PlayerColors(ground, inkOn(ground));
       case PlayerLook.blurred:
         return PlayerColors(
           cover == null
@@ -164,7 +165,7 @@ class PlayerGround extends StatelessWidget {
         ? child
         : Stack(
             children: [
-              Positioned.fill(child: _Haze(cover!)),
+              Positioned.fill(child: Haze(cover!)),
               child,
             ],
           ),
@@ -173,18 +174,18 @@ class PlayerGround extends StatelessWidget {
 
 /// A cover out of focus. It is blurred once and kept as a small picture, as
 /// doing it again for every step of a moving player makes the player stutter.
-class _Haze extends StatefulWidget {
-  const _Haze(this.cover);
+class Haze extends StatefulWidget {
+  const Haze(this.cover, {super.key});
   final CoverSource cover;
   @override
-  State<_Haze> createState() => _HazeState();
+  State<Haze> createState() => _HazeState();
 }
 
-class _HazeState extends State<_Haze> {
+class _HazeState extends State<Haze> {
   static const _size = 96.0;
 
-  /// The last one, for the player that opens next.
-  static (CoverSource, ui.Image)? _last;
+  /// The last ones, for the player that opens next and rows that come back.
+  static final _kept = <CoverSource, ui.Image>{};
 
   ui.Image? _image;
   CoverSource? _of;
@@ -196,7 +197,7 @@ class _HazeState extends State<_Haze> {
   }
 
   @override
-  void didUpdateWidget(_Haze oldWidget) {
+  void didUpdateWidget(Haze oldWidget) {
     super.didUpdateWidget(oldWidget);
     unawaited(_find());
   }
@@ -216,15 +217,17 @@ class _HazeState extends State<_Haze> {
     final cover = widget.cover;
     if (cover == _of) return;
     _of = cover;
-    if (_last case (final of, final image) when of == cover) {
+    if (_kept.remove(cover) case final image?) {
+      _kept[cover] = image;
       return _show(image);
     }
     try {
       final bytes = await App.of(context).covers.bytes(cover);
       if (bytes == null) return;
       final image = await _blur(bytes);
-      _last?.$2.dispose();
-      _last = (cover, image);
+      _kept.remove(cover)?.dispose();
+      _kept[cover] = image;
+      if (_kept.length > 24) _kept.remove(_kept.keys.first)?.dispose();
       if (mounted && _of == cover) setState(() => _show(image));
     } catch (_) {
       // The ground alone will do.

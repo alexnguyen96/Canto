@@ -383,24 +383,11 @@ class Audiobookshelf extends BookServer {
 
   @override
   Future<List<Shelf>> shelves() async {
-    final own = await api.get('/api/collections') as Json;
     final lists = await api.get('/api/playlists') as Json;
     return [
-      for (final c in (own['collections'] as List).cast<Json>()) _shelf(c),
       for (final p in (lists['playlists'] as List).cast<Json>()) ?_playlist(p),
     ];
   }
-
-  Shelf _shelf(Json c) => Shelf(
-    id: '${account.id}:${c['id']}',
-    name: c['name'] as String,
-    account: account.id,
-    remote: c['id'] as String,
-    books: [
-      for (final b in (c['books'] as List? ?? const []).cast<Json>())
-        '${account.id}:${b['id']}',
-    ],
-  );
 
   /// Null for a playlist of podcast episodes.
   Shelf? _playlist(Json p) {
@@ -410,54 +397,10 @@ class Audiobookshelf extends BookServer {
       id: '${account.id}:${p['id']}',
       name: p['name'] as String,
       account: account.id,
-      remote: p['id'] as String,
       kind: ShelfKind.playlist,
       books: [for (final i in items) '${account.id}:${i['libraryItemId']}'],
     );
   }
-
-  @override
-  Future<Shelf> addShelf(
-    String name,
-    List<Book> books, {
-    ShelfKind kind = ShelfKind.collection,
-  }) async => kind == ShelfKind.playlist
-      ? _playlist(
-          await api.post('/api/playlists', {
-            'libraryId': books.first.library,
-            'name': name,
-            'items': [
-              for (final b in books) {'libraryItemId': b.remote},
-            ],
-          }) as Json,
-        )!
-      : _shelf(
-          await api.post('/api/collections', {
-            'libraryId': books.first.library,
-            'name': name,
-            'books': [for (final b in books) b.remote],
-          }) as Json,
-        );
-
-  static String _path(Shelf s) => s.kind == ShelfKind.playlist
-      ? '/api/playlists/${s.remote}'
-      : '/api/collections/${s.remote}';
-
-  @override
-  Future<void> putOnShelf(Shelf shelf, Book book, bool on) {
-    final playlist = shelf.kind == ShelfKind.playlist;
-    final path = '${_path(shelf)}/${playlist ? 'item' : 'book'}';
-    return on
-        ? api.post(path, {playlist ? 'libraryItemId' : 'id': book.remote})
-        : api.delete('$path/${book.remote}');
-  }
-
-  @override
-  Future<void> renameShelf(Shelf shelf, String name) =>
-      api.patch(_path(shelf), {'name': name});
-
-  @override
-  Future<void> removeShelf(Shelf shelf) => api.delete(_path(shelf));
 
   // Podcasts
 

@@ -66,7 +66,7 @@ void main() {
           await settle(t);
           expect(find.byType(UpNextPage), findsNothing);
           expect(find.byType(NewReleases), findsOneWidget);
-          await t.tap(find.text('Rainy days').first);
+          await t.tap(find.text('On the train').first);
           await settle(t);
           expect(find.byType(ShelfPage), findsOneWidget);
           await shoot(t, '$label-3-shelf');
@@ -157,8 +157,8 @@ void main() {
     await settle(t);
     await shoot(t, 'paper-4-player');
     await t.tap(find.bySemanticsLabel('Sleep timer'));
-    await t.pump();
-    expect(find.text('After 2 Episodes'), findsOneWidget);
+    await settle(t);
+    expect(find.text('End of Episode'), findsOneWidget);
     await shoot(t, 'paper-5-menu');
     await t.tapAt(const Offset(20, 60));
     await settle(t);

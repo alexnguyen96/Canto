@@ -131,11 +131,16 @@ class PlayerBar extends StatelessWidget {
                   ),
                   const SizedBox(height: 1),
                   ListenableBuilder(
-                    listenable: Listenable.merge([p.skipped, p.offered]),
+                    listenable: Listenable.merge([
+                      p.skipped,
+                      p.offered,
+                      App.of(context).downloads,
+                    ]),
                     builder: (context, _) =>
                         (p.offered.value ?? p.skipped.value) == null
                         ? Text(
                             p.problem ??
+                                (p.loading ? _doing(context, p) : null) ??
                                 (p.chapter != null
                                     ? p.chapter!.title
                                     : now.author),

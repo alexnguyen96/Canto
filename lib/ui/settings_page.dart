@@ -10,13 +10,13 @@ import '../core/models.dart';
 import '../core/text.dart';
 import '../data/settings.dart';
 import '../podcasts/ads/sources.dart';
-import '../podcasts/ahead.dart';
 import '../podcasts/choices.dart';
 import '../servers/api.dart';
 import 'eink.dart';
 import 'keys.dart';
 import 'player.dart';
 import 'pocketcasts_page.dart';
+import 'sections_page.dart';
 import 'servers.dart';
 import 'show_settings.dart' show effectRows, switchNotices;
 import 'theme.dart';
@@ -127,6 +127,21 @@ class _Root extends StatelessWidget {
                 s.notify,
                 (v) => switchNotices(context, v),
                 about: 'For shows that have it on in their settings',
+              ),
+          ],
+        ),
+        Group(
+          title: 'Sections',
+          footer: 'What these pages show, and in which order.',
+          children: [
+            for (final (title, page, all) in [
+              ('Reading Now', 'now', Section.forReading),
+              ('Books', 'books', Section.forBooks),
+              ('Audiobooks', 'audio', Section.forAudio),
+            ])
+              GroupRow(
+                title,
+                onTap: () => push(context, SectionsPage(title, page, all)),
               ),
           ],
         ),
@@ -285,50 +300,26 @@ class _AdsPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) => SheetPage('Ads and Sponsors', [
-        Group(
+        const Group(
           title: 'What is skipped, and when',
-          footer: Ahead.works
-              ? 'For this, Canto fetches the episode faster than it plays, '
-                    'with up to twice its data. An ad in the first seconds may '
-                    'begin before it is found. It works for MP3, which nearly '
-                    'all podcasts are.'
-              : null,
+          footer:
+              'To skip inserted ads, download the full episode first. They are '
+              'different every time, and only all of it tells them apart. This '
+              'works for MP3, which nearly all podcasts are.',
           children: [
-            const _When(
-              'Always',
-              'Sponsors and the rest below, if listeners marked them in '
-                  'SponsorBlock, or the chapters or the transcript name them.',
-              CupertinoIcons.checkmark_circle,
-            ),
             _When(
               'Downloaded',
-              'Inserted ads too. They are different every time, so Canto '
-                  'looks through the file on this device.',
+              'Inserted ads, sponsors and the rest below. If the episode is '
+                  'playing already, it goes on in the file.',
               CupertinoIcons.cloud_download,
             ),
             _When(
               'Streaming',
-              !Ahead.works
-                  ? 'Inserted ads play in a browser. Download the episode to '
-                        'skip them.'
-                  : switch (s.lookAhead) {
-                      LookAhead.always =>
-                        'Inserted ads too, some seconds after the start.',
-                      LookAhead.wifi =>
-                        'Inserted ads too when on Wi-Fi, some seconds after '
-                            'the start. On mobile data they play.',
-                      LookAhead.never =>
-                        'Inserted ads play. Download the episode to skip them.',
-                    },
+              'Sponsors and the rest below, if listeners marked them in '
+                  'SponsorBlock, or the chapters or the transcript name them. '
+                  'Inserted ads play.',
               CupertinoIcons.antenna_radiowaves_left_right,
             ),
-            if (Ahead.works)
-              Pick<LookAhead>(
-                'Skip in Streams',
-                {for (final v in LookAhead.values) v: v.label},
-                s.lookAhead,
-                (v) => s.lookAhead = v,
-              ),
           ],
         ),
         Group(
@@ -402,7 +393,7 @@ class _When extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: context.body),
+              Text(title, style: context.label),
               const SizedBox(height: 2),
               Text(text, style: context.note.copyWith(height: 1.35)),
             ],
@@ -535,6 +526,14 @@ class _PlayingPage extends StatelessWidget {
               (v) => s.tapPlays = v,
               about:
                   'Off, a tap shows the episode and what can be done with it',
+            ),
+            SwitchRow(
+              'Misclick Protection',
+              s.guardsLine,
+              (v) => s.guardsLine = v,
+              about:
+                  'With all of Up Next selected, it cannot be removed, '
+                  'archived or marked as played',
             ),
             SwitchRow(
               'Shuffle',
@@ -743,7 +742,7 @@ class _StoragePage extends StatelessWidget {
         for (final k in d.keys) {
           final cut = k.indexOf(':');
           final kind = k.substring(0, cut), id = k.substring(cut + 1);
-          final title = kind == 'episode' || kind == 'stream'
+          final title = kind == 'episode'
               ? app.podcasts.episode(id)?.title
               : app.library.book(id)?.title;
           // Files opened from the device are the only copy.

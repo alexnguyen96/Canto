@@ -289,27 +289,49 @@ class Selection extends ChangeNotifier {
 
 /// What can be done with the picked ones, at the bottom of the page.
 class SelectionBar extends StatelessWidget {
-  const SelectionBar(this.selection, this.list, {super.key});
+  const SelectionBar(this.selection, this.list, {super.key, this.line = false});
   final Selection selection;
   final List<Episode> list;
 
+  /// The list is Up Next itself, which nobody wants to lose by a slip.
+  final bool line;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: App.of(context).settings,
+    builder: (context, _) => _bar(context),
+  );
+
+  Widget _bar(BuildContext context) {
     final app = App.of(context), pods = app.podcasts, c = context.colors;
     final some = selection.of(list);
+    final locked =
+        line &&
+        app.settings.guardsLine &&
+        list.length > 1 &&
+        some.length == list.length;
     final queued = some.isNotEmpty && some.every((e) => pods.isQueued(e.id));
     void act(VoidCallback what) {
       what();
       selection.stop();
     }
 
-    Widget button(IconData icon, String label, VoidCallback what) => IconTap(
-      icon,
-      label: label,
-      size: 23,
-      color: some.isEmpty ? c.dim : c.ink,
-      onTap: some.isEmpty ? null : () => act(what),
-    );
+    Widget button(
+      IconData icon,
+      String label,
+      VoidCallback what, {
+      bool takes = false,
+    }) {
+      final off = some.isEmpty || takes && locked;
+      return IconTap(
+        icon,
+        label: label,
+        size: 23,
+        color: off ? offInk(c) : c.ink,
+        onTap: off ? null : () => act(what),
+      );
+    }
+
     return Container(
       padding: EdgeInsets.fromLTRB(
         12,
@@ -371,6 +393,7 @@ class SelectionBar extends StatelessWidget {
                   CupertinoIcons.minus_circle,
                   'Remove from Up Next',
                   () => some.forEach(pods.unqueue),
+                  takes: true,
                 ),
               ] else ...[
                 button(
@@ -389,13 +412,16 @@ class SelectionBar extends StatelessWidget {
                 'Download',
                 () => downloadEpisodes(context, some),
               ),
-              button(CupertinoIcons.checkmark_circle, 'Mark as played', () {
-                markPlayed(
+              button(
+                CupertinoIcons.checkmark_circle,
+                'Mark as played',
+                () => markPlayed(
                   context,
                   some,
                   some.any((e) => !pods.state(e.id).played),
-                );
-              }),
+                ),
+                takes: true,
+              ),
               if (!queued)
                 button(CupertinoIcons.archivebox, 'Archive', () {
                   archive(
@@ -412,7 +438,10 @@ class SelectionBar extends StatelessWidget {
                   color: some.isEmpty ? c.dim : c.ink,
                   onTap: some.isEmpty
                       ? null
-                      : () => showMenuAt(context, _more(context, some, act)),
+                      : () => showMenuAt(
+                          context,
+                          _more(context, some, act, locked: locked),
+                        ),
                 ),
               ),
             ],
@@ -425,8 +454,9 @@ class SelectionBar extends StatelessWidget {
   List<MenuItem> _more(
     BuildContext context,
     List<Episode> some,
-    void Function(VoidCallback) act,
-  ) {
+    void Function(VoidCallback) act, {
+    required bool locked,
+  }) {
     final pods = App.of(context).podcasts;
     final star = some.any((e) => !pods.state(e.id).starred);
     return [
@@ -438,7 +468,7 @@ class SelectionBar extends StatelessWidget {
       if (some.every((e) => pods.isQueued(e.id)))
         MenuItem(
           'Archive',
-          () => act(() => archive(context, some, true)),
+          locked ? null : () => act(() => archive(context, some, true)),
           icon: CupertinoIcons.archivebox,
         )
       else if (some.any((e) => pods.isQueued(e.id)))
@@ -450,11 +480,13 @@ class SelectionBar extends StatelessWidget {
       if (some.any((e) => pods.isDownloaded(e.id)))
         MenuItem(
           'Remove Downloads',
-          () => act(() {
-            for (final e in some) {
-              unawaited(pods.removeDownload(e));
-            }
-          }),
+          locked
+              ? null
+              : () => act(() {
+                  for (final e in some) {
+                    unawaited(pods.removeDownload(e));
+                  }
+                }),
           icon: CupertinoIcons.trash,
           destructive: true,
           apart: true,
@@ -547,11 +579,13 @@ class EpisodeTile extends StatelessWidget {
       onLongPress: picking ? null : () => showMenuAt(context, _menu(context)),
       child: _face(context, picking),
     );
-    if (picking) return tile;
-    if (handle != null) return LineSwipe(e, child: tile);
+    // It stays the same row while picking, so that its dot can slide in.
+    if (handle != null) return LineSwipe(e, on: !picking, child: tile);
     final queued = pods.isQueued(e.id);
     return Swipe(
-      right: queued
+      right: picking
+          ? const []
+          : queued
           ? [
               SwipeAction(
                 CupertinoIcons.minus_circle,
@@ -570,16 +604,20 @@ class EpisodeTile extends StatelessWidget {
               }),
             ],
       left: [
-        SwipeAction(
-          s.archived ? CupertinoIcons.tray_arrow_up : CupertinoIcons.archivebox,
-          s.archived ? 'Unarchive' : 'Archive',
-          () => archive(context, [e], !s.archived),
-        ),
-        SwipeAction(
-          s.starred ? CupertinoIcons.star_slash : CupertinoIcons.star,
-          s.starred ? 'Remove star' : 'Star',
-          () => pods.star(e, !s.starred),
-        ),
+        if (!picking) ...[
+          SwipeAction(
+            s.archived
+                ? CupertinoIcons.tray_arrow_up
+                : CupertinoIcons.archivebox,
+            s.archived ? 'Unarchive' : 'Archive',
+            () => archive(context, [e], !s.archived),
+          ),
+          SwipeAction(
+            s.starred ? CupertinoIcons.star_slash : CupertinoIcons.star,
+            s.starred ? 'Remove star' : 'Star',
+            () => pods.star(e, !s.starred),
+          ),
+        ],
       ],
       child: tile,
     );
@@ -610,86 +648,82 @@ class EpisodeTile extends StatelessWidget {
       if (s.played) CupertinoIcons.checkmark_alt,
     ];
     return Container(
-      padding: EdgeInsets.fromLTRB(20, 12, handle == null ? 10 : 4, 12),
+      padding: EdgeInsets.fromLTRB(0, 12, handle == null ? 10 : 4, 12),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.hair, width: .5)),
       ),
-      child: Row(
-        children: [
-          if (picking)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Icon(
-                selection!.has(e)
-                    ? CupertinoIcons.checkmark_circle_fill
-                    : CupertinoIcons.circle,
-                size: 23,
-                color: selection!.has(e) ? c.ink : c.dim,
-              ),
-            ),
-          if (art) ...[
-            SizedBox(
-              width: 56,
-              height: 56,
-              child: CoverView(
-                pods.art(show, e),
-                title: show?.title ?? e.title,
-                square: true,
-                shadow: false,
-              ),
-            ),
-            const SizedBox(width: 14),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  art ? show?.title ?? line : line,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.note,
-                ),
-                Text(
-                  e.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.strong.copyWith(
-                    fontSize: 15.5,
-                    height: 1.25,
-                    color: spent ? c.dim : c.ink,
-                  ),
-                ),
-                if (state != null || signs.isNotEmpty)
-                  Row(
-                    children: [
-                      if (state != null) ...[
-                        Flexible(
-                          child: Text(
-                            state,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.note,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      for (final icon in signs)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 5, top: 1),
-                          child: Icon(icon, size: 13, color: c.dim),
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-          if (!picking) ...[
+      child: PickSlide(
+        on: picking,
+        picked: selection?.has(e) ?? false,
+        leaves: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             if (context.isWide && onDesk) _Beside(e, menu: _menu),
             PlayDot(e, from: from),
+            ?handle,
           ],
-          ?handle,
-        ],
+        ),
+        child: Row(
+          children: [
+            if (art) ...[
+              SizedBox(
+                width: 56,
+                height: 56,
+                child: CoverView(
+                  pods.art(show, e),
+                  title: show?.title ?? e.title,
+                  square: true,
+                  shadow: false,
+                ),
+              ),
+              const SizedBox(width: 14),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    art ? show?.title ?? line : line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.note,
+                  ),
+                  Text(
+                    e.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.strong.copyWith(
+                      fontSize: 15.5,
+                      height: 1.25,
+                      color: spent ? c.dim : c.ink,
+                    ),
+                  ),
+                  if (state != null || signs.isNotEmpty)
+                    Row(
+                      children: [
+                        if (state != null) ...[
+                          Flexible(
+                            child: Text(
+                              state,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.note,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        for (final icon in signs)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 5, top: 1),
+                            child: Icon(icon, size: 13, color: c.dim),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -698,13 +732,20 @@ class EpisodeTile extends StatelessWidget {
 /// A row of Up Next: to the right it goes to the top, or further to the bottom,
 /// and to the left out of the line.
 class LineSwipe extends StatelessWidget {
-  const LineSwipe(this.episode, {super.key, required this.child});
+  const LineSwipe(
+    this.episode, {
+    super.key,
+    this.on = true,
+    required this.child,
+  });
   final Episode episode;
+  final bool on;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final pods = App.of(context).podcasts;
+    if (!on) return Swipe(child: child);
     return Swipe(
       right: [
         SwipeAction(
@@ -830,8 +871,7 @@ class EpisodeSliver extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) =>
-      onMove == null || (selection?.on ?? false)
+  Widget build(BuildContext context) => onMove == null
       ? SliverList.builder(
           itemCount: list.length,
           itemBuilder: (_, i) => _tile(i),

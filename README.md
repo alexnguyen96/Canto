@@ -12,24 +12,25 @@ under [AGPL-3.0-only](LICENSE).
 
 - **Everything your servers have.** Continue, up next in series, want to read,
   recently added, discover, read again and more, in **Reading Now**, **Books** and
-  **Audiobooks**. Your collections, smart scopes and playlists are right there. Look
-  at all servers together, at one, or at one of its libraries.
+  **Audiobooks**. Choose what each page shows, and in which order, under
+  **Settings, Sections**. Your smart scopes and playlists are there too. Look at
+  all servers together, at one, or at one of its libraries.
 - **Player in one colour.** White, black, the colour of the cover, or whichever
   suits the light or dark appearance. A blurred cover is there too. Change it
   under **Settings, Player Colour**. Text stays easy to read on every cover. Scroll
-  up in the player for the chapters, and to share or download.
-  Tap the names to go to the episode, the podcast, the book or its author.
+  up in the player for the chapters. Tap a name to go to the episode, the podcast,
+  the book or its author.
 - **Reading.** Pages that curl under your finger, as in Books. Two pages side by
   side on wide screens, scrolling if you prefer, a choice of fonts, highlights and
   notes, bookmarks and search. Opens EPUB, PDF and CBZ, also from your device.
-- **Listening.** Chapters, bookmarks, speed, sleep timer, a history of places to get
-  back to, skips from 5 to 60 seconds, and controls on the lock screen and
+- **Listening.** Chapters, bookmarks, speed, a sleep timer for any time or until
+  the end of a chapter, a history of places to get back to, skips from 5 to 60 seconds, and controls on the lock screen and
   headphones.
 - **Podcasts.** Any RSS feed, shows from Audiobookshelf, or your Pocket Casts
   account, with Up Next, transcripts and downloads. Drag Up Next into order,
   swipe an episode to the top, the bottom or away, tap it for its details, or hold
-  it to play it. Ads and sponsors can be passed over while playing; see
-  [Podcasts](#podcasts).
+  it to play it. **Choose** over the chapters says which of them play. Ads and
+  sponsors can be passed over while playing; see [Podcasts](#podcasts).
 - **Offline.** Downloads read and play without a connection, and places are sent
   when it is back.
 - **Paper Mode.** Plain black on white without movement, for e-ink screens. Lists
@@ -151,7 +152,7 @@ book that is on two of them appears once.
 
 | | BookOrbit | Audiobookshelf |
 |---|---|---|
-| Books, audiobooks, series, authors, collections | ✓ | ✓ |
+| Books, audiobooks, series, authors | ✓ | ✓ |
 | Reading and listening place | ✓ | ✓ |
 | Separate places for a book and its audiobook | ✓ | ✓ |
 | Status | All eight | Finished and put aside, the rest on the device |
@@ -193,15 +194,11 @@ something else. Every skip is listed on the episode's page.
 | | Streaming | Downloaded |
 |---|---|---|
 | Sponsors, promotions, intros and the like, from SponsorBlock, chapters and transcripts | ✓ | ✓ |
-| Inserted ads, which are different every time | On Wi-Fi, not in a browser | ✓ |
+| Inserted ads, which are different every time | | ✓ |
 
-While streaming, Canto fetches the episode faster than it plays and looks through
-what has arrived, so breaks further in are usually found well before you reach them.
-An ad in the first seconds may begin before it is found. With a second copy to
-compare, this takes up to twice the data of the whole episode. Choose **Always**,
-**On Wi-Fi** or **Never** under **Settings, Ads and Sponsors**. The last three
-episodes stay on the device until they are played, and tapping **Download** keeps
-one without fetching it again.
+Inserted ads can only be told apart in the full episode, so it has to be downloaded
+first: tap **Download to Skip Ads** on its page or in the player. If it is playing
+already, it goes on in the file as soon as that is ready.
 
 Under **Settings, Ads and Sponsors** you choose for each kind whether to skip it, to
 be asked, to only see it on the bar, or to play it. SponsorBlock knows episodes by

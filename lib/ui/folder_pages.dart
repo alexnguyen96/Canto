@@ -230,7 +230,7 @@ class _ArrangeState extends State<_Arrange> {
                       x is Show ? x.title : (x as Folder).name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: context.body,
+                      style: context.label,
                     ),
                   ),
                   Handle(i),
@@ -274,7 +274,7 @@ class CheckRow extends StatelessWidget {
               show.title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: context.body,
+              style: context.label,
             ),
           ),
           Icon(

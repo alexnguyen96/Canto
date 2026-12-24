@@ -1,9 +1,15 @@
+import 'dart:async';
+
 import 'package:canto/podcasts/choices.dart';
+import 'package:canto/podcasts/models.dart';
 import 'package:canto/ui/episode_lists.dart';
 import 'package:canto/ui/episodes.dart';
 import 'package:canto/ui/folder_pages.dart';
+import 'package:canto/ui/player_sheets.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/podcasts_page.dart';
+import 'package:canto/ui/reading_now.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart' hide Skip;
 
 import 'screens.dart';
@@ -88,6 +94,132 @@ void main() {
     await settle(t);
     expect(pods.state(list[0].id).played, isTrue);
     expect(find.text('Nothing here'), findsOneWidget);
+    await end(t);
+  });
+
+  testWidgets('picking episodes leaves the list where it is', (t) async {
+    await start(t, size: const Size(390, 520));
+    final pods = app.podcasts, all = [...fresh];
+    pods.queueAll(all, 'last');
+    final dots = find.byIcon(CupertinoIcons.circle);
+
+    // With all of it picked, a slip cannot take Up Next away.
+    Future<void> guarded(String name) async {
+      final line = [for (final e in pods.upNext) e.id];
+      Future<void> press(String label) async {
+        await t.tap(find.bySemanticsLabel(label).hitTestable().last);
+        await settle(t);
+      }
+
+      Future<void> tryAll() async {
+        await press('Remove from Up Next');
+        await press('Mark as played');
+        await press('More');
+        await shoot(t, 'select-$name-4-all');
+        await t.tap(find.text('Archive'));
+        await settle(t);
+      }
+
+      await t.tap(find.text('Select All'));
+      await settle(t);
+      await tryAll();
+      expect(find.text('Archive'), findsOneWidget, reason: 'still open');
+      expect([for (final e in pods.upNext) e.id], line);
+      expect(all.where((e) => pods.state(e.id).archived), isEmpty);
+      await t.tapAt(const Offset(5, 5));
+      await settle(t);
+      await t.tap(find.text('Select None'));
+      await settle(t);
+    }
+
+    // [row] finds the rows of the list on the screen, [frame] what holds it.
+    Future<void> check(String name, Finder row, Finder frame) async {
+      final view = find.descendant(
+        of: frame,
+        matching: find.byType(Scrollable),
+      );
+      double at() => t.state<ScrollableState>(view.first).position.pixels;
+      await t.drag(view.first, const Offset(0, -260));
+      await settle(t);
+      final before = at();
+      expect(before, greaterThan(100), reason: name);
+      Finder titleOf(Episode e) => find.descendant(
+        of: find.byKey(ValueKey(e.id)),
+        matching: find.text(e.title),
+      );
+      final seen = [
+        for (final e in all)
+          if (titleOf(e).hitTestable().evaluate().isNotEmpty) e,
+      ][1];
+      Offset now() => t.getTopLeft(titleOf(seen));
+      final place = now();
+
+      await t.tap(find.bySemanticsLabel('More').hitTestable().last);
+      await settle(t);
+      expect(find.textContaining('Clear'), findsNothing);
+      await shoot(t, 'select-$name-1-menu');
+      await t.tap(find.text('Select Episodes'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 60));
+      // On their way, from beyond the left edge.
+      final dx = t.getTopLeft(dots.hitTestable().first).dx;
+      expect(dx, lessThan(20), reason: name);
+      final aside = now().dx - place.dx;
+      expect(aside, inExclusiveRange(0, 35), reason: name);
+      await shoot(t, 'select-$name-2-sliding');
+      await settle(t);
+      expect(t.getTopLeft(dots.hitTestable().first).dx, moreOrLessEquals(20));
+      expect(at(), before, reason: name);
+      expect(now(), place + const Offset(35, 0), reason: name);
+      await t.tap(row.hitTestable().at(1));
+      await settle(t);
+      expect(find.text('1 selected'), findsOneWidget);
+      await shoot(t, 'select-$name-3-picked');
+      if (name != 'new') await guarded(name);
+      await t.tap(find.text('Done').hitTestable().last);
+      await settle(t);
+      expect(dots, findsNothing);
+      expect(at(), before, reason: name);
+      expect(now(), place, reason: name);
+    }
+
+    await visit(t, const UpNextPage());
+    await check('page', find.byType(EpisodeTile), find.byType(UpNextPage));
+    await visit(t, const NewReleases());
+    await check('new', find.byType(EpisodeTile), find.byType(NewReleases));
+
+    await visit(t);
+    await t.runAsync(() => app.player.playEpisode(all.first));
+    await settle(t);
+    unawaited(
+      openContents(t.element(find.byType(ReadingNow)), app.player, tab: 'next'),
+    );
+    await settle(t, 10);
+    await check(
+      'player',
+      find.byType(NextRow),
+      find.ancestor(
+        of: find.byType(NextSliver),
+        matching: find.byType(CustomScrollView),
+      ),
+    );
+
+    // Switched off in the settings, it is as with any list.
+    app.settings.guardsLine = false;
+    await visit(t, const UpNextPage());
+    await t.tap(find.bySemanticsLabel('More').hitTestable().last);
+    await settle(t);
+    await t.tap(find.text('Select Episodes'));
+    await settle(t);
+    await t.tap(find.text('Select All'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Remove from Up Next').hitTestable());
+    await settle(t);
+    expect(
+      [for (final e in pods.upNext) e.id],
+      [all.first.id],
+      reason: 'plays',
+    );
     await end(t);
   });
 }

@@ -174,11 +174,11 @@ class BookOrbit extends BookServer {
 
   Book _book(Json c) {
     Json? text;
-    var audio = false;
+    String? sound;
     for (final f in (c['files'] as List? ?? const []).cast<Json>()) {
       final format = (f['format'] as String? ?? '').toLowerCase();
       if (f['role'] != 'content' && f['role'] != 'primary') continue;
-      if (_audio.contains(format)) audio = true;
+      if (_audio.contains(format)) sound ??= format;
       if (!_reads.contains(format)) continue;
       // Its own apps open the primary file, and keep the place in that one.
       if (text == null || _rank(f) < _rank(text)) text = f;
@@ -201,7 +201,8 @@ class BookOrbit extends BookServer {
       language: c['language'] as String? ?? '',
       format: (text?['format'] as String?)?.toLowerCase(),
       file: text == null ? null : '${text['id']}',
-      audio: audio,
+      audio: sound != null,
+      sound: sound ?? '',
       size: (text?['sizeBytes'] as num?)?.toInt() ?? 0,
       cover: c['hasCover'] == true ? '${c['coverVersion'] ?? 0}' : null,
       added: DateTime.tryParse(c['addedAt'] as String? ?? '') ?? DateTime(2000),
@@ -453,20 +454,7 @@ class BookOrbit extends BookServer {
 
   @override
   Future<List<Shelf>> shelves() async {
-    final own = (await api.get('/collections') as List).cast<Json>();
     final smart = (await api.get('/smart-scopes') as List).cast<Json>();
-    final books = <Json, List<String>>{for (final c in own) c: []};
-    await aFew(own, (c) async {
-      for (var page = 0; ; page++) {
-        final j = await api.get('/collections/${c['id']}/books', {
-          'page': page,
-          'size': 100,
-        }) as Json;
-        final items = (j['items'] as List).cast<Json>();
-        books[c]!.addAll(items.map((b) => '${account.id}:${b['id']}'));
-        if (items.length < 100) break;
-      }
-    });
     final found = <Json, List<String>>{for (final c in smart) c: []};
     await aFew(smart, (c) async {
       // A scope can hold the whole library. Its first thousand will do.
@@ -480,63 +468,16 @@ class BookOrbit extends BookServer {
       }
     });
     return [
-      for (final c in own) _shelf(c, books[c]!),
       for (final c in smart)
         Shelf(
           id: '${account.id}:smart-${c['id']}',
           name: c['name'] as String,
           account: account.id,
-          remote: '${c['id']}',
           books: found[c]!,
           kind: ShelfKind.smart,
         ),
     ];
   }
-
-  Shelf _shelf(Json c, List<String> books) => Shelf(
-    id: '${account.id}:${c['id']}',
-    name: c['name'] as String,
-    account: account.id,
-    remote: '${c['id']}',
-    books: books,
-  );
-
-  /// BookOrbit has no playlists: its collections are already one person's.
-  @override
-  Future<Shelf> addShelf(
-    String name,
-    List<Book> books, {
-    ShelfKind kind = ShelfKind.collection,
-  }) async {
-    final c = await api.post('/collections', {
-      'name': name,
-      'icon': 'library',
-    }) as Json;
-    final shelf = _shelf(c, [for (final b in books) b.id]);
-    if (books.isNotEmpty) {
-      await api.post('/collections/${c['id']}/books', {
-        'bookIds': [for (final b in books) int.parse(b.remote)],
-      });
-    }
-    return shelf;
-  }
-
-  @override
-  Future<void> putOnShelf(Shelf shelf, Book book, bool on) => api.send(
-    on ? 'POST' : 'DELETE',
-    '/collections/${shelf.remote}/books',
-    body: {
-      'bookIds': [int.parse(book.remote)],
-    },
-  );
-
-  @override
-  Future<void> renameShelf(Shelf shelf, String name) =>
-      api.patch('/collections/${shelf.remote}', {'name': name});
-
-  @override
-  Future<void> removeShelf(Shelf shelf) =>
-      api.delete('/collections/${shelf.remote}');
 }
 
 /// BookOrbit wants every save to name the state it follows, so that two devices

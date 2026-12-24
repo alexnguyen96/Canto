@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import '../podcasts/ads/sponsor.dart' show Cue;
 import '../podcasts/choices.dart';
 import '../podcasts/models.dart';
 import '../podcasts/podcasts.dart';
+import 'chapters.dart';
 import 'episode_lists.dart' show lineMenu;
 import 'episodes.dart';
 import 'paint.dart';
@@ -186,7 +188,7 @@ class _Contents extends StatelessWidget {
         Container(height: .5, color: c.faint),
         Expanded(
           child: switch (tab) {
-            'chapters' => _Chapters(p, c),
+            'chapters' => ChapterList(p, c),
             'marks' => _Marks(p, c),
             'before' => _Before(p, c),
             'words' => TranscriptView(p, c),
@@ -273,121 +275,318 @@ class _Effects extends StatelessWidget {
   }
 }
 
-class _Line extends StatelessWidget {
-  const _Line(
+/// When to stop, as Pocket Casts asks for it: some times, and the end of so many
+/// episodes or chapters.
+Future<void> openSleep(BuildContext context, Player p) =>
+    showPlayerSheet(context, p, (context, c) => _Sleep(p, c), height: .62);
+
+class _Sleep extends StatefulWidget {
+  const _Sleep(this.player, this.c);
+  final Player player;
+  final PlayerColors c;
+  @override
+  State<_Sleep> createState() => _SleepState();
+}
+
+class _SleepState extends State<_Sleep> {
+  static const _most = 20, _fixed = [5, 15, 30, 60];
+
+  /// The wheel is up, and stands at this.
+  Duration? _wheel;
+  late int _episodes = _now(widget.player.sleep?.episodes);
+  late int _chapters = _now(widget.player.sleep?.chapters);
+
+  /// As many as are left of those that were asked for.
+  int _now(int? n) => (n ?? 0) > 0 ? math.max(1, widget.player.sleepIn) : 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.player, on = p.sleep;
+    final left = p.chapters.length - math.max<int>(0, p.chapterIndex);
+    void start(SleepTimer t) {
+      p.setSleep(t);
+      Navigator.pop(context);
+    }
+
+    final own = (on?.minutes ?? 0) > 0 && !_fixed.contains(on!.minutes);
+    return AnimatedSwitcher(
+      duration: Duration(milliseconds: widget.c.eink ? 0 : 220),
+      child: _wheel == null ? _list(on, own, left, start) : _turn(start),
+    );
+  }
+
+  /// Any time at all, on a wheel. Paper is too slow for one, and asks.
+  Future<void> _custom(void Function(SleepTimer) start) async {
+    final s = widget.player.settings;
+    if (!widget.c.eink) {
+      return setState(() => _wheel = Duration(minutes: s.sleepFor));
+    }
+    final n = int.tryParse(
+      await ask(
+            context,
+            'Minutes',
+            text: '${s.sleepFor}',
+            action: 'Start',
+            number: true,
+          ) ??
+          '',
+    );
+    if (n == null || n < 1 || n >= 24 * 60 || !mounted) return;
+    start(SleepTimer.minutes(s.sleepFor = n));
+  }
+
+  Widget _turn(void Function(SleepTimer) start) {
+    final c = widget.c, wheel = _wheel!, minutes = wheel.inMinutes;
+    return Column(
+      key: const ValueKey('wheel'),
+      children: [
+        SheetBar(
+          'Custom',
+          leading: IconTap(
+            CupertinoIcons.chevron_back,
+            label: 'Back',
+            color: c.ink,
+            onTap: () => setState(() => _wheel = null),
+          ),
+        ),
+        const Spacer(),
+        CupertinoTheme(
+          data: CupertinoTheme.of(context).copyWith(
+            textTheme: CupertinoTheme.of(context).textTheme.copyWith(
+              pickerTextStyle: context.body.copyWith(
+                fontSize: 21,
+                color: c.ink,
+              ),
+            ),
+          ),
+          child: CupertinoTimerPicker(
+            mode: CupertinoTimerPickerMode.hm,
+            initialTimerDuration: wheel,
+            onTimerDurationChanged: (d) => setState(() => _wheel = d),
+          ),
+        ),
+        const Spacer(),
+        Text(
+          minutes == 0
+              ? ' '
+              : 'Stops at ${timeOfDay(DateTime.now().add(wheel), long: MediaQuery.alwaysUse24HourFormatOf(context))}',
+          style: context.small.copyWith(color: c.dim),
+        ),
+        SafeArea(
+          top: false,
+          minimum: const EdgeInsets.only(bottom: 20),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            child: PillButton(
+              'Start',
+              wide: true,
+              onTap: minutes == 0
+                  ? null
+                  : () => start(
+                      SleepTimer.minutes(
+                        widget.player.settings.sleepFor = minutes,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _list(
+    SleepTimer? on,
+    bool own,
+    int left,
+    void Function(SleepTimer) start,
+  ) {
+    final p = widget.player;
+    return Column(
+      key: const ValueKey('list'),
+      children: [
+        SheetBar(
+          'Sleep Timer',
+          leading: on == null
+              ? null
+              : Tap(
+                  minSize: 44,
+                  onTap: () {
+                    p.setSleep(null);
+                    Navigator.pop(context);
+                  },
+                  child: Text('Turn Off', style: context.label),
+                ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 30),
+            children: [
+              for (final m in _fixed)
+                _row(
+                  m == 60 ? '1 hour' : '$m minutes',
+                  on?.minutes == m,
+                  () => start(SleepTimer.minutes(m)),
+                  trailing: on?.minutes == m ? _time() : null,
+                ),
+              _row(
+                own ? 'Custom, ${span(on!.minutes * 60)}' : 'Custom…',
+                own,
+                () => unawaited(_custom(start)),
+                trailing: own
+                    ? _time()
+                    : Icon(
+                        CupertinoIcons.chevron_forward,
+                        size: 17,
+                        color: widget.c.dim,
+                      ),
+              ),
+              if (p.isPodcast)
+                _count(
+                  'episodes',
+                  _episodes,
+                  _most,
+                  (on?.episodes ?? 0) > 0,
+                  SleepTimer.episodes,
+                  (n) => _episodes = n,
+                  start,
+                )
+              else
+                _row(
+                  'End of Book',
+                  (on?.episodes ?? 0) > 0,
+                  () => start(const SleepTimer.episodes(1)),
+                ),
+              if (p.chapters.length > 1)
+                _count(
+                  'chapters',
+                  math.min(_chapters, left),
+                  left,
+                  (on?.chapters ?? 0) > 0,
+                  SleepTimer.chapters,
+                  (n) => _chapters = n,
+                  start,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _time() => ValueListenableBuilder(
+    valueListenable: widget.player.shown,
+    builder: (context, _, _) => Text(
+      clock((widget.player.sleepLeft?.inSeconds ?? 0).toDouble()),
+      style: context.small.copyWith(
+        color: widget.c.dim,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    ),
+  );
+
+  Widget _count(
+    String what,
+    int n,
+    int most,
+    bool on,
+    SleepTimer Function(int) timer,
+    void Function(int) keep,
+    void Function(SleepTimer) start,
+  ) {
+    void set(int to) {
+      setState(() => keep(to));
+      if (on) widget.player.setSleep(timer(to));
+    }
+
+    Widget step(IconData icon, String label, VoidCallback? act) => IconTap(
+      icon,
+      label: '$label $what',
+      size: 28,
+      color: act == null ? widget.c.ink.withValues(alpha: .3) : widget.c.ink,
+      // Beside the row's own tap, which starts it.
+      onTap: act ?? () {},
+    );
+    return _row(
+      timer(n).label,
+      on,
+      () => start(timer(n)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          step(
+            CupertinoIcons.minus_circle,
+            'Fewer',
+            n > 1 ? () => set(n - 1) : null,
+          ),
+          const SizedBox(width: 6),
+          step(
+            CupertinoIcons.plus_circle,
+            'More',
+            n < most ? () => set(n + 1) : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(String title, bool on, VoidCallback onTap, {Widget? trailing}) =>
+      Tap(
+        onTap: onTap,
+        child: Container(
+          height: 58,
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: widget.c.faint, width: .5),
+            ),
+          ),
+          child: Row(
+            children: [
+              Text(title, style: context.label.copyWith(color: widget.c.ink)),
+              if (on) ...[
+                const SizedBox(width: 8),
+                Icon(CupertinoIcons.checkmark, size: 17, color: widget.c.ink),
+              ],
+              const Spacer(),
+              ?trailing,
+            ],
+          ),
+        ),
+      );
+}
+
+/// A row of a list in the player.
+class PlayerLine extends StatelessWidget {
+  const PlayerLine(
     this.c, {
+    super.key,
     required this.child,
     required this.onTap,
+    this.onLongPress,
     this.side = 20,
+    this.start,
   });
   final double side;
+
+  /// The left edge, where the row does not leave the same as at the right.
+  final double? start;
   final PlayerColors c;
   final Widget child;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
+    onLongPress: onLongPress,
     child: Container(
-      padding: EdgeInsets.symmetric(horizontal: side, vertical: 13),
+      padding: EdgeInsets.fromLTRB(start ?? side, 13, side, 13),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.faint, width: .5)),
       ),
       child: child,
     ),
   );
-}
-
-class _Chapters extends StatefulWidget {
-  const _Chapters(this.player, this.c);
-  final Player player;
-  final PlayerColors c;
-  @override
-  State<_Chapters> createState() => _ChaptersState();
-}
-
-class _ChaptersState extends State<_Chapters> {
-  late final _scroll = ScrollController(
-    initialScrollOffset:
-        (widget.player.chapterIndex - 3).clamp(0, 1 << 20) * ChapterRow.height,
-  );
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.player, c = widget.c;
-    if (p.chapters.isEmpty) {
-      return _Nothing(c, 'This recording has no chapters.');
-    }
-    return ListView.builder(
-      controller: _scroll,
-      itemExtent: ChapterRow.height,
-      padding: const EdgeInsets.only(bottom: 40),
-      itemCount: p.chapters.length,
-      itemBuilder: (context, i) => ChapterRow(p, c, i),
-    );
-  }
-}
-
-class ChapterRow extends StatelessWidget {
-  const ChapterRow(
-    this.player,
-    this.c,
-    this.index, {
-    super.key,
-    this.side = 20,
-  });
-  final Player player;
-  final PlayerColors c;
-  final int index;
-  final double side;
-  static const height = 48.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = player, i = index, now = p.chapterIndex, choose = p.isPodcast;
-    final ch = p.chapters[i], wanted = p.wantsChapter(i);
-    return _Line(
-      c,
-      side: side,
-      onTap: () => p.seek(ch.start + .01),
-      child: Row(
-        children: [
-          if (choose)
-            Tap(
-              label: wanted ? 'Leave out' : 'Play it too',
-              padding: const EdgeInsets.only(right: 12),
-              onTap: () => p.wantChapter(i, !wanted),
-              child: Icon(
-                wanted
-                    ? CupertinoIcons.checkmark_circle_fill
-                    : CupertinoIcons.circle,
-                size: 20,
-                color: wanted ? c.ink : c.dim,
-              ),
-            ),
-          Expanded(
-            child: Text(
-              ch.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: (i == now ? context.strong : context.body).copyWith(
-                color: i < now || !wanted ? c.dim : c.ink,
-                decoration: wanted ? null : TextDecoration.lineThrough,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(clock(ch.length), style: context.note.copyWith(color: c.dim)),
-        ],
-      ),
-    );
-  }
 }
 
 /// A place in what plays, with when it was made or left.
@@ -408,7 +607,7 @@ class _PlaceRow extends StatelessWidget {
   final List<MenuItem> Function()? menu;
 
   @override
-  Widget build(BuildContext context) => _Line(
+  Widget build(BuildContext context) => PlayerLine(
     c,
     onTap: () => player.seek(at),
     child: Row(
@@ -417,7 +616,7 @@ class _PlaceRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: context.body.copyWith(color: c.ink)),
+              Text(title, style: context.label.copyWith(color: c.ink)),
               Text(
                 '${clock(at)}, $when',
                 style: context.note.copyWith(color: c.dim),
@@ -441,7 +640,7 @@ class _Before extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = player;
     if (p.jumps.isEmpty) {
-      return _Nothing(
+      return NothingHere(
         c,
         'After a jump, the place you left is listed here, to get back to it.',
       );
@@ -498,7 +697,7 @@ class _Marks extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 40),
       children: [
-        _Line(
+        PlayerLine(
           c,
           onTap: () => markHere(context, player),
           child: Row(
@@ -507,7 +706,7 @@ class _Marks extends StatelessWidget {
               const SizedBox(width: 10),
               Text(
                 'Add a bookmark here',
-                style: context.body.copyWith(color: c.ink),
+                style: context.label.copyWith(color: c.ink),
               ),
             ],
           ),
@@ -560,7 +759,7 @@ class _NotesState extends State<_Notes> {
   Widget build(BuildContext context) {
     final text = _text, c = widget.c;
     if (text == null) return const Waiting();
-    if (text.isEmpty) return _Nothing(c, 'This episode has no notes.');
+    if (text.isEmpty) return NothingHere(c, 'This episode has no notes.');
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 60),
       child: SizedBox(
@@ -593,7 +792,7 @@ class _UpNextState extends State<_UpNext> {
     final pods = App.of(context).podcasts, c = widget.c;
     final line = NextSliver.lineOf(pods, widget.player);
     if (line.isEmpty) {
-      return _Nothing(c, 'Episodes you add play after this one.');
+      return NothingHere(c, 'Episodes you add play after this one.');
     }
     return Column(
       children: [
@@ -657,15 +856,13 @@ class NextSliver extends StatelessWidget {
           key: ValueKey(line[i].id),
           selection: selection,
         );
-        return selection.on
-            ? SliverList.builder(itemCount: line.length, itemBuilder: row)
-            : SliverReorderableList(
-                itemCount: line.length,
-                onReorderItem: (a, b) => pods.move(a + before, b + before),
-                proxyDecorator: (child, _, _) =>
-                    ColoredBox(color: c.ground, child: child),
-                itemBuilder: row,
-              );
+        return SliverReorderableList(
+          itemCount: line.length,
+          onReorderItem: (a, b) => pods.move(a + before, b + before),
+          proxyDecorator: (child, _, _) =>
+              ColoredBox(color: c.ground, child: child),
+          itemBuilder: row,
+        );
       },
     );
   }
@@ -681,9 +878,11 @@ class NextBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: selection,
-    builder: (context, _) => selection.on
-        ? Tinted(c.palette, child: SelectionBar(selection, line))
-        : const SizedBox(width: double.infinity),
+    builder: (context, _) => Rising(
+      selection.on
+          ? Tinted(c.palette, child: SelectionBar(selection, line, line: true))
+          : null,
+    ),
   );
 }
 
@@ -725,21 +924,22 @@ class NextRow extends StatelessWidget {
           icon: CupertinoIcons.arrow_down_to_line,
         ),
     ];
-    if (selection.on) {
-      return Tap(
-        onTap: () => selection.toggle(e),
-        onLongPress: () => showMenuAt(context, around()),
-        child: _face(context, app, e),
-      );
-    }
+    // It stays the same row while picking, so that its dot can slide in.
     return Tinted(
       c.palette,
       child: LineSwipe(
         e,
+        on: !selection.on,
         child: Tap(
-          onTap: () => taps.tapPlays ? play() : open(),
+          onTap: () => selection.on
+              ? selection.toggle(e)
+              : taps.tapPlays
+              ? play()
+              : open(),
           // The other button of a mouse is for menus.
-          onLongPress: onDesk
+          onLongPress: selection.on
+              ? () => showMenuAt(context, around())
+              : onDesk
               ? () => showMenuAt(context, [
                   MenuItem('Play Now', play, icon: CupertinoIcons.play),
                   MenuItem(
@@ -760,89 +960,89 @@ class NextRow extends StatelessWidget {
   }
 
   Widget _face(BuildContext context, Services app, Episode e) {
-    final pods = app.podcasts, show = pods.show(e.show), picking = selection.on;
+    final pods = app.podcasts, show = pods.show(e.show);
     final signs = [
       if (pods.state(e.id).starred) CupertinoIcons.star_fill,
       if (pods.isDownloaded(e.id)) CupertinoIcons.arrow_down_circle_fill,
     ];
     return Container(
-      padding: EdgeInsets.fromLTRB(20, 9, picking ? 20 : 9, 9),
+      padding: const EdgeInsets.fromLTRB(0, 9, 9, 9),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.faint, width: .5)),
       ),
-      child: Row(
-        children: [
-          if (picking)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Icon(
-                selection.has(e)
-                    ? CupertinoIcons.checkmark_circle_fill
-                    : CupertinoIcons.circle,
-                size: 23,
-                color: selection.has(e) ? c.ink : c.dim,
+      child: PickSlide(
+        on: selection.on,
+        picked: selection.has(e),
+        palette: c.palette,
+        leaves: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // For a mouse, and for e-ink, where a swipe is hard to see.
+            if (onDesk || c.eink)
+              IconTap(
+                CupertinoIcons.minus_circle,
+                label: 'Remove from Up Next',
+                size: 20,
+                room: 36,
+                color: c.dim,
+                onTap: () => pods.unqueue(e),
+              ),
+            Handle(at, color: c.dim),
+          ],
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 42,
+              height: 42,
+              child: CoverView(
+                pods.art(show, e),
+                title: show?.title ?? e.title,
+                square: true,
+                shadow: false,
               ),
             ),
-          SizedBox(
-            width: 42,
-            height: 42,
-            child: CoverView(
-              pods.art(show, e),
-              title: show?.title ?? e.title,
-              square: true,
-              shadow: false,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  e.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.small.copyWith(color: c.ink),
-                ),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        fetching(app, e) ?? episodeLine(pods, e),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.note.copyWith(color: c.dim),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    e.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.small.copyWith(color: c.ink),
+                  ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          fetching(app, e) ?? episodeLine(pods, e),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.note.copyWith(color: c.dim),
+                        ),
                       ),
-                    ),
-                    for (final icon in signs)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 5),
-                        child: Icon(icon, size: 12, color: c.dim),
-                      ),
-                  ],
-                ),
-              ],
+                      for (final icon in signs)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 5),
+                          child: Icon(icon, size: 12, color: c.dim),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          // For a mouse, and for e-ink, where a swipe is hard to see.
-          if (!picking && (onDesk || c.eink))
-            IconTap(
-              CupertinoIcons.minus_circle,
-              label: 'Remove from Up Next',
-              size: 20,
-              room: 36,
-              color: c.dim,
-              onTap: () => pods.unqueue(e),
-            ),
-          if (!picking) Handle(at, color: c.dim),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _Nothing extends StatelessWidget {
-  const _Nothing(this.c, this.text);
+/// What a list in the player says while it is empty.
+class NothingHere extends StatelessWidget {
+  const NothingHere(this.c, this.text, {super.key});
   final PlayerColors c;
   final String text;
   @override

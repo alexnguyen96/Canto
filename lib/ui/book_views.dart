@@ -8,6 +8,7 @@ import '../core/text.dart';
 import '../data/library.dart';
 import 'book_edit.dart';
 import 'book_page.dart';
+import 'covers.dart';
 import 'home.dart';
 import 'player.dart';
 import 'podcast_pages.dart' show openLink;
@@ -42,13 +43,16 @@ List<MenuItem> bookMenu(BuildContext context, Book b, {bool page = true}) {
   final here =
       app.downloads.has('audio:${b.id}') ||
       !local && app.downloads.has('text:${b.id}');
+  final on = [
+    'audio:${b.id}',
+    'text:${b.id}',
+  ].where((k) => app.downloads.progress(k) != null).firstOrNull;
   return [
     if (page)
       MenuItem(
         'About This Book',
         () => Home.open(BookPage(b)),
         icon: CupertinoIcons.info_circle,
-        about: lib.origin(b),
       ),
     if (b.audio)
       MenuItem(
@@ -59,7 +63,7 @@ List<MenuItem> bookMenu(BuildContext context, Book b, {bool page = true}) {
     if (b.opens)
       MenuItem('Read', () => openReader(context, b), icon: CupertinoIcons.book),
     MenuItem(
-      want ? 'Remove from Want to Read' : 'Want to Read',
+      want ? 'Don’t Want to Read' : 'Want to Read',
       () => lib.setStatus(b, want ? ReadStatus.unread : ReadStatus.want),
       icon: want
           ? CupertinoIcons.minus_circle
@@ -83,14 +87,15 @@ List<MenuItem> bookMenu(BuildContext context, Book b, {bool page = true}) {
       'Status…',
       () => showPages(context, StatusSheet(b)),
       icon: CupertinoIcons.flag,
-      about: status.label,
     ),
-    MenuItem(
-      'Add to Collection…',
-      () => showSheet<void>(context, (_) => CollectionSheet(b), height: .6),
-      icon: CupertinoIcons.folder_badge_plus,
-    ),
-    if (!local) ...[
+    if (!local && on != null)
+      MenuItem(
+        'Stop the Download',
+        () => app.downloads.stop(on),
+        icon: CupertinoIcons.stop_circle,
+        apart: true,
+      )
+    else if (!local) ...[
       if (b.audio && !app.downloads.has('audio:${b.id}'))
         MenuItem(
           'Download Audiobook',
@@ -184,10 +189,21 @@ Future<void> download(
   if (!ok && problem != null && context.mounted) say(context, problem);
 }
 
-/// How far a book is, in as few words as Books uses.
+/// What there is to say about a book, in as few words as Books uses.
 class BookState extends StatelessWidget {
   const BookState(this.book, {super.key});
   final Book book;
+
+  static bool _isNew(Book b) => DateTime.now().difference(b.added).inDays < 14;
+
+  /// Whether there is anything to say.
+  static bool speaks(BuildContext context, Book b) {
+    final s = App.of(context).library.status(b);
+    return !s.open &&
+        (s != ReadStatus.unread ||
+            _isNew(b) ||
+            b.audio && !b.readable && b.duration > 0);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -195,13 +211,9 @@ class BookState extends StatelessWidget {
     if (p?.finished ?? false) {
       return Text('Finished', style: context.note, maxLines: 1);
     }
-    if (p != null && p.started) {
-      return Text(
-        '${(p.fraction * 100).clamp(1, 99).round()}%',
-        style: context.note,
-      );
-    }
     final status = App.of(context).library.status(book);
+    // How far it is shows on the cover.
+    if (status.open) return const SizedBox();
     if (status != ReadStatus.unread) {
       return Text(
         status.label,
@@ -210,7 +222,7 @@ class BookState extends StatelessWidget {
         style: context.note,
       );
     }
-    if (DateTime.now().difference(book.added).inDays < 14) {
+    if (_isNew(book)) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
         decoration: BoxDecoration(
@@ -276,68 +288,19 @@ class CloudSign extends StatelessWidget {
   }
 }
 
-/// A cover on the shelf, with its state and its menu beneath.
-class BookTile extends StatelessWidget {
-  const BookTile(this.book, {super.key, this.square = false});
-  final Book book;
-  final bool square;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Expanded(
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: Builder(
-            builder: (context) => Tap(
-              label: [
-                book.title,
-                book.author,
-              ].where((s) => s.isNotEmpty).join(', '),
-              onTap: () => openBook(context, book),
-              onLongPress: () => showMenuAt(context, bookMenu(context, book)),
-              child: CoverView(
-                App.of(context).library.cover(book),
-                title: book.title,
-                author: book.author,
-                square: square || book.audio && !book.readable,
-              ),
-            ),
-          ),
-        ),
-      ),
-      SizedBox(
-        height: 34,
-        child: Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: BookState(book),
-              ),
-            ),
-            CloudSign(book),
-            MoreButton(
-              color: context.colors.dim,
-              items: () => bookMenu(context, book),
-            ),
-          ],
-        ),
-      ),
-    ],
-  );
-}
-
 /// A book as a line of a list.
 class BookRow extends StatelessWidget {
   const BookRow(this.book, {super.key, this.onTap});
   final Book book;
   final VoidCallback? onTap;
 
-  /// What kind of book it is, and from which server when there are several.
+  /// Its format and its number in the series, and from which server it is when
+  /// there are several.
   String _about(Library lib) => [
-    if (book.kindLabel != 'Book') book.kindLabel,
+    if (book.audio && !book.readable) 'Audiobook',
+    if (book.format ?? book.sound case final f when f.isNotEmpty)
+      f.toUpperCase(),
+    if (book.number.isNotEmpty) '#${book.number}',
     if (lib.manyOrigins) lib.nameOf(lib.accountOf(book)),
   ].join(' · ');
 
@@ -356,6 +319,7 @@ class BookRow extends StatelessWidget {
               title: book.title,
               square: book.audio && !book.readable,
               radius: 3,
+              over: CoverMarks(book, small: true),
             ),
           ),
           const SizedBox(width: 16),
@@ -363,18 +327,28 @@ class BookRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  book.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.strong.copyWith(fontSize: 16),
+                Tap(
+                  onTap: () => push(context, BookPage(book)),
+                  child: Text(
+                    book.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.strong.copyWith(fontSize: 16),
+                  ),
                 ),
                 if (book.author.isNotEmpty)
-                  Text(
-                    book.author,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.small.copyWith(color: context.colors.dim),
+                  Builder(
+                    builder: (context) => Tap(
+                      onTap: () => openAuthor(context, book),
+                      child: Text(
+                        book.author,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.small.copyWith(
+                          color: context.colors.dim,
+                        ),
+                      ),
+                    ),
                   ),
                 const SizedBox(height: 3),
                 Row(
@@ -384,7 +358,7 @@ class BookRow extends StatelessWidget {
                         when about.isNotEmpty)
                       Expanded(
                         child: Text(
-                          '  $about',
+                          BookState.speaks(context, book) ? '  $about' : about,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: context.note,
@@ -414,7 +388,7 @@ class BookStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: height + 34,
+    height: height + BookTile.names(context),
     child: Sideways(
       (controller) => ListView.separated(
         controller: controller,
@@ -431,134 +405,4 @@ class BookStrip extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// The shelves, to put a book on.
-class CollectionSheet extends StatelessWidget {
-  const CollectionSheet(this.book, {super.key});
-  final Book book;
-
-  @override
-  Widget build(BuildContext context) {
-    final lib = App.of(context).library;
-    return ListenableBuilder(
-      listenable: lib,
-      builder: (context, _) => Column(
-        children: [
-          const SheetBar('Add to Collection'),
-          Expanded(
-            child: ListView(
-              children: [
-                Group(
-                  children: [
-                    for (final s in lib.shelves)
-                      if (s.takes &&
-                          (s.account == null || s.account == book.account))
-                        GroupRow(
-                          s.name,
-                          about: s.account == null
-                              ? lib.accountOf(book).kind == ServerKind.device
-                                    ? null
-                                    : 'On this device'
-                              : '${s.kind == ShelfKind.playlist ? 'Playlist on ' : ''}'
-                                    '${lib.nameOf(lib.accountOf(book))}',
-                          trailing: s.books.contains(book.id)
-                              ? Icon(
-                                  CupertinoIcons.checkmark,
-                                  size: 18,
-                                  color: context.colors.ink,
-                                )
-                              : const SizedBox(),
-                          onTap: () => lib
-                              .putOn(s, book, !s.books.contains(book.id))
-                              .catchError((Object e) {
-                                if (context.mounted) say(context, '$e');
-                              }),
-                        ),
-                    if (!lib.shelves.any(
-                      (s) =>
-                          s.takes &&
-                          (s.account == null || s.account == book.account),
-                    ))
-                      const GroupRow('No collections yet'),
-                  ],
-                ),
-                Group(
-                  children: [
-                    for (final (title, account, kind) in _places(lib, [book]))
-                      GroupRow(
-                        title,
-                        onTap: () => newCollection(
-                          context,
-                          [book],
-                          account: account,
-                          kind: kind,
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Where a new collection of these books can be.
-List<(String, String?, ShelfKind)> _places(Library lib, List<Book> books) {
-  final servers = [
-    for (final a in lib.accounts)
-      if (books.isEmpty
-          // Audiobookshelf does not make empty ones.
-          ? a.kind == ServerKind.bookorbit
-          : a.id == books.first.account && a.kind != ServerKind.device)
-        a,
-  ];
-  return [
-    for (final a in servers) ...[
-      ('New Collection on ${lib.nameOf(a)}…', a.id, ShelfKind.collection),
-      if (a.kind == ServerKind.audiobookshelf)
-        ('New Playlist on ${lib.nameOf(a)}…', a.id, ShelfKind.playlist),
-    ],
-    (
-      servers.isEmpty ? 'New Collection…' : 'New Collection on This Device…',
-      null,
-      ShelfKind.collection,
-    ),
-  ];
-}
-
-/// Asks where, when there is a choice, and then for a name.
-Future<void> startCollection(BuildContext anchor, List<Book> books) async {
-  final places = _places(App.of(anchor).library, books);
-  if (places.length == 1) return newCollection(anchor, books);
-  await showMenuAt(anchor, [
-    for (final (title, account, kind) in places)
-      MenuItem(
-        title,
-        () => newCollection(anchor, books, account: account, kind: kind),
-      ),
-  ]);
-}
-
-Future<void> newCollection(
-  BuildContext context,
-  List<Book> books, {
-  String? account,
-  ShelfKind kind = ShelfKind.collection,
-}) async {
-  final lib = App.of(context).library;
-  final name = await ask(
-    context,
-    kind == ShelfKind.playlist ? 'New Playlist' : 'New Collection',
-    hint: 'Name',
-  );
-  if (name == null || name.isEmpty) return;
-  try {
-    await lib.addShelf(name, books, account: account, kind: kind);
-  } catch (e) {
-    if (context.mounted) say(context, '$e');
-  }
 }

@@ -1,11 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 
 import '../app.dart';
 import '../core/models.dart';
-import '../core/text.dart';
-import '../data/library.dart';
 import 'book_page.dart';
 import 'book_views.dart';
+import 'covers.dart';
 import 'eink.dart';
 import 'home.dart';
 import 'library_page.dart';
@@ -83,25 +84,18 @@ class ReadingNow extends StatelessWidget {
                     child: _Current(current.first),
                   ),
                 ],
-                for (final x in Section.forReading)
-                  // The one above is not worth a row of its own.
-                  if (x != Section.reading && x != Section.listening ||
-                      current.length > 1)
-                    SectionRow(x, lens, page: 'now'),
-                if (lib.length > 0)
-                  Center(
-                    child: Tap(
-                      minSize: 44,
-                      padding: const EdgeInsets.fromLTRB(20, 26, 20, 10),
-                      onTap: () =>
-                          chooseSections(context, 'now', Section.forReading),
-                      child: Text(
-                        'Choose Sections…',
-                        style: context.small.copyWith(
-                          color: context.colors.dim,
-                        ),
-                      ),
-                    ),
+                for (final x in app.settings.arranged(
+                  'now',
+                  Section.forReading,
+                ))
+                  SectionRow(
+                    x,
+                    lens,
+                    page: 'now',
+                    // The one above is not worth a card of its own.
+                    but: x == Section.reading || x == Section.listening
+                        ? current.firstOrNull
+                        : null,
                   ),
               ],
             ),
@@ -112,111 +106,158 @@ class ReadingNow extends StatelessWidget {
   }
 }
 
+/// The last one opened. Its cover fills the card from top to bottom, whatever
+/// shape it has, and the rest keeps to that height.
 class _Current extends StatelessWidget {
   const _Current(this.book);
   final Book book;
+  static const _cover = 152.0;
 
   @override
   Widget build(BuildContext context) {
-    final app = App.of(context), c = context.colors;
-    final p = app.library.place(book.id);
+    final lib = App.of(context).library, p = lib.place(book.id);
+    final cover = lib.cover(book), ink = HazeCard.ink(context);
     final both = book.audio && book.opens;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: c.fill,
-        border: c.edge,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Tap(
-            label: 'Open ${book.title}',
-            onTap: () => openBook(context, book),
+    // Larger letters need more room than the cover has.
+    final height = math.max(
+      _cover,
+      MediaQuery.textScalerOf(context).scale(16) / 16 * 98 + 52,
+    );
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: HazeCard(
+          cover,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
             child: SizedBox(
-              width: 112,
-              height: 160,
-              child: CoverView(
-                app.library.cover(book),
-                title: book.title,
-                author: book.author,
-                square: book.audio && !book.readable,
+              height: height,
+              child: Row(
+                children: [
+                  Builder(
+                    builder: (context) => Tap(
+                      label: 'Open ${book.title}',
+                      onTap: () => openBook(context, book),
+                      onLongPress: () =>
+                          showMenuAt(context, bookMenu(context, book)),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: _cover),
+                        child: CoverView(
+                          cover,
+                          title: book.title,
+                          author: book.author,
+                          square: book.audio && !book.readable,
+                          snug: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Tap(
+                          onTap: () => push(context, BookPage(book)),
+                          child: Text(
+                            book.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.strong.copyWith(
+                              fontSize: 18,
+                              height: 1.2,
+                              color: ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        if (book.author.isNotEmpty)
+                          Builder(
+                            builder: (context) => Tap(
+                              onTap: () => openAuthor(context, book),
+                              child: Text(
+                                book.author,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.small.copyWith(
+                                  fontSize: 14,
+                                  color: ink.withValues(alpha: .86),
+                                ),
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
+                        if (p != null && p.started) _Far(p, ink),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            if (book.opens)
+                              Expanded(
+                                child: _Go(
+                                  'Read',
+                                  CupertinoIcons.book_fill,
+                                  () => openReader(context, book),
+                                ),
+                              ),
+                            if (both) const SizedBox(width: 8),
+                            if (book.audio)
+                              Expanded(
+                                child: _Go(
+                                  'Listen',
+                                  CupertinoIcons.headphones,
+                                  () => listen(context, book),
+                                  quiet: both,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Tap(
-                  onTap: () => push(context, BookPage(book)),
-                  child: Text(
-                    book.title,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.section.copyWith(fontSize: 20, height: 1.2),
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  book.author,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.small.copyWith(color: c.dim),
-                ),
-                const SizedBox(height: 8),
-                for (final line in _state(app.library, p))
-                  Text(
-                    line,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.note,
-                  ),
-                const SizedBox(height: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 260),
-                  child: Row(
-                    children: [
-                      if (book.opens)
-                        Expanded(
-                          child: _Go(
-                            'Read',
-                            CupertinoIcons.book_fill,
-                            () => openReader(context, book),
-                          ),
-                        ),
-                      if (both) const SizedBox(width: 8),
-                      if (book.audio)
-                        Expanded(
-                          child: _Go(
-                            'Listen',
-                            CupertinoIcons.headphones,
-                            () => listen(context, book),
-                            quiet: both,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
-
-  List<String> _state(Library lib, Place? p) => [
-    p == null || !p.started
-        ? '${book.kindLabel}, not opened here yet'
-        : '${book.kindLabel}, ${(p.fraction * 100).clamp(1, 99).round()}%',
-    if (book.audio && book.duration > 0 && (p?.heard ?? 0) > 0)
-      '${span(book.duration * (1 - p!.heard))} left',
-    if (lib.manyOrigins) lib.nameOf(lib.accountOf(book)),
-  ];
 }
 
+/// How far the book is, as a line and in a hundred parts.
+class _Far extends StatelessWidget {
+  const _Far(this.place, this.ink);
+  final Place place;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Container(
+          height: 4,
+          clipBehavior: Clip.antiAlias,
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: ink.withValues(alpha: context.isEink ? 0 : .3),
+            border: context.isEink ? Border.all(color: ink, width: .5) : null,
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: FractionallySizedBox(
+            widthFactor: place.fraction.clamp(.03, 1),
+            heightFactor: 1,
+            child: ColoredBox(color: ink),
+          ),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Text(percentOf(place), style: context.note.copyWith(color: ink)),
+    ],
+  );
+}
+
+/// A button on the card, in white or in glass.
 class _Go extends StatelessWidget {
   const _Go(this.text, this.icon, this.onTap, {this.quiet = false});
   final String text;
@@ -226,7 +267,12 @@ class _Go extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors, ink = quiet ? c.ink : c.paper;
+    final c = context.colors, on = HazeCard.ink(context);
+    final ink = quiet
+        ? on
+        : c.eink
+        ? c.paper
+        : const Color(0xff000000);
     return Tap(
       onTap: onTap,
       child: Container(
@@ -234,10 +280,10 @@ class _Go extends StatelessWidget {
         width: double.infinity,
         decoration: BoxDecoration(
           color: !quiet
-              ? c.ink
+              ? on
               : c.eink
               ? null
-              : c.ink.withValues(alpha: .1),
+              : on.withValues(alpha: .24),
           border: c.edge,
           borderRadius: BorderRadius.circular(18),
         ),
@@ -252,7 +298,7 @@ class _Go extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(
                   text,
-                  style: context.strong.copyWith(fontSize: 14, color: ink),
+                  style: context.label.copyWith(fontSize: 14, color: ink),
                 ),
               ],
             ),

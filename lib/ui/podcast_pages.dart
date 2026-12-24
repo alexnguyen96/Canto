@@ -907,7 +907,7 @@ class _EpisodeBodyState extends State<_EpisodeBody> {
         final kept = app.downloads.has(key), on = app.downloads.progress(key);
         final report = pods.report(_e.id), step = pods.steps[_e.id];
         final notes = plain(_e.notes);
-        final needed = app.settings.findsAds && !pods.skipsInStreams;
+        final needed = app.settings.findsAds;
         final facts = [
           episodeLine(pods, _e),
           if (_e.season > 0 && _e.number > 0)
@@ -1314,12 +1314,9 @@ class AdSheet extends StatelessWidget {
                           (r == null
                               ? 'This episode was not checked.'
                               : own == null
-                              ? '${r.sponsors} while streaming. Inserted ads '
-                                    '${switch (app.settings.lookAhead) {
-                                      _ when !pods.skipsInStreams => 'can only be found in a download.',
-                                      LookAhead.always => 'are found once the episode has arrived.',
-                                      _ => 'are found on Wi-Fi or in a download.',
-                                    }}'
+                              ? '${r.sponsors} while streaming. To skip '
+                                    'inserted ads too, download the full '
+                                    'episode first.'
                               : '${r.summary}. Nothing is cut from the file, '
                                     'so tap a stretch to hear it.'),
                       style: context.small.copyWith(

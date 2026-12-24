@@ -250,8 +250,12 @@ class IconTap extends StatelessWidget {
     this.color,
     this.room = 44,
     this.number,
+    this.bold = false,
   });
   final IconData icon;
+
+  /// Drawn with heavier lines, see [BoldIcon].
+  final bool bold;
 
   /// Written into the icon.
   final int? number;
@@ -269,7 +273,9 @@ class IconTap extends StatelessWidget {
       onTap: onTap,
       minSize: room,
       child: number == null
-          ? Icon(icon, size: size, color: color ?? context.colors.ink)
+          ? bold
+                ? BoldIcon(icon, size: size, color: color)
+                : Icon(icon, size: size, color: color ?? context.colors.ink)
           : Stack(
               alignment: Alignment.center,
               children: [
@@ -295,6 +301,45 @@ class IconTap extends StatelessWidget {
   );
 }
 
+/// An icon with heavier lines. The icons come in one weight only, so their
+/// outline is drawn once more.
+class BoldIcon extends StatelessWidget {
+  const BoldIcon(this.icon, {super.key, this.size = 24, this.color});
+  final IconData icon;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = color ?? context.colors.ink;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Icon(icon, size: size, color: ink),
+        ExcludeSemantics(
+          child: Text(
+            String.fromCharCode(icon.codePoint),
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              inherit: false,
+              fontFamily: icon.fontFamily,
+              package: icon.fontPackage,
+              fontSize: size,
+              height: 1,
+              leadingDistribution: TextLeadingDistribution.even,
+              foreground: Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeJoin = StrokeJoin.round
+                ..strokeWidth = size * .028
+                ..color = ink,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// The round button with three dots.
 class MoreButton extends StatelessWidget {
   const MoreButton({
@@ -302,10 +347,14 @@ class MoreButton extends StatelessWidget {
     required this.items,
     this.color,
     this.round = false,
+    this.size = 20,
+    this.room = 36,
   });
   final List<MenuItem> Function() items;
   final Color? color;
   final bool round;
+  final double size;
+  final double room;
 
   @override
   Widget build(BuildContext context) {
@@ -313,7 +362,7 @@ class MoreButton extends StatelessWidget {
     return Builder(
       builder: (context) => Tap(
         label: 'More',
-        minSize: 36,
+        minSize: room,
         onTap: () => showMenuAt(context, items()),
         child: round
             ? Container(
@@ -326,7 +375,7 @@ class MoreButton extends StatelessWidget {
                 ),
                 child: Icon(CupertinoIcons.ellipsis, size: 17, color: ink),
               )
-            : Icon(CupertinoIcons.ellipsis, size: 20, color: ink),
+            : Icon(CupertinoIcons.ellipsis, size: size, color: ink),
       ),
     );
   }
@@ -350,7 +399,9 @@ class MenuItem {
 
   /// Instead of an icon.
   final Widget? child;
-  final VoidCallback onTap;
+
+  /// Grey, and not to be pressed, when there is none.
+  final VoidCallback? onTap;
   final IconData? icon;
   final bool checked;
   final bool destructive;
@@ -358,6 +409,9 @@ class MenuItem {
   /// Begins a new group.
   final bool apart;
 }
+
+/// For what cannot be pressed now.
+Color offInk(Palette c) => c.ink.withValues(alpha: c.eink ? .45 : .28);
 
 /// The menus that drop out of a button since iOS 14.
 Future<void> showMenuAt(BuildContext anchor, List<MenuItem> items) {
@@ -467,6 +521,12 @@ class _Menu extends StatelessWidget {
   const _Menu(this.route);
   final _MenuRoute route;
 
+  static Color _ink(Palette c, MenuItem i) => i.onTap == null
+      ? offInk(c)
+      : i.destructive
+      ? red
+      : c.ink;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -494,13 +554,17 @@ class _Menu extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const SizedBox(height: 5),
               for (final (n, i) in route.items.indexed) ...[
-                if (n > 0)
+                // A thin line from the names to the icons, between groups only.
+                if (n > 0 && i.apart)
                   Container(
-                    height: i.apart ? (c.eink ? 3 : 8) : .5,
-                    color: i.apart && !c.eink
-                        ? c.ink.withValues(alpha: .08)
-                        : c.hair,
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 5,
+                    ),
+                    height: c.eink ? 1 : .7,
+                    color: c.hair,
                   ),
                 Tap(
                   padding: EdgeInsets.symmetric(
@@ -508,10 +572,12 @@ class _Menu extends StatelessWidget {
                     vertical: i.about == null ? 0 : 5,
                   ),
                   minSize: 44,
-                  onTap: () {
-                    Navigator.pop(context);
-                    i.onTap();
-                  },
+                  onTap: i.onTap == null
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          i.onTap!();
+                        },
                   child: Row(
                     children: [
                       if (checks)
@@ -531,9 +597,7 @@ class _Menu extends StatelessWidget {
                           children: [
                             Text(
                               i.title,
-                              style: context.body.copyWith(
-                                color: i.destructive ? red : c.ink,
-                              ),
+                              style: context.label.copyWith(color: _ink(c, i)),
                             ),
                             if (i.about != null)
                               Text(
@@ -548,15 +612,12 @@ class _Menu extends StatelessWidget {
                       if (i.child != null)
                         i.child!
                       else if (i.icon != null)
-                        Icon(
-                          i.icon,
-                          size: 19,
-                          color: i.destructive ? red : c.ink,
-                        ),
+                        Icon(i.icon, size: 19, color: _ink(c, i)),
                     ],
                   ),
                 ),
               ],
+              const SizedBox(height: 5),
             ],
           ),
         ),
@@ -767,13 +828,21 @@ Future<T?> showSheet<T>(
   Size large = const Size(560, 760),
   CardStart? card,
 }) {
-  final theme = CupertinoTheme.of(context);
-  return Navigator.of(context, rootNavigator: true).push<T>(
+  final navigator = Navigator.of(context, rootNavigator: true);
+  // From a page with colours of its own a sheet takes them along. All others
+  // turn dark and light with the app.
+  final own =
+      context.findAncestorWidgetOfExactType<CupertinoTheme>() !=
+      navigator.context.findAncestorWidgetOfExactType<CupertinoTheme>();
+  final theme = own ? CupertinoTheme.of(context) : null;
+  return navigator.push<T>(
     _SheetRoute<T>(
-      (context) => CupertinoTheme(
-        data: theme,
-        child: Builder(builder: builder),
-      ),
+      (context) => theme == null
+          ? Builder(builder: builder)
+          : CupertinoTheme(
+              data: theme,
+              child: Builder(builder: builder),
+            ),
       height,
       large,
       color,
@@ -1045,7 +1114,7 @@ class SheetBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         minSize: 44,
         onTap: onDone ?? () => Navigator.pop(context),
-        child: Text(done, style: context.strong),
+        child: Text(done, style: context.label),
       ),
     ),
   );
@@ -1063,7 +1132,22 @@ class CoverView extends StatelessWidget {
     this.square = false,
     this.fit = BoxFit.contain,
     this.before,
+    this.alignment = Alignment.center,
+    this.snug = false,
+    this.line,
+    this.over,
   });
+
+  /// Where it lies when it does not have the shape of its place, unless it is
+  /// [snug] and takes no more room than it needs.
+  final Alignment alignment;
+  final bool snug;
+
+  /// Around it, where it lies on something of its own colour.
+  final Color? line;
+
+  /// Lies on the picture, and ends where that ends.
+  final Widget? over;
 
   /// The width of a copy that is on the screen already, to show until this one
   /// is there.
@@ -1099,14 +1183,36 @@ class CoverView extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
-        child: child,
+        child: over == null && line == null
+            ? child
+            : Stack(
+                children: [
+                  child,
+                  if (line != null)
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(radius),
+                          border: Border.all(color: line!, width: .7),
+                        ),
+                      ),
+                    ),
+                  if (over != null) Positioned.fill(child: over!),
+                ],
+              ),
       ),
+    );
+    Widget placed(Widget child) => Align(
+      alignment: alignment,
+      widthFactor: snug ? 1 : null,
+      heightFactor: snug ? 1 : null,
+      child: child,
     );
     final plain = AspectRatio(
       aspectRatio: square ? 1 : 2 / 3,
       child: framed(_Cloth(title, author)),
     );
-    if (s == null) return Center(child: plain);
+    if (s == null) return placed(plain);
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth.isFinite ? box.maxWidth : 300.0;
@@ -1139,8 +1245,8 @@ class CoverView extends StatelessWidget {
             : framed(child);
         // Browsers may show pictures of others, but not read them.
         if (!readsAnything && s.headers == null && !s.url.startsWith('file:')) {
-          return Center(
-            child: Image.network(
+          return placed(
+            Image.network(
               s.url,
               fit: fit,
               webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
@@ -1150,8 +1256,8 @@ class CoverView extends StatelessWidget {
             ),
           );
         }
-        return Center(
-          child: Image(
+        return placed(
+          Image(
             image: wideAs(pixels),
             width: fit == BoxFit.cover ? double.infinity : null,
             height: fit == BoxFit.cover ? double.infinity : null,
@@ -1413,27 +1519,132 @@ class _RefreshTapState extends State<RefreshTap> {
         );
 }
 
-/// A page with something that stays at its bottom.
+/// A page with something that stays at its bottom. The page is the same one
+/// with and without it, or a list in it would lose its place.
 class WithFooter extends StatelessWidget {
   const WithFooter({super.key, required this.child, this.footer});
   final Widget child;
   final Widget? footer;
 
   @override
-  Widget build(BuildContext context) => footer == null
-      ? child
-      : Column(
-          children: [
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeBottom: true,
-                child: child,
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: MediaQuery(
+            data: footer == null
+                ? media
+                : media.removePadding(removeBottom: true),
+            child: child,
+          ),
+        ),
+        Rising(footer),
+      ],
+    );
+  }
+}
+
+/// Comes up from the bottom edge, and goes down again when it is null.
+class Rising extends StatelessWidget {
+  const Rising(this.child, {super.key});
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: Duration(milliseconds: context.isEink ? 0 : 280),
+    switchInCurve: Curves.easeOutCubic,
+    switchOutCurve: Curves.easeInCubic,
+    transitionBuilder: (child, t) => SizeTransition(
+      sizeFactor: t,
+      alignment: Alignment.topCenter,
+      child: child,
+    ),
+    child: child ?? const SizedBox(width: double.infinity),
+  );
+}
+
+/// A row that can be picked. While some are, a dot slides in from the left edge
+/// and pushes the row aside.
+class PickSlide extends StatelessWidget {
+  const PickSlide({
+    super.key,
+    required this.on,
+    required this.picked,
+    required this.child,
+    this.leaves,
+    this.side = 20,
+    this.size = 23,
+    this.palette,
+  });
+  final bool on;
+  final bool picked;
+  final Widget child;
+
+  /// What stands at the end of the row, and goes while picking. The room it
+  /// had is then the row's: no line breaks anew, and the list keeps its place.
+  final Widget? leaves;
+  final double side;
+  final double size;
+  final Palette? palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = palette ?? context.colors, last = leaves;
+    return TweenAnimationBuilder(
+      tween: Tween<double>(end: on ? 1 : 0),
+      duration: Duration(milliseconds: c.eink ? 0 : 320),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) {
+        final aside = (size + 12) * t;
+        return Semantics(
+          checked: on ? picked : null,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(
+                  left: side + (last == null ? aside : 0),
+                ),
+                child: last == null
+                    ? child
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: Transform.translate(
+                              offset: Offset(aside, 0),
+                              child: child,
+                            ),
+                          ),
+                          IgnorePointer(
+                            ignoring: on,
+                            child: ExcludeSemantics(
+                              excluding: on,
+                              child: Opacity(opacity: 1 - t, child: last),
+                            ),
+                          ),
+                        ],
+                      ),
               ),
-            ),
-            footer!,
-          ],
+              if (t > 0)
+                Positioned(
+                  left: side * t - size * (1 - t),
+                  child: Icon(
+                    picked
+                        ? CupertinoIcons.checkmark_circle_fill
+                        : CupertinoIcons.circle,
+                    size: size,
+                    color: picked ? c.ink : c.dim,
+                  ),
+                ),
+            ],
+          ),
         );
+      },
+      child: child,
+    );
+  }
 }
 
 /// While something is on its way.
@@ -1697,8 +1908,7 @@ class PillButton extends StatelessWidget {
                   text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.strong.copyWith(
-                    fontSize: 16,
+                  style: context.label.copyWith(
                     color: onTap == null ? c.dim : ink,
                   ),
                 ),
@@ -1942,7 +2152,7 @@ class GroupRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: context.body.copyWith(
+                    style: context.label.copyWith(
                       color: destructive ? red : c.ink,
                     ),
                   ),
@@ -1961,7 +2171,7 @@ class GroupRow extends StatelessWidget {
                   maxLines: 1,
                   textAlign: TextAlign.end,
                   overflow: TextOverflow.ellipsis,
-                  style: context.body.copyWith(color: c.dim),
+                  style: context.label.copyWith(color: c.dim),
                 ),
               ),
             ?trailing,
@@ -2287,8 +2497,10 @@ class _Alert extends StatelessWidget {
                         onTap: a.onPressed,
                         child: DefaultTextStyle(
                           style: a == actions.first
-                              ? context.body
-                              : context.strong,
+                              ? context.label
+                              : context.label.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                           child: a.child,
                         ),
                       ),
@@ -2321,11 +2533,13 @@ Future<bool> confirm(
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(context, false),
+            textStyle: context.label,
             child: const Text('Cancel'),
           ),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(context, true),
+            textStyle: context.label.copyWith(color: red),
             child: Text(action),
           ),
         ],
@@ -2341,6 +2555,7 @@ Future<String?> ask(
   String hint = '',
   String action = 'Save',
   int lines = 1,
+  bool number = false,
 }) {
   final controller = TextEditingController(text: text);
   return _dialog<String>(
@@ -2355,6 +2570,7 @@ Future<String?> ask(
           autofocus: true,
           maxLines: lines,
           minLines: 1,
+          keyboardType: number ? TextInputType.number : null,
           cursorColor: context.colors.ink,
           onSubmitted: lines == 1
               ? (v) => Navigator.pop(context, v.trim())
@@ -2364,11 +2580,13 @@ Future<String?> ask(
       actions: [
         CupertinoDialogAction(
           onPressed: () => Navigator.pop(context),
+          textStyle: context.label,
           child: const Text('Cancel'),
         ),
         CupertinoDialogAction(
           isDefaultAction: true,
           onPressed: () => Navigator.pop(context, controller.text.trim()),
+          textStyle: context.label,
           child: Text(action),
         ),
       ],
@@ -2440,9 +2658,7 @@ class Choice<T extends Object> extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: context.small.copyWith(
                       fontSize: 13.5,
-                      fontWeight: key == value
-                          ? FontWeight.w600
-                          : FontWeight.w400,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
@@ -2486,6 +2702,7 @@ class Choice<T extends Object> extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: context.small.copyWith(
                         fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
                         color: key == value ? c.paper : c.ink,
                       ),
                     ),
@@ -2575,7 +2792,7 @@ class StepRow extends StatelessWidget {
           child: Text(
             value,
             textAlign: TextAlign.center,
-            style: context.body.copyWith(
+            style: context.label.copyWith(
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -2630,7 +2847,7 @@ class SheetPage extends StatelessWidget {
               ? Tap(
                   minSize: 44,
                   onTap: () => Navigator.of(context, rootNavigator: true).pop(),
-                  child: Text('Cancel', style: context.body),
+                  child: Text('Cancel', style: context.label),
                 )
               : root
               ? null

@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:canto/core/models.dart';
 import 'package:canto/data/downloads.dart';
 import 'package:canto/data/settings.dart';
-import 'package:canto/podcasts/choices.dart';
 import 'package:canto/podcasts/models.dart';
+import 'package:canto/ui/chapters.dart';
 import 'package:canto/ui/episodes.dart';
 import 'package:canto/ui/library_page.dart';
 import 'package:canto/ui/player.dart';
@@ -12,7 +12,9 @@ import 'package:canto/ui/player_sheets.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/reading_now.dart';
 import 'package:canto/ui/widgets.dart';
-import 'package:flutter/material.dart' show ThemeMode, ValueKey;
+import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoPicker;
+import 'package:flutter/material.dart'
+    show Scrollable, ScrollableState, ThemeMode, ValueKey;
 import 'package:flutter_test/flutter_test.dart' hide Skip;
 
 import 'screens.dart';
@@ -164,11 +166,63 @@ void main() {
     await shoot(t, 'night-2-player');
 
     await t.tap(find.bySemanticsLabel('Sleep timer'));
-    await settle(t);
+    await settle(t, 10);
     await shoot(t, 'night-3-sleep');
+    // Fewer than one is no number, and does not start it either.
+    await t.tap(find.bySemanticsLabel('Fewer episodes'));
+    await settle(t, 10);
+    expect(app.player.sleep, isNull);
+    await t.tap(find.bySemanticsLabel('More episodes'));
+    await settle(t, 10);
     await t.tap(find.text('After 2 Episodes'));
-    await settle(t);
+    await settle(t, 10);
     expect(app.player.sleep?.episodes, 2);
+    expect(find.text('1 hour'), findsNothing);
+    // One that runs can be changed, for another kind or not at all.
+    await t.tap(find.bySemanticsLabel('Sleep timer'));
+    await settle(t, 10);
+    await t.tap(find.bySemanticsLabel('More episodes'));
+    await settle(t, 10);
+    expect(app.player.sleepIn, 3);
+    await shoot(t, 'night-3-sleep-on');
+    await t.tap(find.text('End of Chapter'));
+    await settle(t, 10);
+    expect(app.player.sleep?.chapters, 1);
+    await t.tap(find.bySemanticsLabel('Sleep timer'));
+    await settle(t, 10);
+    await t.tap(find.text('15 minutes'));
+    await settle(t, 10);
+    expect(app.player.sleepLeft?.inMinutes, 14);
+
+    // Any other time is turned to on a wheel, which knows the last one.
+    Future<void> custom() async {
+      await t.tap(find.bySemanticsLabel('Sleep timer'));
+      await settle(t, 10);
+      await t.tap(find.textContaining('Custom'));
+      await settle(t, 10);
+    }
+
+    await custom();
+    expect(find.textContaining('Stops at'), findsOneWidget);
+    await shoot(t, 'night-3-sleep-wheel');
+    await t.drag(
+      find.byType(CupertinoPicker).last,
+      const Offset(0, -32.0 * 5),
+      warnIfMissed: false,
+    );
+    await settle(t, 10);
+    await t.tap(find.text('Start'));
+    await settle(t, 10);
+    final own = app.player.sleep!.minutes;
+    expect(own, greaterThan(45));
+    expect(app.settings.sleepFor, own);
+    await t.tap(find.bySemanticsLabel('Sleep timer'));
+    await settle(t, 10);
+    expect(find.text('Custom, $own min'), findsOneWidget);
+    await shoot(t, 'night-3-sleep-minutes');
+    await t.tap(find.text('Turn Off'));
+    await settle(t, 10);
+    expect(app.player.sleep, isNull);
 
     await t.tap(find.bySemanticsLabel('Speed'));
     await settle(t);
@@ -193,60 +247,57 @@ void main() {
     await end(t);
   });
 
-  testWidgets('the names lead on, and the rest lies beneath', (t) async {
+  testWidgets('the names lead on, and the chapters lie beneath', (t) async {
     await start(t);
     await visit(t);
     for (final e in fresh.reversed) {
       app.podcasts.queue(e, 'next');
     }
-    final e = fresh.first;
+    final e = fresh.first, show = app.podcasts.show(fresh.first.show)!;
     await t.runAsync(() => app.player.playEpisode(e));
     await settle(t);
-    unawaited(openPlayer(t.element(find.byType(ReadingNow))));
-    await settle(t, 10);
+    final home = find.byType(ReadingNow);
+    Future<void> open() async {
+      unawaited(openPlayer(t.element(home.first)));
+      await settle(t, 10);
+    }
+
+    await open();
+    final player = find.byType(PlayerScreen);
     final star = find.bySemanticsLabel('Star');
     expect(star.hitTestable(), findsOneWidget);
-    expect(find.bySemanticsLabel('Share').hitTestable(), findsNothing);
     // The heading at the left edge, the count at the right one.
-    final page = t.getRect(find.byType(PlayerScreen));
+    final page = t.getRect(player);
     expect(
       t.getRect(find.text('Chapters')).left - page.left,
       moreOrLessEquals(page.right - t.getRect(find.text('1 of 3')).right),
     );
-    await t.tap(find.bySemanticsLabel('More').last);
-    await settle(t);
-    await shoot(t, 'under-1-menu');
-    for (final gone in ['Go to', 'Star', 'Download', 'Share', 'ookmark']) {
+    await shoot(t, 'under-1-player');
+
+    // Sharing and downloads are in the menu.
+    Future<void> menu(String name) async {
+      await t.tap(find.bySemanticsLabel('More').hitTestable().last);
+      await settle(t);
+      await shoot(t, name);
+    }
+
+    Future<void> away() async {
+      await t.tapAt(const Offset(20, 60));
+      await settle(t);
+    }
+
+    await menu('under-2-menu');
+    for (final there in ['Share Episode…', 'Download to Skip Ads']) {
+      expect(find.text(there).hitTestable(), findsOneWidget, reason: there);
+    }
+    for (final gone in ['Go to', 'Star', 'ookmark']) {
       expect(find.textContaining(gone), findsNothing, reason: gone);
     }
-    await t.tapAt(const Offset(20, 60));
-    await settle(t);
-
-    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
-    await settle(t);
-    await shoot(t, 'under-2-chapters');
+    await away();
     await t.tap(star.hitTestable());
     await settle(t);
     expect(app.podcasts.state(e.id).starred, isTrue);
     expect(find.bySemanticsLabel('Remove Star'), findsOneWidget);
-    expect(find.bySemanticsLabel('Download').hitTestable(), findsOneWidget);
-    expect(find.bySemanticsLabel('Share').hitTestable(), findsOneWidget);
-    await shoot(t, 'under-3-starred');
-
-    // Icons alone, except where grey says too little.
-    expect(find.text('Share'), findsNothing);
-    app.settings.paper = true;
-    await settle(t);
-    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
-    await settle(t);
-    for (final name in ['Download', 'Share']) {
-      expect(find.text(name).hitTestable(), findsOneWidget, reason: name);
-    }
-    await shoot(t, 'under-3-paper');
-    app.settings.paper = false;
-    await settle(t);
-    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
-    await settle(t);
 
     // A download on its way can be stopped where it was started.
     final key = 'episode:${e.id}', held = Completer<Kept>();
@@ -257,24 +308,93 @@ void main() {
       }),
     );
     await settle(t);
-    expect(
-      find.bySemanticsLabel('Stop the download').hitTestable(),
-      findsOneWidget,
-    );
-    expect(find.text('40%'), findsNothing);
-    await shoot(t, 'under-3-downloading');
-    app.podcasts.steps[e.id] = 'Checking for ads';
-    app.podcasts.star(e, true);
+    await menu('under-3-downloading');
+    expect(find.text('Stop the Download'), findsOneWidget);
+    await away();
+    held.complete(const Kept(['e.mp3'], 1));
     await settle(t);
-    expect(t.widget<FetchRing>(find.byType(FetchRing).last).busy, isTrue);
-    await shoot(t, 'under-3-checking');
-    app.podcasts.steps.remove(e.id);
-    held.complete(const Kept([], 1));
-    await settle(t);
-    expect(find.bySemanticsLabel('Downloaded').hitTestable(), findsOneWidget);
-    await shoot(t, 'under-3-downloaded');
+    await menu('under-3-downloaded');
+    expect(find.text('Remove Download'), findsOneWidget);
+    await away();
 
-    // Without chapters only the buttons come up. What plays next has its own list.
+    // Ticks are only there while the user chooses, and say what they do.
+    final choose = find.text('Choose').hitTestable();
+    expect(choose, findsNothing);
+    await t.drag(player, const Offset(0, -500));
+    await settle(t);
+    await shoot(t, 'under-4-chapters');
+    expect(find.text('1 of 3'), findsNothing);
+    final ticks = find.byIcon(CupertinoIcons.checkmark_circle_fill);
+    final hint = find.text('Tap the ones to skip').hitTestable();
+    expect(hint, findsNothing);
+    await t.tap(choose);
+    await settle(t);
+    await shoot(t, 'under-4-choosing');
+    expect(hint, findsOneWidget);
+    expect(ticks.hitTestable(), findsNWidgets(3));
+    Set<int> without() => app.podcasts.state(e.id).without;
+    Future<void> press(String text) async {
+      await t.tap(find.text(text).hitTestable().last);
+      await settle(t);
+    }
+
+    await press('None');
+    expect(find.text('Nothing to play'), findsOneWidget);
+    await press('Done');
+    expect(find.text('Nothing to play'), findsOneWidget, reason: 'not yet');
+    await press('All');
+    await press('The first letter');
+    expect(find.text('2 of 3 chapters play'), findsOneWidget);
+    expect(find.text('Skips 12 min'), findsOneWidget);
+    expect(without(), isEmpty, reason: 'only when it is done');
+    await shoot(t, 'under-4-chosen');
+    await press('Done');
+    expect(without(), {1});
+    expect(find.text('Skipped'), findsOneWidget);
+    expect(find.textContaining('3 chapters, 1 skipped'), findsOneWidget);
+    expect(hint, findsNothing);
+    await shoot(t, 'under-4-done');
+
+    // With nothing left to come, it goes back to the first instead of ending.
+    await t.runAsync(() => app.player.seek(app.player.chapters[2].start + 5));
+    await settle(t);
+    await press('Choose');
+    await press('An answer');
+    expect(find.text('Begins with “The lamp is lit”'), findsOneWidget);
+    await press('Done');
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
+    await settle(t);
+    expect(app.player.chapterIndex, 0);
+    expect(app.player.isNow(e.id), isTrue);
+    await press('Choose');
+    await press('All');
+    await press('Done');
+    expect(without(), isEmpty);
+
+    // Holding a chapter leaves it out as well.
+    final chapter = find.byType(ChapterRow).hitTestable().last;
+    await t.longPress(chapter);
+    await settle(t);
+    await shoot(t, 'under-4-held');
+    await t.tap(find.text('Skip This Chapter'));
+    await settle(t);
+    expect(app.podcasts.state(e.id).without, hasLength(1));
+    expect(find.textContaining('Skipped'), findsOneWidget);
+    await shoot(t, 'under-4-skipped');
+    app.settings.paper = true;
+    await settle(t);
+    await shoot(t, 'under-4-paper');
+    app.settings.paper = false;
+    await settle(t);
+    t
+        .state<ScrollableState>(
+          find.descendant(of: player, matching: find.byType(Scrollable)).first,
+        )
+        .position
+        .jumpTo(0);
+    await settle(t);
+
+    // Without chapters nothing lies beneath.
     final r = app.player.recording!;
     app.player.recording = Recording(
       tracks: r.tracks,
@@ -282,49 +402,113 @@ void main() {
       duration: r.duration,
     );
     app.podcasts.star(e, true);
-    await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
-    await settle(t, 10);
-    final share = find.bySemanticsLabel('Share').hitTestable();
-    expect(share, findsNothing);
-    await shoot(t, 'under-4-plain');
-    await t.drag(find.byType(PlayerScreen), const Offset(0, -60));
-    await settle(t, 10);
-    expect(share, findsOneWidget);
-    expect(find.text('Up Next'), findsNothing);
-    expect(find.byType(NextRow), findsNothing);
-    await shoot(t, 'under-5-pulled');
-    await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
-    await settle(t, 10);
-
-    await t.tap(find.text(app.podcasts.show(e.show)!.title).last);
     await settle(t);
-    await shoot(t, 'under-6-names');
-    expect(find.text('Go to Episode'), findsOneWidget);
-    await t.tap(find.text('Go to Podcast'));
+    expect(find.text('Chapters'), findsNothing);
+    await shoot(t, 'under-5-plain');
+
+    // What is done with its file stands where chapters do.
+    final other = Completer<Kept>();
+    void Function(double)? tell;
+    await app.downloads.remove(key);
+    engine.loading = true;
+    unawaited(
+      app.downloads.add(key, (progress, _) {
+        tell = progress;
+        return other.future;
+      }),
+    );
+    tell!(.426);
+    await settle(t);
+    Finder inside(Finder f) => find.descendant(of: player, matching: f);
+    expect(inside(find.text('Downloading, 43%')), findsOneWidget);
+    expect(inside(find.byType(FetchRing)), findsOneWidget);
+    await shoot(t, 'under-5-downloading');
+    tell!(1);
+    app.podcasts.steps[e.id] = 'Removing ads';
+    app.podcasts.star(e, true);
+    await settle(t);
+    expect(inside(find.text('Removing ads')), findsOneWidget);
+    await shoot(t, 'under-5-ads');
+    app.podcasts.steps.remove(e.id);
+    engine.loading = false;
+    other.complete(const Kept(['e.mp3'], 1));
+    await settle(t);
+    expect(inside(find.byType(FetchRing)), findsNothing);
+
+    // One name opens the episode, the other the podcast.
+    final own = find.descendant(of: player, matching: find.text(e.title));
+    await t.tap(own.hitTestable());
     await settle(t, 10);
-    expect(find.byType(PlayerScreen), findsNothing);
+    expect(player, findsNothing);
+    expect(find.byType(EpisodePage), findsOneWidget);
+    unawaited(openPlayer(t.element(find.byType(EpisodePage))));
+    await settle(t, 10);
+    await t.tap(
+      find
+          .descendant(of: player, matching: find.text(show.title))
+          .hitTestable(),
+    );
+    await settle(t, 10);
+    expect(player, findsNothing);
     expect(find.byType(ShowScreen), findsOneWidget);
 
     await t.runAsync(() => app.player.playBook(bookOf('li1')));
     await settle(t);
     unawaited(openPlayer(t.element(find.byType(ShowScreen))));
     await settle(t, 10);
-    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
-    await settle(t);
-    await shoot(t, 'under-7-book');
+    await shoot(t, 'under-6-book');
     await t.tap(find.bySemanticsLabel('Add Bookmark').hitTestable());
     await settle(t);
     expect(
       app.library.marks(bookOf('li1').id).where((m) => m.isAudio),
       hasLength(2),
     );
-    await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
-    await settle(t, 10);
+
+    // The bar at the top takes over what passes beneath it, and nothing before.
+    final bar = find.bySemanticsLabel('Back to the player').hitTestable();
+    final left = find.descendant(
+      of: bar,
+      matching: find.textContaining('left'),
+    );
+    final play = find.descendant(
+      of: bar,
+      matching: find.bySemanticsLabel(RegExp('^(Play|Pause)\$')),
+    );
+    final list = t.state<ScrollableState>(
+      find.descendant(of: player, matching: find.byType(Scrollable)).first,
+    );
+    double low(Finder f) => t.getRect(f.first).bottom - page.top;
+    Future<void> to(double at) async {
+      list.position.jumpTo(at);
+      await settle(t);
+    }
+
+    final names = low(
+      find.descendant(of: player, matching: find.text('Jane Austen')),
+    );
+    final time = low(find.descendant(of: player, matching: find.text('8:20')));
+    final buttons = low(find.bySemanticsLabel('Next chapter'));
+    await to(names - 64 - 8);
+    expect(bar, findsNothing);
+    await to(names - 64 + 8);
+    expect(bar, findsOneWidget);
+    expect(left, findsNothing);
+    expect(play.hitTestable(), findsNothing);
+    await shoot(t, 'under-7-names');
+    await to(time - 64 + 8);
+    expect(left, findsOneWidget);
+    expect(play.hitTestable(), findsNothing);
+    await shoot(t, 'under-7-time');
+    await to(buttons - 64 + 12);
+    expect(play.hitTestable(), findsOneWidget);
+    await shoot(t, 'under-7-play');
+    await to(0);
+    expect(bar, findsNothing);
+
+    // The one author's books, without a menu before.
     await t.tap(find.text('Jane Austen').hitTestable().last);
-    await settle(t);
-    await shoot(t, 'under-8-book-names');
-    await t.tap(find.text('Go to Author'));
     await settle(t, 10);
+    expect(player, findsNothing);
     expect(find.byType(ShelfPage), findsOneWidget);
     await end(t);
   });
@@ -341,23 +525,6 @@ void main() {
     await settle(t, 10);
     return app.podcasts.upNext.skip(1).toList();
   }
-
-  testWidgets('the star is at hand, share and download beneath', (t) async {
-    await start(t);
-    await playFirst(t);
-    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
-    await settle(t);
-    await shoot(t, 'star-1-place');
-    final star = t.getRect(find.bySemanticsLabel('Star').hitTestable());
-    final share = t.getRect(find.bySemanticsLabel('Share').hitTestable());
-    final load = t.getRect(find.bySemanticsLabel('Download').hitTestable());
-    expect(star.bottom, lessThan(share.top));
-    expect(share.right, lessThan(load.left));
-    await t.tap(find.bySemanticsLabel('Star').hitTestable());
-    await settle(t);
-    expect(app.podcasts.state(app.podcasts.upNext.first.id).starred, isTrue);
-    await end(t);
-  });
 
   testWidgets('Up Next in the player is put in order and picked from', (
     t,
@@ -399,11 +566,6 @@ void main() {
     await settle(t, 10);
     await shoot(t, 'line-2-card');
     expect(app.player.isNow(line[3].id), isFalse);
-    // Streams are rid of their ads as well, unless that is turned off.
-    expect(find.text('Download to Skip Ads'), findsNothing);
-    app.settings.lookAhead = LookAhead.never;
-    app.podcasts.star(line[3], true);
-    await settle(t);
     expect(find.text('Download to Skip Ads'), findsOneWidget);
     await t.tap(find.text('To Top'));
     await settle(t);

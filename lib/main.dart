@@ -20,6 +20,7 @@ import 'reader/keys.dart';
 import 'servers/through.dart';
 import 'ui/edges.dart';
 import 'ui/eink.dart';
+import 'ui/fades.dart';
 import 'ui/home.dart';
 import 'ui/keys.dart';
 import 'ui/podcast_pages.dart';
@@ -246,7 +247,10 @@ class _CantoAppState extends State<CantoApp> {
                       child: child!,
                     );
                   },
-                  child: Eink(on: s.paper, child: child!),
+                  child: Eink(
+                    on: s.paper,
+                    child: Fades(brightness, still: s.paper, child: child!),
+                  ),
                 ),
               );
             },

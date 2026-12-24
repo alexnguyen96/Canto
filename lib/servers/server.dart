@@ -77,15 +77,8 @@ abstract class BookServer {
   Future<void> updateMark(Book book, Mark mark);
   Future<void> removeMark(Book book, Mark mark);
 
+  /// The playlists or smart scopes.
   Future<List<Shelf>> shelves();
-  Future<Shelf> addShelf(
-    String name,
-    List<Book> books, {
-    ShelfKind kind = ShelfKind.collection,
-  });
-  Future<void> putOnShelf(Shelf shelf, Book book, bool on);
-  Future<void> renameShelf(Shelf shelf, String name);
-  Future<void> removeShelf(Shelf shelf);
 }
 
 class Catalog {

@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../core/models.dart';
-import 'book_views.dart' show startCollection;
 import 'discover_page.dart';
 import 'episode_lists.dart';
 import 'library_page.dart';
@@ -200,7 +199,7 @@ class _HomeState extends State<Home> {
                 ? safe.bottom
                 : onDesk
                 ? 0
-                : safe.bottom + MiniPlayer.height,
+                : safe.bottom + MiniPlayer.floating,
           ),
         );
         final top = _tops[_tab].name;
@@ -269,8 +268,7 @@ class _HomeState extends State<Home> {
   }
 
   Widget _narrow(Size size, EdgeInsets safe, double mini) {
-    // Where there is nothing beneath the names, they need some air there.
-    final bar = safe.bottom > 0 ? 54.0 : 58.0;
+    const bar = 50.0;
     return StepsBack(
       child: Stack(
         children: [
@@ -356,8 +354,8 @@ class _TabBar extends StatelessWidget {
                     label: t.title,
                     onTap: () => onTap(i),
                     child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const SizedBox(height: 10),
                         Icon(
                           i == tab ? t.open : t.icon,
                           size: 24,
@@ -528,7 +526,7 @@ class _Sidebar extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: on
                           ? context.strong.copyWith(fontSize: 15)
-                          : context.small,
+                          : context.label.copyWith(fontSize: 15),
                     ),
                   ),
                   if ((count ?? 0) > 0) Text('$count', style: context.note),
@@ -539,34 +537,13 @@ class _Sidebar extends StatelessWidget {
         ),
       ),
     );
-    Widget head(
-      String title, [
-      String? label,
-      void Function(BuildContext)? onNew,
-    ]) => Padding(
-      padding: const EdgeInsets.fromLTRB(22, 18, 14, 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              style: context.note.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-          if (onNew == null)
-            const SizedBox(height: 28)
-          else
-            Builder(
-              builder: (context) => IconTap(
-                CupertinoIcons.plus,
-                label: label!,
-                size: 16,
-                room: 28,
-                color: c.dim,
-                onTap: () => onNew(context),
-              ),
-            ),
-        ],
+    Widget head(String title) => Container(
+      height: 50,
+      alignment: Alignment.bottomLeft,
+      padding: const EdgeInsets.fromLTRB(22, 0, 14, 10),
+      child: Text(
+        title,
+        style: context.note.copyWith(fontWeight: FontWeight.w600),
       ),
     );
     Widget page(
@@ -642,11 +619,7 @@ class _Sidebar extends StatelessWidget {
                       CupertinoIcons.compass,
                       const DiscoverPage(),
                     ),
-                    head(
-                      'Collections',
-                      'New collection',
-                      (context) => startCollection(context, const []),
-                    ),
+                    head('Books'),
                     page(
                       1,
                       'want',

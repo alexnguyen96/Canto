@@ -91,6 +91,7 @@ class Book {
     this.format,
     this.file,
     this.audio = false,
+    this.sound = '',
     this.duration = 0,
     this.size = 0,
     this.cover,
@@ -117,6 +118,7 @@ class Book {
     format: j['f'] as String?,
     file: j['fi'] as String?,
     audio: j['x'] as bool? ?? false,
+    sound: j['xf'] as String? ?? '',
     duration: (j['du'] as num?)?.toDouble() ?? 0,
     size: j['sz'] as int? ?? 0,
     cover: j['c'] as String?,
@@ -149,6 +151,9 @@ class Book {
   final String? file;
   final bool audio;
 
+  /// `m4b`, `mp3` and so on, where the server says it.
+  final String sound;
+
   /// Of the audio, in seconds.
   final double duration;
   final int size;
@@ -167,6 +172,9 @@ class Book {
     for (final n in s.split(', '))
       if (n.trim().isNotEmpty) n.trim(),
   ];
+
+  /// Its number in the series, `2` rather than `2.0`.
+  String get number => seriesIndex.replaceFirst(RegExp(r'\.0+$'), '');
 
   /// What this app can open. Kindle files and RAR comics it cannot.
   bool get opens => const {'epub', 'kepub', 'pdf', 'cbz'}.contains(format);
@@ -199,6 +207,7 @@ class Book {
     'f': ?format,
     'fi': ?file,
     if (audio) 'x': true,
+    if (sound.isNotEmpty) 'xf': sound,
     if (duration > 0) 'du': duration,
     if (size > 0) 'sz': size,
     'c': ?cover,
@@ -531,27 +540,25 @@ class Mark {
   };
 }
 
-/// Collections are for everyone on the server and playlists for one person;
-/// smart scopes are BookOrbit's, and fill themselves by their rules.
-enum ShelfKind { collection, playlist, smart }
+/// Playlists are Audiobookshelf's; smart scopes are BookOrbit's, and fill
+/// themselves by their rules.
+enum ShelfKind { playlist, smart }
 
-/// A shelf the user made, here or on a server.
+/// Books someone put together on a server. They are only shown here.
 class Shelf {
   const Shelf({
     required this.id,
     required this.name,
     required this.books,
-    this.account,
-    this.remote,
-    this.kind = ShelfKind.collection,
+    required this.account,
+    required this.kind,
   });
   factory Shelf.fromJson(Json j) => Shelf(
     id: j['id'] as String,
     name: j['name'] as String,
     books: (j['books'] as List).cast<String>(),
-    account: j['account'] as String?,
-    remote: j['remote'] as String?,
-    kind: ShelfKind.values.byName(j['kind'] as String? ?? 'collection'),
+    account: j['account'] as String,
+    kind: ShelfKind.values.byName(j['kind'] as String),
   );
 
   final String id;
@@ -559,28 +566,16 @@ class Shelf {
   final List<String> books;
   final ShelfKind kind;
 
-  /// Whether books can be put on it by hand.
-  bool get takes => kind != ShelfKind.smart;
+  final String account;
 
-  /// Null for a collection that only exists on this device.
-  final String? account;
-  final String? remote;
-
-  Shelf copyWith({List<String>? books, String? name}) => Shelf(
-    id: id,
-    name: name ?? this.name,
-    books: books ?? this.books,
-    account: account,
-    remote: remote,
-    kind: kind,
-  );
+  Shelf copyWith({required List<String> books}) =>
+      Shelf(id: id, name: name, books: books, account: account, kind: kind);
 
   Json toJson() => {
     'id': id,
     'name': name,
     'books': books,
-    'account': ?account,
-    'remote': ?remote,
-    if (kind != ShelfKind.collection) 'kind': kind.name,
+    'account': account,
+    'kind': kind.name,
   };
 }

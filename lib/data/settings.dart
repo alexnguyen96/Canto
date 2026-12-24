@@ -136,6 +136,23 @@ class Settings extends ChangeNotifier {
     _set('hiddenRows', next.isEmpty ? null : next.toList());
   }
 
+  /// The rows of a page in someone's own order. One that is new since then
+  /// comes after the one it follows from the start.
+  List<T> arranged<T extends Enum>(String page, List<T> all) {
+    final names = _get<List>('rows:$page', const []);
+    if (names.isEmpty) return all;
+    final out = [for (final n in names) ?all.asNameMap()[n]];
+    for (final (i, row) in all.indexed) {
+      if (!out.contains(row)) {
+        out.insert(i == 0 ? 0 : out.indexOf(all[i - 1]) + 1, row);
+      }
+    }
+    return out;
+  }
+
+  void arrange(String page, List<Enum> rows) =>
+      _set('rows:$page', [for (final r in rows) r.name]);
+
   // Player
   PlayerLook get look => _name('look', PlayerLook.values, PlayerLook.match);
   set look(PlayerLook v) => _set('look', v.name);
@@ -150,6 +167,10 @@ class Settings extends ChangeNotifier {
     if (v != forward) untold = [...untold, 'forward'];
     _set('forward', v);
   }
+
+  /// Minutes the sleep timer was last set to by hand.
+  int get sleepFor => _get('sleepFor', 45);
+  set sleepFor(int v) => _set('sleepFor', v);
 
   /// The scrubber and the lock screen show the whole book, not the chapter.
   bool get whole => _get('whole', false);
@@ -232,13 +253,13 @@ class Settings extends ChangeNotifier {
   bool get secondCopy => _get('secondCopy', true);
   set secondCopy(bool v) => _set('secondCopy', v);
 
-  LookAhead get lookAhead =>
-      _name('lookAhead', LookAhead.values, LookAhead.wifi);
-  set lookAhead(LookAhead v) => _set('lookAhead', v.name);
-
   /// A tap in Up Next plays the episode instead of showing what it is about.
   bool get tapPlays => _get('tapPlays', false);
   set tapPlays(bool v) => _set('tapPlays', v);
+
+  /// With all of Up Next picked, nothing can take it away.
+  bool get guardsLine => _get('guardsLine', true);
+  set guardsLine(bool v) => _set('guardsLine', v);
 
   /// Any of Up Next follows; their order stays as it is.
   bool get shuffles => _get('shuffles', false);

@@ -816,7 +816,7 @@ class _ChapterSheetState extends State<ChapterSheet> {
                       onTap: () => _edit(i),
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: Text(all[i].title, style: context.body),
+                        child: Text(all[i].title, style: context.label),
                       ),
                     ),
                   ),

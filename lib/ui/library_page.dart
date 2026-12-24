@@ -11,6 +11,7 @@ import '../data/opened.dart';
 import '../data/settings.dart';
 import 'book_page.dart';
 import 'book_views.dart';
+import 'covers.dart';
 import 'eink.dart';
 import 'servers.dart';
 import 'settings_page.dart';
@@ -54,7 +55,7 @@ class LibraryPage extends StatelessWidget {
       listenable: Listenable.merge([lib, s, app.downloads]),
       builder: (context) {
         final lens = Lens(audio: audio, origin: _origin(lib, s));
-        final books = lib.sorted(lib.sections.all(lens));
+        final books = lib.shelved(lib.sections.all(lens));
         return LargePage(
           title: audio ? 'Audiobooks' : 'Books',
           back: false,
@@ -72,10 +73,9 @@ class LibraryPage extends StatelessWidget {
                 _Origins(audio: audio, now: lens.origin),
                 if (books.isNotEmpty) ...[
                   _Tiles(_tiles(app, lens), lens),
-                  if (audio)
-                    for (final x in Section.forAudio)
-                      SectionRow(x, lens, page: 'audio'),
                   _Shelves(lens),
+                  for (final x in s.arranged(_page, _rows))
+                    SectionRow(x, lens, page: _page),
                   SectionTitle(
                     audio ? 'All Audiobooks' : 'All Books',
                     trailing: Tap(
@@ -101,12 +101,15 @@ class LibraryPage extends StatelessWidget {
             if (books.isEmpty)
               SliverToBoxAdapter(child: _Nothing(audio: audio))
             else
-              BookShelf(books, square: audio),
+              BookShelf.of(books, lens: lens, square: audio),
           ],
         );
       },
     );
   }
+
+  List<Section> get _rows => audio ? Section.forAudio : Section.forBooks;
+  String get _page => audio ? 'audio' : 'books';
 
   /// What was chosen, as long as it is still there.
   String _origin(Library lib, Settings s) {
@@ -134,18 +137,11 @@ class LibraryPage extends StatelessWidget {
       icon: CupertinoIcons.list_bullet,
       checked: s.list,
     ),
-    if (audio)
-      MenuItem(
-        'Choose Sections…',
-        () => chooseSections(context, 'audio', Section.forAudio),
-        icon: CupertinoIcons.rectangle_grid_1x2,
-        apart: true,
-      ),
     MenuItem(
       'Open Files…',
       () => addFiles(context),
       icon: CupertinoIcons.folder,
-      apart: !audio,
+      apart: true,
     ),
     MenuItem(
       'Settings',
@@ -189,7 +185,6 @@ IconData iconOf(Facet g) => switch (g) {
 };
 
 IconData iconOfShelf(Shelf s) => switch (s.kind) {
-  ShelfKind.collection => CupertinoIcons.folder,
   ShelfKind.playlist => CupertinoIcons.music_note_list,
   ShelfKind.smart => CupertinoIcons.wand_stars,
 };
@@ -311,7 +306,7 @@ class _Tiles extends StatelessWidget {
   }
 }
 
-/// The collections, smart scopes and playlists, each kind in a row.
+/// The servers' smart scopes and playlists, each kind in a row.
 class _Shelves extends StatelessWidget {
   const _Shelves(this.lens);
   final Lens lens;
@@ -320,54 +315,27 @@ class _Shelves extends StatelessWidget {
   Widget build(BuildContext context) {
     final lib = App.of(context).library;
     final account = lens.origin.split('/').first;
-    List<(Shelf, List<Book>)> of(ShelfKind kind) => [
+    List<BookStack> of(ShelfKind kind) => [
       for (final s in lib.shelves)
-        if (s.kind == kind &&
-            (account.isEmpty || s.account == null || s.account == account))
+        if (s.kind == kind && (account.isEmpty || s.account == account))
           if (lib.on(s).where(lens.holds).toList() case final books
-              // An empty one is new, and waits for books of any kind.
-              when books.isNotEmpty || s.books.isEmpty)
-            (s, books),
+              when books.isNotEmpty)
+            (
+              name: s.name,
+              books: books,
+              open: () => push(context, ShelfPage.of(s)),
+            ),
     ];
-    final own = of(ShelfKind.collection);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionTitle(
-          'Collections',
-          trailing: Builder(
-            builder: (context) => IconTap(
-              CupertinoIcons.plus,
-              label: 'New collection',
-              size: 20,
-              onTap: () => startCollection(context, const []),
-            ),
-          ),
-        ),
-        if (own.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Text(
-              'Press + to begin one. Books are added from their menu.',
-              style: context.small.copyWith(color: context.colors.dim),
-            ),
-          ),
-        for (final (kind, title) in [
-          (ShelfKind.collection, null),
+        for (final (kind, title) in const [
           (ShelfKind.smart, 'Smart Scopes'),
           (ShelfKind.playlist, 'Playlists'),
         ])
-          if (kind == ShelfKind.collection ? own : of(kind) case final shelves
-              when shelves.isNotEmpty) ...[
-            if (title != null) SectionTitle(title),
-            StackStrip([
-              for (final (s, books) in shelves)
-                (
-                  name: s.name,
-                  books: books,
-                  open: () => push(context, ShelfPage.of(s)),
-                ),
-            ]),
+          if (of(kind) case final shelves when shelves.isNotEmpty) ...[
+            SectionTitle(title),
+            StackStrip(shelves),
           ],
       ],
     );
@@ -376,10 +344,19 @@ class _Shelves extends StatelessWidget {
 
 /// One of the rows of a home page, or nothing when it would be empty.
 class SectionRow extends StatelessWidget {
-  const SectionRow(this.section, this.lens, {super.key, required this.page});
+  const SectionRow(
+    this.section,
+    this.lens, {
+    super.key,
+    required this.page,
+    this.but,
+  });
   final Section section;
   final Lens lens;
   final String page;
+
+  /// A book the page shows elsewhere already.
+  final Book? but;
 
   @override
   Widget build(BuildContext context) {
@@ -388,11 +365,10 @@ class SectionRow extends StatelessWidget {
       return const SizedBox();
     }
     final Widget row;
-    final Widget? more;
-    if (section == Section.series || section == Section.authors) {
-      final bundles = all.fresh(section, lens);
+    final Widget more;
+    if (section.by case final by?) {
+      final bundles = all.row(section, lens);
       if (bundles.isEmpty) return const SizedBox();
-      final by = section == Section.series ? Facet.series : Facet.authors;
       more = NamesPage(by, lens: lens);
       row = StackStrip([
         for (final b in bundles)
@@ -402,61 +378,87 @@ class SectionRow extends StatelessWidget {
             open: () => push(context, ShelfPage.of1(by, b.name, lens: lens)),
           ),
       ]);
+    } else if (section == Section.quotes) {
+      final quotes = all.quotes(lens);
+      if (quotes.isEmpty) return const SizedBox();
+      more = const HighlightsPage();
+      row = CardStrip(
+        height: TopCard.height(context, TopCard.flat),
+        count: quotes.length,
+        card: (_, i) => QuoteCard(quotes[i].$1, quotes[i].$2),
+      );
     } else {
-      final books = all.books(section, lens);
+      final books = [
+        for (final b in all.books(section, lens).take(30))
+          if (b.id != but?.id) b,
+      ];
       if (books.isEmpty) return const SizedBox();
       more = ShelfPage._(section: section, lens: lens);
-      row = BookStrip(books.take(30).toList());
+      row = switch (section) {
+        Section.reading || Section.listening => CardStrip(
+          height: ContinueCard.height,
+          count: books.length,
+          card: (_, i) => ContinueCard(books[i]),
+        ),
+        Section.pick => CardStrip(
+          height: ContinueCard.height,
+          count: books.length,
+          card: (_, i) => ContinueCard(
+            books[i],
+            line: all
+                .picks(lens)
+                .firstWhere((p) => p.book.id == books[i].id)
+                .why,
+          ),
+        ),
+        Section.next => _next(context, books),
+        _ => BookStrip(books),
+      };
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionTitle(section.label, onTap: () => push(context, more!)),
+        SectionTitle(section.label, onTap: () => push(context, more)),
         row,
       ],
     );
   }
-}
 
-/// Lets someone take rows off a page.
-Future<void> chooseSections(
-  BuildContext context,
-  String page,
-  List<Section> rows,
-) => showPages(
-  context,
-  Builder(
-    builder: (context) {
-      final s = App.of(context).settings;
-      return ListenableBuilder(
-        listenable: s,
-        builder: (context, _) => SheetPage('Sections', root: true, [
-          Group(
-            footer: 'A section without books does not show.',
-            children: [
-              for (final r in rows)
-                SwitchRow(
-                  r.label,
-                  !s.hiddenRows.contains('$page:${r.name}'),
-                  (on) => s.hideRow('$page:${r.name}', !on),
-                ),
-            ],
-          ),
-        ]),
-      );
-    },
-  ),
-);
+  Widget _next(BuildContext context, List<Book> books) {
+    final series = {
+      for (final g in App.of(
+        context,
+      ).library.sections.bundles(Facet.series, lens))
+        g.name: g.books,
+    };
+    // Audiobooks alone are square, and leave the cards lower.
+    final art = books.every((b) => !b.readable) ? TopCard.flat : TopCard.tall;
+    return CardStrip(
+      height: TopCard.height(context, art),
+      count: books.length,
+      card: (_, i) => NextCard(
+        books[i],
+        series[books[i].series] ?? [books[i]],
+        lens: lens,
+        art: art,
+      ),
+    );
+  }
+}
 
 typedef BookStack = ({String name, List<Book> books, VoidCallback open});
 
-/// Collections, series or authors as small stacks of their covers.
+/// Series, authors or smart scopes as small stacks of their covers.
 class StackStrip extends StatelessWidget {
   const StackStrip(this.stacks, {super.key});
   final List<BookStack> stacks;
 
-  static const _height = 112.0;
   static const _width = 128.0;
+  static bool _square(Book b) => b.audio && !b.readable;
+
+  /// Square covers alone are lower, and need no room above them.
+  bool get _flat => stacks.every((s) => s.books.take(3).every(_square));
+  double get _height => _flat ? 88 : 112;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -497,33 +499,21 @@ class StackStrip extends StatelessWidget {
   );
 
   Widget _pile(BuildContext context, List<Book> books) {
-    final c = context.colors, lib = App.of(context).library;
-    if (books.isEmpty) {
-      return Container(
-        width: _height * 2 / 3,
-        decoration: BoxDecoration(
-          color: c.fill,
-          border: c.edge,
-          borderRadius: BorderRadius.circular(5),
-        ),
-        child: Icon(CupertinoIcons.book, color: c.dim),
-      );
-    }
-    final top = books.take(3).toList();
+    final lib = App.of(context).library, top = books.take(3).toList();
     return Stack(
       children: [
         for (var i = top.length - 1; i >= 0; i--)
           Positioned(
-            left: i * 23.0,
+            left: i * (_flat ? 28 : 23),
             top: i * 8.0,
             bottom: i * 8.0,
-            width: (_height - i * 16) * 2 / 3,
+            width: (_height - i * 16) * (_flat ? 1 : 2 / 3),
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: Alignment.bottomLeft,
               child: CoverView(
                 lib.cover(top[i]),
                 title: top[i].title,
-                square: top[i].audio && !top[i].readable,
+                square: _square(top[i]),
                 radius: 3,
               ),
             ),
@@ -574,22 +564,40 @@ class _Nothing extends StatelessWidget {
 
 /// Books as covers or as a list, whichever is set.
 class BookShelf extends StatelessWidget {
-  const BookShelf(this.books, {super.key, this.square = false});
-  final List<Book> books;
+  BookShelf(List<Book> books, {super.key, this.square = false})
+    : items = [
+        for (final b in books) (name: b.title, books: [b]),
+      ],
+      lens = const Lens();
+
+  /// With a series as one, where [items] has several books together.
+  const BookShelf.of(
+    this.items, {
+    super.key,
+    required this.lens,
+    this.square = false,
+  });
+  final List<Bundle> items;
+  final Lens lens;
   final bool square;
+
+  static Key _key(Bundle g) =>
+      ValueKey(g.books.length > 1 ? 'series:${g.name}' : g.books.single.id);
 
   @override
   Widget build(BuildContext context) {
     final s = App.of(context).settings;
     if (s.list) {
       return SliverList.separated(
-        itemCount: books.length,
+        itemCount: items.length,
         separatorBuilder: (context, _) => Container(
           margin: const EdgeInsets.only(left: 88),
           height: .5,
           color: context.colors.hair,
         ),
-        itemBuilder: (_, i) => BookRow(books[i], key: ValueKey(books[i].id)),
+        itemBuilder: (_, i) => items[i].books.length > 1
+            ? BundleRow(items[i], Facet.series, lens: lens, key: _key(items[i]))
+            : BookRow(items[i].books.single, key: _key(items[i])),
       );
     }
     return SliverPadding(
@@ -604,12 +612,23 @@ class BookShelf extends StatelessWidget {
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: n,
               crossAxisSpacing: gap,
-              mainAxisSpacing: 14,
-              mainAxisExtent: tile * (square ? 1 : 1.5) + 34,
+              mainAxisSpacing: 16,
+              mainAxisExtent:
+                  tile * (square ? 1 : 1.5) + BookTile.names(context),
             ),
-            itemCount: books.length,
-            itemBuilder: (_, i) =>
-                BookTile(books[i], key: ValueKey(books[i].id), square: square),
+            itemCount: items.length,
+            itemBuilder: (_, i) => items[i].books.length > 1
+                ? SeriesTile(
+                    items[i],
+                    lens: lens,
+                    square: square,
+                    key: _key(items[i]),
+                  )
+                : BookTile(
+                    items[i].books.single,
+                    square: square,
+                    key: _key(items[i]),
+                  ),
           );
         },
       ),
@@ -625,7 +644,7 @@ enum _Kind {
   abandoned('Did Not Finish', CupertinoIcons.xmark_circle),
   pdf('PDFs', CupertinoIcons.doc),
   comics('Comics', CupertinoIcons.photo),
-  both('With Audiobook', CupertinoIcons.headphones),
+  both('With Audio', CupertinoIcons.headphones),
   text('With Book', CupertinoIcons.book),
   downloaded('Downloaded', CupertinoIcons.cloud_download);
 
@@ -666,7 +685,7 @@ enum _Kind {
   bool get ordered => index <= abandoned.index;
 }
 
-/// One collection, series, author, kind or row.
+/// One playlist, series, author, kind or row.
 class ShelfPage extends StatelessWidget {
   const ShelfPage._({
     this._shelf,
@@ -714,9 +733,6 @@ class ShelfPage extends StatelessWidget {
         final books = _books(app, shelf);
         return LargePage(
           title: shelf?.name ?? _name ?? _kind?.label ?? _section?.label ?? '',
-          trailing: shelf != null && shelf.takes
-              ? MoreButton(round: true, items: () => _menu(context, shelf))
-              : null,
           slivers: [
             if (shelf?.account case final id?)
               SliverToBoxAdapter(
@@ -724,7 +740,6 @@ class ShelfPage extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                   child: Text(
                     '${switch (shelf!.kind) {
-                      ShelfKind.collection => 'Collection',
                       ShelfKind.playlist => 'Playlist',
                       ShelfKind.smart => 'Smart scope',
                     }} on ${lib.nameOf(lib.accounts.firstWhere((a) => a.id == id))}',
@@ -741,7 +756,7 @@ class ShelfPage extends StatelessWidget {
                             'menu of any book.'
                       : _kind == _Kind.finished
                       ? 'What you finish is kept here.'
-                      : 'Add books from their menu.',
+                      : 'Books appear here as soon as there are any.',
                 ),
               )
             else ...[
@@ -752,49 +767,6 @@ class ShelfPage extends StatelessWidget {
         );
       },
     );
-  }
-
-  List<MenuItem> _menu(BuildContext context, Shelf shelf) {
-    final lib = App.of(context).library;
-    final kind = shelf.kind == ShelfKind.playlist ? 'Playlist' : 'Collection';
-    Future<void> tryTo(Future<void> Function() what) async {
-      try {
-        await what();
-      } catch (e) {
-        if (context.mounted) say(context, '$e');
-      }
-    }
-
-    return [
-      MenuItem('Rename…', () async {
-        final name = await ask(context, 'Rename $kind', text: shelf.name);
-        if (name != null && name.isNotEmpty) {
-          await tryTo(() => lib.renameShelf(shelf, name));
-        }
-      }, icon: CupertinoIcons.pencil),
-      MenuItem(
-        'Delete $kind…',
-        () async {
-          final everyone =
-              shelf.account != null && shelf.kind == ShelfKind.collection;
-          if (!await confirm(
-            context,
-            'Delete “${shelf.name}”?',
-            'The books in it stay in the library.'
-                '${everyone ? ' The collection is deleted on the server too.' : ''}',
-            'Delete',
-          )) {
-            return;
-          }
-          await tryTo(() async {
-            await lib.removeShelf(shelf);
-            if (context.mounted) Navigator.pop(context);
-          });
-        },
-        icon: CupertinoIcons.trash,
-        destructive: true,
-      ),
-    ];
   }
 }
 
@@ -846,64 +818,72 @@ class _NamesPageState extends State<NamesPage> {
               ),
             SliverList.builder(
               itemCount: shown.length,
-              itemBuilder: (context, i) {
-                final (:name, :books) = shown[i];
-                final done = books
-                    .where((b) => lib.place(b.id)?.finished ?? false)
-                    .length;
-                return Tap(
-                  onTap: () => push(
-                    context,
-                    ShelfPage.of1(widget.by, name, lens: widget.lens),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 9,
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 44,
-                          height: 60,
-                          child: CoverView(
-                            lib.cover(books.first),
-                            title: books.first.title,
-                            square: books.first.audio && !books.first.readable,
-                            radius: 3,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(name, style: context.body),
-                              Text(
-                                [
-                                  plural(books.length, 'book'),
-                                  if (done > 0) '$done finished',
-                                ].join(', '),
-                                style: context.note,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          CupertinoIcons.chevron_right,
-                          size: 15,
-                          color: context.colors.dim,
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+              itemBuilder: (_, i) =>
+                  BundleRow(shown[i], widget.by, lens: widget.lens),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+/// A series, an author and so on as a line of a list.
+class BundleRow extends StatelessWidget {
+  const BundleRow(this.bundle, this.by, {super.key, required this.lens});
+  final Bundle bundle;
+  final Facet by;
+  final Lens lens;
+
+  @override
+  Widget build(BuildContext context) {
+    final lib = App.of(context).library;
+    final (:name, :books) = bundle;
+    final done = books.where((b) => lib.place(b.id)?.finished ?? false).length;
+    final first = by == Facet.series
+        ? SeriesTile.topOf(context, books).$1
+        : books.first;
+    return Tap(
+      onTap: () => push(context, ShelfPage.of1(by, name, lens: lens)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 52,
+              height: 74,
+              child: CoverView(
+                lib.cover(first),
+                title: first.title,
+                square: first.audio && !first.readable,
+                radius: 3,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: context.strong.copyWith(fontSize: 16)),
+                  Text(
+                    [
+                      plural(books.length, 'book'),
+                      if (done > 0) '$done finished',
+                    ].join(', '),
+                    style: context.note,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              CupertinoIcons.chevron_right,
+              size: 15,
+              color: context.colors.dim,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

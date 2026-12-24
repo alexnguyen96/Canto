@@ -37,7 +37,9 @@ class _UpNextPageState extends State<UpNextPage> {
         return LargePage(
           title: 'Up Next',
           onRefresh: pods.refresh,
-          footer: _selection.on ? SelectionBar(_selection, list) : null,
+          footer: _selection.on
+              ? SelectionBar(_selection, list, line: true)
+              : null,
           trailing: list.isEmpty
               ? null
               : MoreButton(
@@ -113,22 +115,6 @@ List<MenuItem> lineMenu(BuildContext context, {Selection? selection}) {
       'Download All',
       () => downloadEpisodes(context, list),
       icon: CupertinoIcons.cloud_download,
-      apart: true,
-    ),
-    MenuItem(
-      'Clear Up Next…',
-      () async {
-        if (await confirm(
-          context,
-          'Clear Up Next?',
-          'What plays now goes on playing.',
-          'Clear',
-        )) {
-          pods.clearLine();
-        }
-      },
-      icon: CupertinoIcons.trash,
-      destructive: true,
       apart: true,
     ),
   ];

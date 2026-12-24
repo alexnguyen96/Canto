@@ -172,11 +172,6 @@ class Downloads extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Its files are kept under another key now.
-  void forgetKept(String key) {
-    if (_kept.remove(key) != null) _saver.soon();
-  }
-
   Future<void> remove(String key) async {
     stop(key);
     final kept = _kept.remove(key);

@@ -120,7 +120,7 @@ class _SearchPageState extends State<SearchPage> {
               children: [
                 Icon(icon, size: 20, color: context.colors.ink),
                 const SizedBox(width: 14),
-                Expanded(child: Text(text, style: context.body)),
+                Expanded(child: Text(text, style: context.label)),
                 Icon(
                   CupertinoIcons.chevron_right,
                   size: 15,
@@ -186,7 +186,7 @@ class _SearchPageState extends State<SearchPage> {
                               color: context.colors.dim,
                             ),
                             const SizedBox(width: 14),
-                            Expanded(child: Text(s, style: context.body)),
+                            Expanded(child: Text(s, style: context.label)),
                           ],
                         ),
                       ),

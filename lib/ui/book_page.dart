@@ -540,7 +540,7 @@ class _ChaptersState extends State<_Chapters> {
                       x.title,
                       style: first + i == now
                           ? context.strong.copyWith(fontSize: 16)
-                          : context.body.copyWith(fontSize: 16),
+                          : context.label,
                     ),
                   ),
                   const SizedBox(width: 12),
