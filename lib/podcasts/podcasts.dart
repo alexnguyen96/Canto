@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/again.dart';
 import '../core/models.dart';
 import '../core/text.dart';
 import '../data/downloads.dart';
@@ -99,7 +100,16 @@ class Podcasts extends ChangeNotifier {
 
   /// False until every show's episodes were read from the disk.
   bool isReady = false;
+
+  /// What is wrong with Pocket Casts, until it answers properly again.
   String? problem;
+
+  /// Whether it did not answer. It is asked again before long.
+  bool unreachable = false;
+
+  /// When it last answered.
+  DateTime? heardFrom;
+  late final _again = Again(() => refresh(again: true));
 
   /// `Bringing your shows, 12 of 40`, while it takes long.
   String? step;
@@ -918,16 +928,25 @@ class Podcasts extends ChangeNotifier {
 
   // Refreshing
 
-  Future<void> refresh() async {
+  /// Looks for what is new everywhere. When it is only [again] about Pocket
+  /// Casts, which did not answer, the feeds wait until it does.
+  Future<void> refresh({bool again = false}) async {
     if (refreshing) return;
     refreshing = true;
-    problem = null;
     notifyListeners();
     try {
-      await _fromServers();
-      final latest = pocketCasts.isSignedIn
-          ? await _syncAll()
-          : const <String, String>{};
+      if (!again) await _fromServers();
+      var latest = const <String, String>{};
+      if (pocketCasts.isSignedIn) {
+        try {
+          latest = await _syncAll();
+          _answered();
+        } on ServerException catch (e) {
+          // The feeds have their own servers.
+          _failed(e);
+          if (again) return;
+        }
+      }
       final queue = [
         for (final s in _shows.reversed)
           // The account knows which shows have something new.
@@ -949,10 +968,6 @@ class Podcasts extends ChangeNotifier {
             }
           }),
       ]);
-    } on ServerException catch (e) {
-      problem = e.isSignedOut
-          ? 'Pocket Casts wants you to sign in again.'
-          : e.message;
     } finally {
       refreshing = false;
       step = null;
@@ -962,6 +977,33 @@ class Podcasts extends ChangeNotifier {
     tidy();
     unawaited(keepOffline());
   }
+
+  void _answered() {
+    problem = null;
+    unreachable = false;
+    heardFrom = DateTime.now();
+    _again.done();
+  }
+
+  void _failed(ServerException e) {
+    debugPrint('Pocket Casts: $e');
+    // Signed out meanwhile.
+    if (!pocketCasts.isSignedIn) return;
+    problem = e.isSignedOut
+        ? 'Pocket Casts wants you to sign in again.'
+        : e.message;
+    unreachable = e.isOffline || e.status >= 500;
+    if (unreachable) _again.later();
+  }
+
+  /// Asks Pocket Casts once more, at once, if it did not answer.
+  void tryAgain() {
+    _again.wake();
+    if (unreachable) unawaited(refresh(again: true));
+  }
+
+  /// While nobody looks, nothing is tried.
+  void rest() => _again.rest();
 
   final _arrived = <(Show, Episode)>[];
 
@@ -1373,15 +1415,19 @@ class Podcasts extends ChangeNotifier {
     _syncTimer = null;
     try {
       await sync();
+      if (problem == null) return;
+      _answered();
     } on ServerException catch (e) {
       // Everything stays marked, and goes along the next time.
-      debugPrint('Pocket Casts: $e');
+      _failed(e);
     }
+    notifyListeners();
   }
 
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _again.rest();
     downloads.removeListener(_onDownloads);
     super.dispose();
   }

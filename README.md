@@ -168,8 +168,9 @@ book from a server.
 
 The sign beside the title is green when all servers are connected, yellow when one
 or more are not or would not take a change, and red when none is. Press it to see
-which. Canto asks a server that did not answer again by itself, and changes made
-meanwhile are sent then.
+which. In Podcasts it stands for Pocket Casts and the servers with podcasts. Canto
+asks a server that did not answer again by itself, and changes made meanwhile are
+sent then.
 
 Canto uses the interface BookOrbit's own web page uses. Its makers welcome other
 apps but do not promise to keep it the same, so an update of BookOrbit can break

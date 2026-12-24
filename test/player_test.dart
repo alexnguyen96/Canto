@@ -215,15 +215,9 @@ void main() {
     await t.drag(find.byType(PlayerScreen), const Offset(0, -60));
     await settle(t, 10);
     expect(share, findsOneWidget);
-    expect(find.bySemanticsLabel('More buttons').hitTestable(), findsNothing);
     expect(find.text('Up Next'), findsNothing);
     expect(find.byType(NextRow), findsNothing);
     await shoot(t, 'under-5-pulled');
-    await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
-    await settle(t, 10);
-    await t.tap(find.bySemanticsLabel('More buttons'));
-    await settle(t, 10);
-    expect(share, findsOneWidget);
     await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
     await settle(t, 10);
 

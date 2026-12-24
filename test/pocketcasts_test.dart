@@ -1,15 +1,21 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:canto/app.dart';
 import 'package:canto/data/storage.dart';
+import 'package:canto/main.dart';
 import 'package:canto/podcasts/choices.dart';
 import 'package:canto/podcasts/models.dart';
 import 'package:canto/podcasts/proto.dart';
+import 'package:canto/ui/podcasts_page.dart';
+import 'package:canto/ui/servers.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'fakes.dart';
+import 'screens.dart' show settle;
 
 String uuid(int n) =>
     '00000000-0000-4000-8000-${n.toRadixString(16).padLeft(12, '0')}';
@@ -445,6 +451,79 @@ void main() {
     expect(next.podcasts.state(uuid(12)).dirty.keys, contains('place'));
     expect(next.podcasts.upNext.single.id, uuid(11));
     expect(next.podcasts.begun.single.id, uuid(12));
+  });
+
+  test('a connection that died while the phone slept is no trouble', () async {
+    final (app, _, net) = await signedIn();
+    final pods = app.podcasts;
+    net.requests.clear();
+    net.drops = 2;
+    await pods.syncSoon(now: true);
+    expect(net.to('POST', '/user/sync/update').length, 3);
+    expect(pods.problem, isNull);
+    expect(Health.ofPocketCasts(pods), Health.on);
+  });
+
+  test('without Pocket Casts, the other feeds are still asked', () async {
+    final (app, _, net) = await signedIn();
+    final pods = app.podcasts;
+    net.on(
+      'POST',
+      'https://api.pocketcasts.com/user/sync/update',
+      (_, _) => http.Response('', 503),
+    );
+    net.requests.clear();
+    await pods.refresh();
+    expect(pods.unreachable, isTrue);
+    expect(Health.ofPocketCasts(pods), Health.off);
+    expect(net.to('GET', 'podcast-api.pocketcasts.com'), isNotEmpty);
+    // Asked again by itself, it is only about the account.
+    net.requests.clear();
+    await pods.refresh(again: true);
+    expect(net.to('GET', 'podcast-api.pocketcasts.com'), isEmpty);
+    pods.rest();
+  });
+
+  testWidgets('a dot tells of Pocket Casts, and it mends itself', (t) async {
+    final (app, _, net) = (await t.runAsync(signedIn))!;
+    final pods = app.podcasts;
+    await t.pumpWidget(CantoApp(app, home: const PodcastsPage()));
+    await settle(t);
+    Finder sign(String label) => find.bySemanticsLabel('Servers, $label');
+    expect(sign('connected'), findsOneWidget);
+
+    net.offline = true;
+    unawaited(pods.refresh());
+    await t.pump(const Duration(seconds: 3));
+    await settle(t);
+    expect(sign('not connected'), findsOneWidget);
+    expect(find.textContaining('cannot be reached'), findsNothing);
+    await t.tap(sign('not connected'));
+    await settle(t);
+    expect(find.textContaining('Canto keeps trying'), findsOneWidget);
+    expect(find.text('Try Again'), findsOneWidget);
+
+    // Nobody does anything, and it is there again.
+    net.offline = false;
+    await t.pump(const Duration(minutes: 1));
+    await settle(t);
+    expect(sign('connected'), findsOneWidget);
+    expect(pods.problem, isNull);
+
+    // Nothing is tried while Canto is in the background, and at once after.
+    net.offline = true;
+    unawaited(pods.syncSoon(now: true));
+    await t.pump(const Duration(seconds: 3));
+    pods.rest();
+    net.requests.clear();
+    await t.pump(const Duration(minutes: 5));
+    expect(net.requests, isEmpty);
+    net.offline = false;
+    pods.tryAgain();
+    await settle(t);
+    expect(sign('connected'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 5));
   });
 
   test('a wrong password says so', () async {

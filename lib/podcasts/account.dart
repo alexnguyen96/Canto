@@ -44,6 +44,8 @@ extension PocketAccount on Podcasts {
     } finally {
       await secrets.write('pocketcasts', null);
       _connect(null);
+      _answered();
+      heardFrom = null;
       account = null;
       membership = const Membership();
       _lineChanges = [];

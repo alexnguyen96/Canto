@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/again.dart';
 import '../core/models.dart';
 import '../core/text.dart';
 import '../servers/api.dart';
@@ -67,8 +68,7 @@ class Library extends ChangeNotifier {
 
   /// Servers that cannot be reached. They are asked again before long.
   final unreachable = <String>{};
-  Timer? _again;
-  int _tries = 0;
+  late final _again = Again(_askAgain);
 
   /// Servers that answered but would not take a change, and what they said.
   /// The change is kept here, and tried again.
@@ -463,39 +463,29 @@ class Library extends ChangeNotifier {
     await Future.wait(due.map(_syncOne));
   }
 
-  /// Soon at first, as a phone that wakes up has no network for a moment, and
-  /// then less and less often.
   void _tryLater() {
-    if (unreachable.isEmpty || _again != null) return;
-    const waits = [4, 8, 15, 30, 60];
-    final wait = _tries < waits.length ? waits[_tries] : 120;
-    _again = Timer(Duration(seconds: wait), () {
-      _again = null;
-      _tries++;
-      tryAgain();
-    });
+    if (unreachable.isNotEmpty) _again.later();
   }
 
-  /// Asks the servers that did not answer once more.
-  void tryAgain({bool fresh = false}) {
-    if (fresh) _tries = 0;
-    _again?.cancel();
-    _again = null;
+  void _askAgain() {
     for (final id in unreachable.toList()) {
       unawaited(sync(only: id));
     }
   }
 
-  /// While nobody looks, nothing is tried.
-  void rest() {
-    _again?.cancel();
-    _again = null;
+  /// Asks the servers that did not answer once more, at once.
+  void tryAgain() {
+    _again.wake();
+    _askAgain();
   }
+
+  /// While nobody looks, nothing is tried.
+  void rest() => _again.rest();
 
   void _answered(String account) {
     heardFrom[account] = DateTime.now();
     unreachable.remove(account);
-    if (unreachable.isEmpty) _tries = 0;
+    if (unreachable.isEmpty) _again.done();
   }
 
   Future<void> _syncOne(BookServer s) async {

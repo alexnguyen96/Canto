@@ -103,6 +103,9 @@ class _Root extends StatelessWidget {
             ),
             GroupRow(
               'Pocket Casts',
+              leading: app.podcasts.pocketCasts.isSignedIn
+                  ? HealthDot(Health.ofPocketCasts(app.podcasts))
+                  : null,
               value: app.podcasts.pocketCasts.isSignedIn
                   ? app.podcasts.account ?? 'Signed in'
                   : 'Sign In',

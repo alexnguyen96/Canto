@@ -127,6 +127,9 @@ class PocketCasts {
     api = Api(
       _home,
       client,
+      name: _name,
+      // Every change goes along with its time, so once or twice is the same.
+      repeats: true,
       session: session,
       onSession: onSession,
       renew: (old) async {
@@ -152,6 +155,7 @@ class PocketCasts {
   final String device;
   late final Api api;
 
+  static const _name = 'Pocket Casts';
   static const _home = 'https://api.pocketcasts.com';
   static const _cache = 'https://podcast-api.pocketcasts.com';
   static const _lists = 'https://lists.pocketcasts.com';
@@ -196,6 +200,7 @@ class PocketCasts {
         await Api(
               _home,
               client,
+              name: _name,
             ).binary('POST', path, body: body.bytes, signed: false) ??
             Uint8List(0),
       );
@@ -205,7 +210,7 @@ class PocketCasts {
     String email,
     String password,
   ) async {
-    final j = await Api(_home, client).send(
+    final j = await Api(_home, client, name: _name).send(
       'POST',
       '/user/login_pocket_casts',
       body: {'email': email.trim(), 'password': password, 'scope': _scope},
@@ -797,12 +802,15 @@ class PocketCasts {
   Future<(dynamic, String?)> _page(String url, String? etag) async {
     final http.Response r;
     try {
-      r = await client
-          .get(
-            Uri.parse(url),
-            headers: {...agentHeader, 'If-None-Match': ?etag},
-          )
-          .timeout(const Duration(seconds: 30));
+      r = await insist(
+        () => client
+            .get(
+              Uri.parse(url),
+              headers: {...agentHeader, 'If-None-Match': ?etag},
+            )
+            .timeout(const Duration(seconds: 30)),
+        times: 1,
+      );
     } on Exception {
       throw const ServerException('Pocket Casts cannot be reached.');
     }
@@ -851,13 +859,16 @@ class PocketCasts {
   Future<(List<Show>, List<(Episode, Show)>)> search(String term) async {
     final http.Response r;
     try {
-      r = await client
-          .post(
-            Uri.parse('https://cache.pocketcasts.com/v2/search/combined'),
-            headers: {...agentHeader, 'Content-Type': 'application/json'},
-            body: jsonEncode({'term': term}),
-          )
-          .timeout(const Duration(seconds: 20));
+      r = await insist(
+        () => client
+            .post(
+              Uri.parse('https://cache.pocketcasts.com/v2/search/combined'),
+              headers: {...agentHeader, 'Content-Type': 'application/json'},
+              body: jsonEncode({'term': term}),
+            )
+            .timeout(const Duration(seconds: 20)),
+        times: 1,
+      );
     } on Exception {
       throw const ServerException('Pocket Casts cannot be reached.');
     }

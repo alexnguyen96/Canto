@@ -14,6 +14,7 @@ import 'discover_page.dart';
 import 'episode_lists.dart';
 import 'folder_pages.dart';
 import 'podcast_pages.dart';
+import 'servers.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -28,23 +29,24 @@ class PodcastsPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([pods, app.downloads, s]),
       builder: (context, _) {
-        final c = context.colors, news = pods.problem ?? pods.step;
+        final c = context.colors;
         return LargePage(
           title: 'Podcasts',
           back: false,
           onRefresh: pods.refresh,
-          trailing: MoreButton(round: true, items: () => _menu(context)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ServerSign(podcasts: true),
+              MoreButton(round: true, items: () => _menu(context)),
+            ],
+          ),
           slivers: [
-            if (news != null)
+            if (pods.step case final step?)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
-                  child: Text(
-                    news,
-                    style: context.note.copyWith(
-                      color: pods.problem == null ? null : red,
-                    ),
-                  ),
+                  child: Text(step, style: context.note),
                 ),
               ),
             if (pods.shows.isEmpty)

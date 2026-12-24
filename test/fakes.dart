@@ -109,12 +109,19 @@ class FakeNet {
   final _routes = <(String, RegExp, Answer)>[];
   bool offline = false;
 
+  /// How many of the next requests meet a connection that has died.
+  int drops = 0;
+
   void on(String method, String pattern, Answer answer) =>
       _routes.insert(0, (method, RegExp('^$pattern\$'), answer));
 
   late final client = MockClient((r) async {
     requests.add(r);
     if (offline) throw http.ClientException('offline');
+    if (drops > 0) {
+      drops--;
+      throw http.ClientException('closed before an answer came');
+    }
     final url = r.url.replace(query: '').toString().replaceAll('?', '');
     for (final (method, pattern, answer) in _routes) {
       final m = method == r.method ? pattern.firstMatch(url) : null;

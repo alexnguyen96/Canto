@@ -168,10 +168,12 @@ class _CantoAppState extends State<CantoApp> {
     _life = AppLifecycleListener(
       onHide: () {
         widget.services.library.rest();
+        widget.services.podcasts.rest();
         unawaited(widget.services.flush());
       },
       onResume: () {
-        widget.services.library.tryAgain(fresh: true);
+        widget.services.library.tryAgain();
+        widget.services.podcasts.tryAgain();
         if (DateTime.now().difference(_refreshed).inMinutes < 10) return;
         _refreshed = DateTime.now();
         unawaited(widget.services.refresh());

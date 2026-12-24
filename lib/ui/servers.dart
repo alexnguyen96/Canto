@@ -4,6 +4,8 @@ import '../app.dart';
 import '../core/models.dart';
 import '../core/text.dart';
 import '../data/library.dart';
+import '../podcasts/podcasts.dart';
+import 'pocketcasts_page.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -29,6 +31,12 @@ enum Health {
       : lib.troubleOf(a) != null
       ? some
       : lib.heardFrom.containsKey(a.id)
+      ? on
+      : unknown;
+
+  static Health ofPocketCasts(Podcasts p) => p.problem != null
+      ? off
+      : p.heardFrom != null
       ? on
       : unknown;
 
@@ -68,23 +76,44 @@ class HealthDot extends StatelessWidget {
 /// How the servers are doing, in the corner of the pages with books. Pressing
 /// it lists them, and tries again.
 class ServerSign extends StatelessWidget {
-  const ServerSign({super.key});
+  const ServerSign({super.key, this.podcasts = false});
+
+  /// Whether it is about Pocket Casts and the servers with podcasts.
+  final bool podcasts;
 
   @override
   Widget build(BuildContext context) {
-    final lib = App.of(context).library;
+    final app = App.of(context), lib = app.library, pods = app.podcasts;
     return ListenableBuilder(
-      listenable: lib,
+      listenable: Listenable.merge([lib, if (podcasts) pods]),
       builder: (context, _) {
-        final servers = {
+        final servers = [
+          if (podcasts && pods.pocketCasts.isSignedIn)
+            (
+              name: 'Pocket Casts',
+              health: Health.ofPocketCasts(pods),
+              about: stateOfPocketCasts(pods),
+              onTap: () => pods.unreachable
+                  ? pods.tryAgain()
+                  : showPages(context, const PocketCastsPage(root: true)),
+            ),
           for (final a in lib.accounts)
-            if (a.kind != ServerKind.device) a: Health.of(lib, a),
-        };
+            if (a.kind != ServerKind.device &&
+                (!podcasts || pods.shows.any((s) => s.account == a.id)))
+              (
+                name: lib.nameOf(a),
+                health: Health.of(lib, a),
+                about: stateOf(context, a),
+                onTap: () => lib.troubleOf(a) == null
+                    ? openServer(context, a)
+                    : lib.sync(only: a.id),
+              ),
+        ];
         if (servers.isEmpty) return const SizedBox();
-        final all = Health.all(servers.values);
+        final all = Health.all([for (final s in servers) s.health]);
         final down = [
-          for (final MapEntry(key: a, value: h) in servers.entries)
-            if (h == Health.off || h == Health.some) lib.nameOf(a),
+          for (final s in servers)
+            if (s.health == Health.off || s.health == Health.some) s.name,
         ];
         return Tap(
           label: all == Health.some
@@ -93,18 +122,27 @@ class ServerSign extends StatelessWidget {
           minSize: 36,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           onTap: () => showMenuAt(context, [
-            for (final MapEntry(key: a, value: h) in servers.entries)
+            for (final s in servers)
               MenuItem(
-                lib.nameOf(a),
-                () => lib.troubleOf(a) == null
-                    ? openServer(context, a)
-                    : lib.sync(only: a.id),
-                about: stateOf(context, a),
-                child: HealthDot(h),
+                s.name,
+                s.onTap,
+                about: s.about,
+                child: HealthDot(s.health),
               ),
             MenuItem(
-              down.isEmpty ? 'Look for New Books' : 'Try Again',
-              lib.sync,
+              down.isNotEmpty
+                  ? 'Try Again'
+                  : podcasts
+                  ? 'Look for New Episodes'
+                  : 'Look for New Books',
+              () {
+                if (podcasts) {
+                  lib.tryAgain();
+                  pods.refresh();
+                } else {
+                  lib.sync();
+                }
+              },
               icon: CupertinoIcons.arrow_clockwise,
               apart: true,
             ),
@@ -113,6 +151,20 @@ class ServerSign extends StatelessWidget {
         );
       },
     );
+  }
+
+  static String stateOfPocketCasts(Podcasts p) {
+    if (p.refreshing) {
+      return p.step ??
+          (p.problem == null ? 'Looking for episodes…' : 'Trying again…');
+    }
+    if (p.problem case final trouble?) {
+      return p.unreachable ? '$trouble Canto keeps trying.' : trouble;
+    }
+    return switch (p.heardFrom) {
+      final at? => 'Connected, ${ago(at)}',
+      null => p.account ?? 'Signed in',
+    };
   }
 
   static String stateOf(BuildContext context, Account a) {

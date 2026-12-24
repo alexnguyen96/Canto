@@ -219,11 +219,7 @@ class _FaceState extends State<_Face> {
       final app = App.of(context);
       final low = box.maxHeight < 620;
       // The top of the list looks out, and tells that there is one.
-      final peek = lying
-          ? 0.0
-          : more
-          ? (low ? 34.0 : 44.0)
-          : (low ? 18.0 : 26.0);
+      final peek = lying || !more ? 0.0 : (low ? 34.0 : 44.0);
       _tall = box.maxHeight - peek;
       final origin = switch (widget.now) {
         PlayingBook(:final book) => app.library.origin(book),
@@ -284,12 +280,7 @@ class _FaceState extends State<_Face> {
                                 ),
                               ),
                             )
-                          : _More(
-                              _scroll!,
-                              peek,
-                              c,
-                              onTap: () => _go(_Extras.height),
-                            ),
+                          : const SizedBox(height: 8),
                     ),
                   ),
                 ),
@@ -400,42 +391,6 @@ class _Unfolding extends StatelessWidget {
         ],
       );
     },
-  );
-}
-
-/// Tells that there is something beneath, when no chapters look out.
-class _More extends StatelessWidget {
-  const _More(this.scroll, this.height, this.c, {required this.onTap});
-  final ScrollController scroll;
-  final double height;
-  final PlayerColors c;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: scroll,
-    builder: (context, child) {
-      final far = scroll.hasClients ? scroll.offset : 0.0;
-      final shut = 1 - (far / _Extras.height * 2).clamp(0.0, 1.0);
-      return IgnorePointer(
-        ignoring: shut == 0,
-        child: Opacity(opacity: shut, child: child),
-      );
-    },
-    child: SizedBox(
-      height: height,
-      child: Tap(
-        label: 'More buttons',
-        onTap: onTap,
-        child: Center(
-          child: Icon(
-            CupertinoIcons.chevron_compact_up,
-            size: 22,
-            color: c.dim,
-          ),
-        ),
-      ),
-    ),
   );
 }
 

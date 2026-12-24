@@ -55,11 +55,44 @@ class Session {
   };
 }
 
+/// Asks again when nothing answers, for what does no harm if it arrives twice.
+/// A connection that was left open may have died while the phone slept, and
+/// there is no network for a moment after it wakes up.
+Future<http.Response> insist(
+  Future<http.Response> Function() ask, {
+  int times = 2,
+}) async {
+  for (var i = 0; ; i++) {
+    try {
+      return await ask();
+    } on TimeoutException {
+      rethrow;
+    } on Exception {
+      if (i >= times) rethrow;
+      await Future<void>.delayed(Duration(milliseconds: i == 0 ? 400 : 1600));
+    }
+  }
+}
+
 /// JSON requests to one server, signed in when there is a [session].
 class Api {
-  Api(this.base, this.client, {this.session, this.onSession, this.renew});
+  Api(
+    this.base,
+    this.client, {
+    this.session,
+    this.onSession,
+    this.renew,
+    this.name,
+    this.repeats = false,
+  });
 
   final String base;
+
+  /// What people call it, if not by its address.
+  final String? name;
+
+  /// Whether what is posted here may arrive twice without harm.
+  final bool repeats;
   final http.Client client;
   Session? session;
 
@@ -175,33 +208,39 @@ class Api {
     Uri url,
     Object? body,
     Map<String, String> extra,
-    bool signed, {
-    bool again = false,
-  }) async {
-    final request = http.Request(method, url)
-      ..headers.addAll(signed ? headers : agentHeader)
-      ..headers.addAll(extra);
-    if (body is Uint8List) {
-      request.bodyBytes = body;
-    } else if (body != null) {
-      request.headers['Content-Type'] = 'application/json';
-      request.body = jsonEncode(body);
-    }
-    try {
-      return await http.Response.fromStream(
+    bool signed,
+  ) async {
+    Future<http.Response> ask() async {
+      final request = http.Request(method, url)
+        ..headers.addAll(signed ? headers : agentHeader)
+        ..headers.addAll(extra);
+      if (body is Uint8List) {
+        request.bodyBytes = body;
+      } else if (body != null) {
+        request.headers['Content-Type'] = 'application/json';
+        request.body = jsonEncode(body);
+      }
+      return http.Response.fromStream(
         await client.send(request).timeout(_patience),
       ).timeout(_patience);
+    }
+
+    try {
+      return await insist(
+        ask,
+        times: repeats && method != 'DELETE'
+            ? 2
+            : method == 'GET'
+            ? 1
+            : 0,
+      );
     } on TimeoutException {
-      throw const ServerException('The server takes too long to answer.');
+      throw ServerException(
+        '${name ?? 'The server'} takes too long to answer.',
+      );
     } on Exception {
-      // A connection that was left open may have died meanwhile. Asking once
-      // more does no harm when nothing is changed by it.
-      if (method == 'GET' && !again) {
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        return _once(method, url, body, extra, signed, again: true);
-      }
       // The exception's own text is about sockets, not about what to do.
-      throw ServerException('${url.host} cannot be reached.');
+      throw ServerException('${name ?? url.host} cannot be reached.');
     }
   }
 
