@@ -19,7 +19,7 @@ import 'show_settings.dart' show effectRows, switchNotices;
 import 'theme.dart';
 import 'widgets.dart';
 
-const _source = 'https://github.com/alexnguyen96/Pocket';
+const _source = 'https://github.com/alexnguyen96/Canto';
 
 Future<void> openSettings(BuildContext context) =>
     showPages(context, const _Root());

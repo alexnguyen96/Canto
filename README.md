@@ -48,12 +48,12 @@ computers, so you need neither a Mac nor any tools.
 ### iPhone and iPad
 
 **With updates.** Every run on the default branch also publishes a
-[release](https://github.com/alexnguyen96/Pocket/releases/latest) with all the
+[release](https://github.com/alexnguyen96/Canto/releases/latest) with all the
 apps, and an app repository for the iPhone. Add its address once in FlareStore, under
 **Repos, Add Repository**, and new versions show up there:
 
 ```
-https://github.com/alexnguyen96/Pocket/releases/latest/download/apps.json
+https://github.com/alexnguyen96/Canto/releases/latest/download/apps.json
 ```
 
 AltStore, SideStore, Feather and similar apps read the same address. In your own
