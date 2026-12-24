@@ -616,7 +616,7 @@ void addPodcasts(FakeNet net) {
     )
     ..on(
       'GET',
-      'https://static.pocketcasts.com/discover/images/webp/480/(\\w+).webp',
+      'https://static.pocketcasts.com/discover/images/webp/\\d+/(\\w+).webp',
       (_, m) => covers[m[1]],
     )
     ..on(

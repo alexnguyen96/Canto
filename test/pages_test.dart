@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart' hide Skip;
 import 'screens.dart';
 
 void main() {
-  quiet();
+  quietSystem();
 
   testWidgets('pages for books and podcasts', (t) async {
     await start(t);

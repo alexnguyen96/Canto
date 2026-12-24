@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart' hide Skip;
 import 'screens.dart';
 
 void main() {
-  quiet();
+  quietSystem();
 
   for (final (label, size) in [('phone', phone), ('mac', mac)]) {
     testWidgets('podcast pages, $label', (t) async {

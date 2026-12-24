@@ -8,12 +8,15 @@ import 'package:http/http.dart' as http;
 import '../../core/models.dart';
 import '../../core/text.dart';
 import '../../data/files.dart';
+import '../../data/secrets.dart';
 import '../../data/storage.dart';
 import '../../servers/api.dart';
+import '../choices.dart' show Piece;
 import '../models.dart';
 import 'adfree.dart';
 import 'id3.dart';
 import 'mp3.dart';
+import 'sources.dart';
 import 'sponsor.dart';
 
 /// What to look for.
@@ -21,14 +24,12 @@ class AdWishes {
   const AdWishes({
     this.ads = true,
     this.sponsors = true,
-    this.promos = false,
     this.secondCopy = true,
   });
   final bool ads;
 
-  /// Sponsor reads by the hosts, and the show promoting itself.
+  /// Sponsor reads by the hosts, and whatever else SponsorBlock knows.
   final bool sponsors;
-  final bool promos;
 
   /// Fetches the episode again when the server has one with other adverts.
   final bool secondCopy;
@@ -46,7 +47,9 @@ class CheckedEpisode {
 /// Finds what to pass over in a downloaded episode. Nothing is cut from the
 /// file: the player jumps, so places stay the same on every device.
 class AdChecker {
-  AdChecker(this.client, this.files, this.storage);
+  AdChecker(this.client, this.files, this.storage, [SecretStore? secrets])
+    : sources = SponsorSources(client, secrets);
+  final SponsorSources sources;
   final http.Client client;
   final LocalFiles files;
   final Storage storage;
@@ -156,27 +159,6 @@ class AdChecker {
       return t;
     }
 
-    final skips = <Skip>[];
-    bool add(List<Segment> segments, Timeline line) {
-      if (line == Timeline.none || segments.isEmpty) return false;
-      for (final s in segments) {
-        if (s.to - s.from < 4 || s.to - s.from > 360) continue;
-        final (from, to) = line == Timeline.clean
-            ? (inFile(s.from), inFile(s.to))
-            : (s.from, s.to);
-        final promo = s.why.startsWith('the show');
-        skips.add(
-          Skip(
-            from,
-            math.min(to, original),
-            promo ? 'promo' : 'sponsor',
-            s.why,
-          ),
-        );
-      }
-      return true;
-    }
-
     Placed? placed;
     var line = Timeline.none;
     if (cues.isNotEmpty) {
@@ -188,66 +170,30 @@ class AdChecker {
         ], original);
       }
     }
+    var reading = const <Skip>[];
     if (wishes.sponsors && original > 0) {
       step('Looking for sponsor reads');
-      final notes = plain(e.notes);
-      final (youtube, spotify) = linksIn('${e.notes} ${e.link}');
-      for (final (service, ids) in [
-        ('Spotify', spotify),
-        ('YouTube', youtube),
-      ]) {
-        for (final id in ids.take(2)) {
-          stop();
-          try {
-            final (segments, length) = await sponsorBlock(
-              client,
-              service,
-              id,
-              promos: wishes.promos,
-            );
-            if (add(segments, fit(length, clean, original))) {
-              used.add('SponsorBlock');
-              break;
-            }
-          } catch (_) {
-            // One source less.
-          }
-        }
-      }
-      if (add(adChapters(found.chapters, original), Timeline.original)) {
-        used.add('its chapters');
-      }
-      if (e.chapters != null && ads.isEmpty) {
-        final named = jsonChapters(await _text(e.chapters!));
-        if (add(adChapters(named, original), Timeline.original)) {
-          used.add('its chapters');
-        }
-      }
-      final listed = notesChapters(notes);
-      if (listed.isNotEmpty && listed.last.from < clean) {
-        var on = Timeline.clean;
-        if (e.duration > 0) {
-          final f = fit(e.duration, clean, original);
-          if (f != Timeline.none) on = f;
-        }
-        if (add(adChapters(listed, clean), on)) used.add('its show notes');
-      }
-      if (line != Timeline.none) {
-        if (add(opening, line)) used.add('its transcript');
-      } else if (placed != null) {
-        if (add(placed.reads, Timeline.original)) used.add('its transcript');
-      }
-    }
-    // A source gone wrong should not take a quarter of the episode.
-    final reading = _merge(skips);
-    if (reading.fold(0.0, (n, s) => n + s.length) > clean / 4) {
-      reading.clear();
+      reading = await _readings(
+        show,
+        e,
+        clean: clean,
+        original: original,
+        inFile: inFile,
+        used: used,
+        stop: stop,
+        named: [
+          ...adChapters(found.chapters, original),
+          if (e.chapters != null && ads.isEmpty)
+            ...adChapters(jsonChapters(await _text(e.chapters!)), original),
+        ],
+        said: line != Timeline.none ? opening : placed?.reads ?? const [],
+        saidOn: line != Timeline.none ? line : Timeline.original,
+      );
     }
     final report = AdReport(
       skips: _merge([
         for (final c in ads) Skip(c.from, c.to, c.kind, c.why),
-        ...reading,
-      ]),
+      ], reading),
       sources: used,
       length: original,
       note: found.duration > 0 || !wishes.ads
@@ -271,20 +217,118 @@ class AdChecker {
     ], chaptersOf(found.chapters, original));
   }
 
-  /// In order, overlapping ones joined. An advert put in by the host is named
-  /// before a read, since it comes first.
-  static List<Skip> _merge(List<Skip> skips) {
-    skips.sort((a, b) => a.from.compareTo(b.from));
-    final out = <Skip>[];
-    for (final s in skips) {
-      if (out.isNotEmpty && s.from <= out.last.to) {
-        final l = out.last;
-        out.last = Skip(l.from, math.max(l.to, s.to), l.kind, l.why);
+  /// The sponsor reads and other parts that others know of. Each source is
+  /// only used when its copy is as long as this one, with its ads or without.
+  Future<List<Skip>> _readings(
+    Show show,
+    Episode e, {
+    required double clean,
+    required double original,
+    required double Function(double) inFile,
+    required List<String> used,
+    required void Function() stop,
+    required List<Segment> named,
+    required List<Segment> said,
+    required Timeline saidOn,
+  }) async {
+    final skips = <Skip>[];
+    bool add(List<Segment> segments, Timeline line) {
+      if (line == Timeline.none || segments.isEmpty) return false;
+      for (final s in segments) {
+        final least = s.piece == Piece.sponsor || s.piece == Piece.promo
+            ? 4
+            : 1;
+        if (s.to - s.from < least || s.to - s.from > 360) continue;
+        final (from, to) = line == Timeline.clean
+            ? (inFile(s.from), inFile(s.to))
+            : (s.from, s.to);
+        skips.add(Skip(from, math.min(to, original), s.piece.name, s.why));
+      }
+      return true;
+    }
+
+    for (final service in const ['Spotify', 'YouTube']) {
+      await for (final f in sources.on(service, show, e, clean)) {
+        stop();
+        try {
+          final (segments, marked) = await sponsorBlock(client, service, f.id);
+          final length = marked > 0 ? marked : f.length;
+          if (add(segments, fit(length, clean, original))) {
+            used.add('SponsorBlock, by its $service episode');
+            break;
+          }
+        } on Exception {
+          // One source less.
+        }
+      }
+    }
+    if (add(named, Timeline.original)) used.add('its chapters');
+    final listed = notesChapters(plain(e.notes));
+    if (listed.isNotEmpty && listed.last.from < clean) {
+      var on = Timeline.clean;
+      if (e.duration > 0) {
+        final f = fit(e.duration, clean, original);
+        if (f != Timeline.none) on = f;
+      }
+      if (add(adChapters(listed, clean), on)) used.add('its show notes');
+    }
+    if (add(said, saidOn)) used.add('its transcript');
+    // A source gone wrong should not take a quarter of the episode.
+    for (final part in Piece.values) {
+      final own = skips.where((s) => s.piece == part);
+      if (own.fold(0.0, (n, s) => n + s.length) > clean / 4) {
+        skips.removeWhere((s) => s.piece == part);
+      }
+    }
+    return skips;
+  }
+
+  /// What can be told of an episode that is streamed, [length] seconds of it:
+  /// all but the ads that its host put in, for they are others every time.
+  Future<AdReport?> listen(Show show, Episode e, double length) async {
+    if (length <= 0) return null;
+    final used = <String>[];
+    final cues = await _transcript(e);
+    // Its notes and chapters are of the copy that the feed counted.
+    final whole =
+        e.duration <= 0 || fit(e.duration, length, length) != Timeline.none;
+    final skips = await _readings(
+      show,
+      whole ? e : e.copyWith(notes: linksOnly(e.notes)),
+      clean: length,
+      original: length,
+      inFile: (t) => t,
+      used: used,
+      stop: () {},
+      named: [
+        if (whole && e.chapters != null)
+          ...adChapters(jsonChapters(await _text(e.chapters!)), length),
+      ],
+      said: reads(cues),
+      saidOn: fit(endOf(cues), length, length, transcript: true),
+    );
+    return AdReport(
+      skips: _merge(const [], skips),
+      sources: used,
+      length: length,
+    );
+  }
+
+  /// In order, overlapping ones of a kind joined. What lies within an ad that
+  /// was put in is that ad.
+  static List<Skip> _merge(List<Skip> ads, List<Skip> reads) {
+    final out = [...ads]..sort((a, b) => a.from.compareTo(b.from));
+    for (final s in reads..sort((a, b) => a.from.compareTo(b.from))) {
+      if (ads.any((a) => s.from >= a.from - .5 && s.to <= a.to + .5)) continue;
+      final at = out.lastIndexWhere((o) => o.kind == s.kind);
+      if (at >= 0 && s.from <= out[at].to && s.kind != Piece.ad.name) {
+        final l = out[at];
+        out[at] = Skip(l.from, math.max(l.to, s.to), l.kind, l.why);
       } else {
         out.add(s);
       }
     }
-    return out;
+    return out..sort((a, b) => a.from.compareTo(b.from));
   }
 
   Future<String> _text(String url) async {

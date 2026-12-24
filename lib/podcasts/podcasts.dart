@@ -57,7 +57,7 @@ class Podcasts extends ChangeNotifier {
     required this.downloads,
     required this.library,
   }) : directory = Directory(client),
-       checker = AdChecker(client, files, storage) {
+       checker = AdChecker(client, files, storage, secrets) {
     downloads.addListener(_onDownloads);
   }
 
@@ -107,6 +107,9 @@ class Podcasts extends ChangeNotifier {
 
   /// What a check for ads is doing, by episode.
   final steps = <String, String>{};
+
+  /// What is known of episodes that were streamed, by episode.
+  final streamed = <String, AdReport>{};
 
   /// What the player has open; it knows its own place best.
   String? nowPlaying;
@@ -170,6 +173,7 @@ class Podcasts extends ChangeNotifier {
       'line': _lineChanges,
       'history': _historyChanges,
       'stamps': [_since, _lineStamp, _historyStamp],
+      'sharp': _sharp,
     };
   }
 
@@ -202,6 +206,7 @@ class Podcasts extends ChangeNotifier {
         tier: j['tier'] as String? ?? '',
       );
       _newFollows.addAll((j['follows'] as Json? ?? const {}).cast());
+      _sharp.addAll((j['sharp'] as Json? ?? const {}).cast());
       _lineChanges = list('line', (x) => x);
       _historyChanges = list('history', (x) => x);
       if (j['stamps'] case [final int a, final int b, final int c, ...]) {
@@ -663,8 +668,33 @@ class Podcasts extends ChangeNotifier {
     };
   }
 
-  /// The art of an episode, or else of its show.
-  CoverSource? art(Show? s, [Episode? e]) {
+  /// Better pictures than Pocket Casts has, by show. Empty where none was
+  /// found.
+  final _sharp = <String, String>{};
+  final _sharpening = <String>{};
+
+  /// Looks for the picture of a show as its makers gave it out, once.
+  Future<void> sharpen(Show? s) async {
+    if (s == null ||
+        s.source != ShowSource.pocketcasts ||
+        s.id == PocketCasts.filesShow ||
+        _sharp.containsKey(s.id) ||
+        !_sharpening.add(s.id)) {
+      return;
+    }
+    try {
+      _sharp[s.id] = await directory.picture(s) ?? '';
+      _changed();
+    } on Exception {
+      // Another time.
+    } finally {
+      _sharpening.remove(s.id);
+    }
+  }
+
+  /// The art of an episode, or else of its show. [large] is for a picture that
+  /// fills a phone's screen.
+  CoverSource? art(Show? s, [Episode? e, bool large = false]) {
     if (s?.source == ShowSource.server) {
       final [_, account, item] = s!.id.split(':');
       final server = library.servers[account];
@@ -672,7 +702,16 @@ class Podcasts extends ChangeNotifier {
           ? server.coverOf(item, s.art ?? '0', true)
           : null;
     }
-    final url = e?.art ?? s?.art;
+    var url =
+        e?.art ??
+        // Older versions kept the address of a smaller one.
+        (s?.source == ShowSource.pocketcasts && s?.art != null
+            ? PocketCasts.art(s!.id)
+            : s?.art);
+    if (large && (e?.art ?? '').isEmpty) {
+      final sharp = _sharp[s?.id] ?? '';
+      url = sharp.isNotEmpty ? sharp : Directory.large(url ?? '');
+    }
     return url == null || url.isEmpty ? null : CoverSource(url, url);
   }
 

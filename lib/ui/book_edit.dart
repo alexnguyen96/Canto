@@ -101,7 +101,7 @@ Future<void> resetProgress(BuildContext context, Book b) async {
   // What plays would save its place again.
   if (audio) {
     if (app.player.now case PlayingBook(:final book) when book.id == b.id) {
-      await app.player.close();
+      await app.player.close(save: false);
     }
   }
   await app.library.forget(b, text: text, audio: audio);

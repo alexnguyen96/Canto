@@ -1,4 +1,5 @@
 import '../core/models.dart';
+import 'choices.dart';
 
 /// Where a show's episodes come from.
 enum ShowSource { feed, pocketcasts, server }
@@ -303,8 +304,9 @@ class Skip {
   final double from;
   final double to;
 
-  /// `ad`, `slot` for an empty ad slot, `sponsor` or `promo`.
+  /// The name of a [Piece], or `slot` for an empty ad slot.
   final String kind;
+  Piece get piece => Piece.of(kind);
 
   /// What gave it away.
   final String why;
@@ -333,9 +335,21 @@ class AdReport {
   /// Of the file as downloaded, in seconds.
   final double length;
 
-  double get saved => skips.fold(0, (sum, s) => sum + s.length);
+  /// Seconds of ads and reads.
+  double get saved => skips.fold(
+    0,
+    (sum, s) => s.piece.index <= Piece.promo.index ? sum + s.length : sum,
+  );
 
-  /// `3 ads and 1 sponsor read skipped, 4 min`.
+  /// `2 sponsor reads found`.
+  String get sponsors {
+    final n = skips.where((s) => s.piece != Piece.ad).length;
+    return n == 0
+        ? 'No sponsor reads known'
+        : '$n ${n == 1 ? 'part' : 'parts'} known';
+  }
+
+  /// `3 ads and 1 sponsor read found, 4 min`.
   String get summary {
     final ads = skips.where((s) => s.kind == 'ad').length;
     final reads = skips
@@ -347,7 +361,7 @@ class AdReport {
       if (reads > 0) reads == 1 ? '1 sponsor read' : '$reads sponsor reads',
     ];
     final minutes = (saved / 60).round();
-    return '${parts.join(' and ')} skipped'
+    return '${parts.join(' and ')} found'
         '${minutes > 0 ? ', $minutes min' : ''}';
   }
 

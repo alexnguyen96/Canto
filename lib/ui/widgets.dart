@@ -37,6 +37,8 @@ class Tap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    // Alone on a page it would lend its name to all of it.
+    container: true,
     label: label,
     button: true,
     child: Hovers(
@@ -246,8 +248,12 @@ class IconTap extends StatelessWidget {
     this.size = 24,
     this.color,
     this.room = 44,
+    this.number,
   });
   final IconData icon;
+
+  /// Written into the icon.
+  final int? number;
   final String label;
   final VoidCallback? onTap;
   final double size;
@@ -261,7 +267,29 @@ class IconTap extends StatelessWidget {
       label: label,
       onTap: onTap,
       minSize: room,
-      child: Icon(icon, size: size, color: color ?? context.colors.ink),
+      child: number == null
+          ? Icon(icon, size: size, color: color ?? context.colors.ink)
+          : Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(icon, size: size, color: color ?? context.colors.ink),
+                Padding(
+                  // The circle's middle lies below the icon's, by its arrow.
+                  padding: EdgeInsets.only(top: size * .09),
+                  child: Text(
+                    '$number',
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                      fontFamily: uiFont,
+                      fontSize: size * .36,
+                      height: 1,
+                      fontWeight: FontWeight.w700,
+                      color: color ?? context.colors.ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
     ),
   );
 }
@@ -355,7 +383,7 @@ class _MenuRoute extends PopupRoute<void> {
   final bool still;
 
   @override
-  Color? get barrierColor => still ? null : const Color(0x1f000000);
+  Color? get barrierColor => null; // As on the iPhone, nothing goes dark.
   @override
   bool get barrierDismissible => true;
   @override
@@ -442,8 +470,21 @@ class _Menu extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final checks = route.items.any((i) => i.checked);
-    return SizedBox(
+    return Container(
       width: 250,
+      decoration: c.eink
+          ? null
+          : BoxDecoration(
+              borderRadius: BorderRadius.circular(13),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x38000000),
+                  blurRadius: 40,
+                  offset: Offset(0, 10),
+                ),
+                BoxShadow(color: Color(0x1f000000), blurRadius: 2),
+              ],
+            ),
       child: Frosted(
         radius: 13,
         color: (c.dark ? const Color(0xff252527) : const Color(0xfff7f7f8))
@@ -636,16 +677,17 @@ class _Sheet extends StatefulWidget {
 }
 
 class _SheetState extends State<_Sheet> {
-  double _pulled = 0;
-  void _drag(DragUpdateDetails d, double height) {
+  double _pulled = 0, _height = 1;
+  void _drag(double by) {
     final c = widget.route.motion;
-    _pulled += d.delta.dy;
+    _pulled += by;
     if (widget.route.still) return;
-    c.value -= d.delta.dy / height;
+    c.value -= by / _height;
   }
 
-  void _drop(DragEndDetails d, double height) {
-    final c = widget.route.motion, v = d.velocity.pixelsPerSecond.dy;
+  /// [v] is how fast the finger went down as it let go.
+  void _drop(double v) {
+    final c = widget.route.motion;
     final pulled = _pulled;
     _pulled = 0;
     if (widget.route.still) {
@@ -670,9 +712,10 @@ class _SheetState extends State<_Sheet> {
             widget.route.large.height,
           )
         : media.size.height * widget.route.height;
+    _height = math.max(1, height);
     final surface = GestureDetector(
-      onVerticalDragUpdate: (d) => _drag(d, height),
-      onVerticalDragEnd: (d) => _drop(d, height),
+      onVerticalDragUpdate: (d) => _drag(d.delta.dy),
+      onVerticalDragEnd: (d) => _drop(d.velocity.pixelsPerSecond.dy),
       child: Container(
         height: height + (wide ? 0 : media.viewInsets.bottom * 0),
         width: wide
@@ -691,7 +734,13 @@ class _SheetState extends State<_Sheet> {
             padding: wide ? EdgeInsets.zero : media.padding.copyWith(top: 0),
             viewInsets: media.viewInsets,
           ),
-          child: widget.child,
+          child: widget.route.still
+              // Lists turn page by page there. Before the first there is none.
+              ? Pulls(
+                  onPull: () => Navigator.maybePop(context),
+                  child: widget.child,
+                )
+              : widget.child,
         ),
       ),
     );
@@ -699,6 +748,67 @@ class _SheetState extends State<_Sheet> {
       alignment: wide ? Alignment.center : Alignment.bottomCenter,
       child: surface,
     );
+  }
+}
+
+/// For a list that fills a sheet: at its top, the finger that pulls it pulls
+/// the sheet.
+class SheetScroll extends ScrollController {
+  SheetScroll(BuildContext context)
+    : _sheet = context.findAncestorStateOfType<_SheetState>();
+  final _SheetState? _sheet;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _SheetPosition(
+    _sheet,
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+  );
+}
+
+class _SheetPosition extends ScrollPositionWithSingleContext {
+  _SheetPosition(
+    this.sheet, {
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+  });
+  final _SheetState? sheet;
+
+  /// By this list, and not by something else on the sheet.
+  bool _pulling = false;
+
+  @override
+  void applyUserOffset(double delta) {
+    final s = sheet;
+    if (s == null || !s.mounted) return super.applyUserOffset(delta);
+    if (!_pulling) {
+      if (delta <= 0 || pixels > minScrollExtent) {
+        return super.applyUserOffset(delta);
+      }
+      _pulling = true;
+      s._pulled = 0;
+    }
+    // Back up no further than where it was.
+    final by = math.max(delta, -s._pulled);
+    s._drag(by);
+    if (s._pulled <= 0) {
+      _pulling = false;
+      if (delta < by) super.applyUserOffset(delta - by);
+    }
+  }
+
+  @override
+  void goBallistic(double velocity) {
+    if (!_pulling) return super.goBallistic(velocity);
+    _pulling = false;
+    super.goBallistic(0);
+    if (sheet!.mounted) sheet!._drop(-velocity);
   }
 }
 

@@ -8,7 +8,7 @@ import '../player/player.dart';
 import '../podcasts/ads/sponsor.dart' show Cue;
 import '../podcasts/choices.dart';
 import '../podcasts/models.dart';
-import 'episode_lists.dart' show lineMenu, markMenu;
+import 'episode_lists.dart' show lineMenu;
 import 'episodes.dart';
 import 'paint.dart';
 import 'podcast_pages.dart';
@@ -58,15 +58,21 @@ class _InPlayer extends StatelessWidget {
   }
 }
 
-/// Chapters, bookmarks, what plays next and what is said.
-Future<void> openContents(BuildContext context, Player p, {String? tab}) {
+/// What plays next, the notes and what is said, or a book's bookmarks. The
+/// [chapters] only where they do not lie beneath the player.
+Future<void> openContents(
+  BuildContext context,
+  Player p, {
+  String? tab,
+  bool chapters = true,
+}) {
   final shown = ValueNotifier(tab);
   return showPlayerSheet(
     context,
     p,
     (context, c) => ValueListenableBuilder(
       valueListenable: shown,
-      builder: (context, _, _) => _Contents(p, c, shown),
+      builder: (context, _, _) => _Contents(p, c, shown, chapters: chapters),
     ),
   );
 }
@@ -101,24 +107,36 @@ class _ContentsBesideState extends State<ContentsBeside> {
 }
 
 class _Contents extends StatelessWidget {
-  const _Contents(this.player, this.c, this.shown, {this.closes = true});
+  const _Contents(
+    this.player,
+    this.c,
+    this.shown, {
+    this.closes = true,
+    this.chapters = true,
+  });
   final Player player;
   final PlayerColors c;
   final ValueNotifier<String?> shown;
 
   /// It lies on a sheet of its own.
   final bool closes;
+  final bool chapters;
 
   @override
   Widget build(BuildContext context) {
     final p = player;
-    final tabs = {
-      if (p.chapters.isNotEmpty || !p.isPodcast) 'chapters': 'Chapters',
-      if (p.isPodcast) 'next': 'Up Next',
-      'marks': 'Bookmarks',
-      if (p.isPodcast) 'notes': 'Notes',
-      if (p.cues.isNotEmpty) 'words': 'Transcript',
-    };
+    final tabs = p.isPodcast
+        ? {
+            'next': 'Up Next',
+            if (chapters && p.chapters.isNotEmpty) 'chapters': 'Chapters',
+            'notes': 'Notes',
+            if (p.cues.isNotEmpty) 'words': 'Transcript',
+          }
+        : {
+            if (chapters) 'chapters': 'Chapters',
+            'marks': 'Bookmarks',
+            'before': 'History',
+          };
     final tab = tabs.containsKey(shown.value) ? shown.value! : tabs.keys.first;
     return Column(
       children: [
@@ -168,6 +186,7 @@ class _Contents extends StatelessWidget {
           child: switch (tab) {
             'chapters' => _Chapters(p, c),
             'marks' => _Marks(p, c),
+            'before' => _Before(p, c),
             'words' => TranscriptView(p, c),
             'notes' => _Notes(p, c),
             _ => _UpNext(p, c),
@@ -253,7 +272,13 @@ class _Effects extends StatelessWidget {
 }
 
 class _Line extends StatelessWidget {
-  const _Line(this.c, {required this.child, required this.onTap});
+  const _Line(
+    this.c, {
+    required this.child,
+    required this.onTap,
+    this.side = 20,
+  });
+  final double side;
   final PlayerColors c;
   final Widget child;
   final VoidCallback onTap;
@@ -262,7 +287,7 @@ class _Line extends StatelessWidget {
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+      padding: EdgeInsets.symmetric(horizontal: side, vertical: 13),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.faint, width: .5)),
       ),
@@ -280,10 +305,9 @@ class _Chapters extends StatefulWidget {
 }
 
 class _ChaptersState extends State<_Chapters> {
-  static const _height = 48.0;
   late final _scroll = ScrollController(
     initialScrollOffset:
-        (widget.player.chapterIndex - 3).clamp(0, 1 << 20) * _height,
+        (widget.player.chapterIndex - 3).clamp(0, 1 << 20) * ChapterRow.height,
   );
 
   @override
@@ -294,60 +318,149 @@ class _ChaptersState extends State<_Chapters> {
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.player, c = widget.c, choose = p.isPodcast;
+    final p = widget.player, c = widget.c;
     if (p.chapters.isEmpty) {
       return _Nothing(c, 'This recording has no chapters.');
     }
-    final now = p.chapterIndex;
     return ListView.builder(
       controller: _scroll,
-      itemExtent: _height,
+      itemExtent: ChapterRow.height,
       padding: const EdgeInsets.only(bottom: 40),
       itemCount: p.chapters.length,
-      itemBuilder: (context, i) {
-        final ch = p.chapters[i], wanted = p.wantsChapter(i);
-        return _Line(
-          c,
-          onTap: () => p.seek(ch.start + .01),
-          child: Row(
-            children: [
-              if (choose)
-                Tap(
-                  label: wanted ? 'Leave out' : 'Play it too',
-                  padding: const EdgeInsets.only(right: 12),
-                  onTap: () => p.wantChapter(i, !wanted),
-                  child: Icon(
-                    wanted
-                        ? CupertinoIcons.checkmark_circle_fill
-                        : CupertinoIcons.circle,
-                    size: 20,
-                    color: wanted ? c.ink : c.dim,
-                  ),
-                ),
-              Expanded(
-                child: Text(
-                  ch.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: (i == now ? context.strong : context.body).copyWith(
-                    color: i < now || !wanted ? c.dim : c.ink,
-                    decoration: wanted ? null : TextDecoration.lineThrough,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                clock(ch.length),
-                style: context.note.copyWith(color: c.dim),
-              ),
-            ],
-          ),
-        );
-      },
+      itemBuilder: (context, i) => ChapterRow(p, c, i),
     );
   }
 }
 
+class ChapterRow extends StatelessWidget {
+  const ChapterRow(
+    this.player,
+    this.c,
+    this.index, {
+    super.key,
+    this.side = 20,
+  });
+  final Player player;
+  final PlayerColors c;
+  final int index;
+  final double side;
+  static const height = 48.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = player, i = index, now = p.chapterIndex, choose = p.isPodcast;
+    final ch = p.chapters[i], wanted = p.wantsChapter(i);
+    return _Line(
+      c,
+      side: side,
+      onTap: () => p.seek(ch.start + .01),
+      child: Row(
+        children: [
+          if (choose)
+            Tap(
+              label: wanted ? 'Leave out' : 'Play it too',
+              padding: const EdgeInsets.only(right: 12),
+              onTap: () => p.wantChapter(i, !wanted),
+              child: Icon(
+                wanted
+                    ? CupertinoIcons.checkmark_circle_fill
+                    : CupertinoIcons.circle,
+                size: 20,
+                color: wanted ? c.ink : c.dim,
+              ),
+            ),
+          Expanded(
+            child: Text(
+              ch.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: (i == now ? context.strong : context.body).copyWith(
+                color: i < now || !wanted ? c.dim : c.ink,
+                decoration: wanted ? null : TextDecoration.lineThrough,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(clock(ch.length), style: context.note.copyWith(color: c.dim)),
+        ],
+      ),
+    );
+  }
+}
+
+/// A place in what plays, with when it was made or left.
+class _PlaceRow extends StatelessWidget {
+  const _PlaceRow(
+    this.player,
+    this.c, {
+    required this.title,
+    required this.at,
+    required this.when,
+    this.menu,
+  });
+  final Player player;
+  final PlayerColors c;
+  final String title;
+  final double at;
+  final String when;
+  final List<MenuItem> Function()? menu;
+
+  @override
+  Widget build(BuildContext context) => _Line(
+    c,
+    onTap: () => player.seek(at),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: context.body.copyWith(color: c.ink)),
+              Text(
+                '${clock(at)}, $when',
+                style: context.note.copyWith(color: c.dim),
+              ),
+            ],
+          ),
+        ),
+        if (menu != null) MoreButton(color: c.dim, items: menu!),
+      ],
+    ),
+  );
+}
+
+/// Where one was before each jump, to get back after a slip.
+class _Before extends StatelessWidget {
+  const _Before(this.player, this.c);
+  final Player player;
+  final PlayerColors c;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = player;
+    if (p.jumps.isEmpty) {
+      return _Nothing(
+        c,
+        'After a jump, the place you left is listed here, to get back to it.',
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 40),
+      children: [
+        for (final (at, left) in p.jumps)
+          _PlaceRow(
+            p,
+            c,
+            title: p.chapterAt(at)?.title ?? p.now?.title ?? '',
+            at: at,
+            when: 'left ${ago(left)}',
+          ),
+      ],
+    );
+  }
+}
+
+/// A book's bookmarks.
 class _Marks extends StatelessWidget {
   const _Marks(this.player, this.c);
   final Player player;
@@ -355,20 +468,20 @@ class _Marks extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = App.of(context), lib = app.library, pods = app.podcasts;
-    final now = player.now;
-    final rows = switch (now) {
+    final lib = App.of(context).library;
+    final rows = switch (player.now) {
       PlayingBook(:final book) => [
         for (final m in [
           for (final m in lib.marks(book.id))
             if (m.isAudio) m,
         ]..sort((a, b) => a.seconds!.compareTo(b.seconds!)))
-          _row(
-            context,
-            m.text.isEmpty ? 'Bookmark' : m.text,
-            m.seconds!,
-            m.created,
-            () => [
+          _PlaceRow(
+            player,
+            c,
+            title: m.text.isEmpty ? 'Bookmark' : m.text,
+            at: m.seconds!,
+            when: day(m.created),
+            menu: () => [
               MenuItem(
                 'Delete',
                 () => lib.removeMark(book, m),
@@ -378,17 +491,7 @@ class _Marks extends StatelessWidget {
             ],
           ),
       ],
-      PlayingEpisode(:final episode) => [
-        for (final m in pods.bookmarksOf(episode.id))
-          _row(
-            context,
-            m.title,
-            m.seconds.toDouble(),
-            DateTime.fromMillisecondsSinceEpoch(m.created),
-            () => markMenu(context, m),
-          ),
-      ],
-      null => const <Widget>[],
+      _ => const <Widget>[],
     };
     return ListView(
       padding: const EdgeInsets.only(bottom: 40),
@@ -411,34 +514,6 @@ class _Marks extends StatelessWidget {
       ],
     );
   }
-
-  Widget _row(
-    BuildContext context,
-    String title,
-    double at,
-    DateTime made,
-    List<MenuItem> Function() menu,
-  ) => _Line(
-    c,
-    onTap: () => player.seek(at),
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: context.body.copyWith(color: c.ink)),
-              Text(
-                '${clock(at)}, ${day(made)}',
-                style: context.note.copyWith(color: c.dim),
-              ),
-            ],
-          ),
-        ),
-        MoreButton(color: c.dim, items: menu),
-      ],
-    ),
-  );
 }
 
 /// The notes of the episode, whose times lead to their place.
@@ -728,7 +803,7 @@ class _TranscriptViewState extends State<TranscriptView> {
             onPointerMove: (_) => _touched = DateTime.now(),
             child: ListView.builder(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 60),
+              padding: const EdgeInsets.fromLTRB(0, 8, 0, 60),
               itemCount: found.length,
               itemBuilder: (context, n) => _line(context, found[n], q),
             ),
@@ -743,8 +818,17 @@ class _TranscriptViewState extends State<TranscriptView> {
     return Tap(
       key: _keys[i] ??= GlobalKey(),
       onTap: () => widget.player.seek(line.from),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        // The words stay as they are, so that nothing moves.
+        decoration: i != _now || q.isNotEmpty
+            ? null
+            : BoxDecoration(
+                color: c.eink ? null : c.ink.withValues(alpha: .1),
+                border: c.eink ? Border.all(color: c.ink) : null,
+                borderRadius: BorderRadius.circular(8),
+              ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -762,12 +846,9 @@ class _TranscriptViewState extends State<TranscriptView> {
             Text(
               line.text,
               style: context.body.copyWith(
-                fontFamily: serif,
-                fontSize: 19,
-                height: 1.35,
-                color: i == _now || q.isNotEmpty
-                    ? c.ink
-                    : c.ink.withValues(alpha: .45),
+                fontSize: 16,
+                height: 1.45,
+                color: c.ink,
               ),
             ),
           ],

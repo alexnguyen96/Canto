@@ -101,7 +101,7 @@ List<Episode> get fresh =>
 
 Book bookOf(String id) => app.library.books.firstWhere((b) => b.remote == id);
 
-void quiet() => setUp(() {
+void quietSystem() => setUp(() {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
 });

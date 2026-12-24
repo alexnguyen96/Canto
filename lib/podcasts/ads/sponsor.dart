@@ -13,12 +13,14 @@ import 'package:http/http.dart' as http;
 
 import '../../core/models.dart';
 import '../../servers/api.dart';
+import '../choices.dart' show Piece;
 
 class Segment {
-  const Segment(this.from, this.to, this.why);
+  const Segment(this.from, this.to, this.why, [this.piece = Piece.sponsor]);
   final double from;
   final double to;
   final String why;
+  final Piece piece;
 }
 
 /// A line of a transcript.
@@ -161,13 +163,15 @@ List<Segment> reads(List<Cue> cues) {
   return join(out);
 }
 
+/// In order, with overlapping ones of the same kind made one.
 List<Segment> join(List<Segment> s) {
   s.sort((a, b) => a.from.compareTo(b.from));
   final out = <Segment>[];
   for (final x in s) {
-    if (out.isNotEmpty && x.from <= out.last.to) {
-      final l = out.last;
-      out.last = Segment(l.from, math.max(l.to, x.to), l.why);
+    final at = out.lastIndexWhere((o) => o.piece == x.piece);
+    if (at >= 0 && x.from <= out[at].to) {
+      final l = out[at];
+      out[at] = Segment(l.from, math.max(l.to, x.to), l.why, l.piece);
     } else {
       out.add(x);
     }
@@ -280,19 +284,39 @@ final _spotify = RegExp(
   {for (final m in _spotify.allMatches(notes)) m[1]!},
 );
 
+/// SponsorBlock's names for the parts.
+const _named = {
+  'sponsor': Piece.sponsor,
+  'selfpromo': Piece.promo,
+  'interaction': Piece.reminder,
+  'intro': Piece.intro,
+  'outro': Piece.outro,
+  'preview': Piece.preview,
+  'hook': Piece.preview,
+  'filler': Piece.filler,
+};
+
+/// Only the links to such episodes, without the times beside them.
+String linksOnly(String notes) => [
+  for (final m in [
+    ..._youtube.allMatches(notes),
+    ..._spotify.allMatches(notes),
+  ])
+    m[0],
+].join(' ');
+
 /// What SponsorBlock's listeners marked in a video or a Spotify episode, and
 /// how long that was. Only the start of the id's hash is sent.
 Future<(List<Segment>, double)> sponsorBlock(
   http.Client client,
   String service,
-  String id, {
-  bool promos = false,
-}) async {
+  String id,
+) async {
   final prefix = '${sha256.convert(utf8.encode(id))}'.substring(0, 4);
   final r = await client
       .get(
         Uri.https('sponsor.ajay.app', '/api/skipSegments/$prefix', {
-          'categories': jsonEncode(['sponsor', if (promos) 'selfpromo']),
+          'categories': jsonEncode([..._named.keys]),
           'actionTypes': '["skip"]',
           'service': service,
         }),
@@ -307,7 +331,9 @@ Future<(List<Segment>, double)> sponsorBlock(
     for (final s in (v['segments'] as List).cast<Json>()) {
       final at = (s['segment'] as List).cast<num>();
       final votes = s['votes'] as num? ?? 0, locked = s['locked'] as num? ?? 0;
-      if ((s['actionType'] ?? 'skip') != 'skip' ||
+      final part = _named[s['category']];
+      if (part == null ||
+          (s['actionType'] ?? 'skip') != 'skip' ||
           votes < 0 && locked == 0 ||
           at[1] <= at[0]) {
         continue;
@@ -316,9 +342,8 @@ Future<(List<Segment>, double)> sponsorBlock(
         Segment(
           at[0].toDouble(),
           at[1].toDouble(),
-          s['category'] == 'selfpromo'
-              ? 'the show promoting itself (SponsorBlock)'
-              : 'a sponsor segment (SponsorBlock)',
+          'marked by listeners (SponsorBlock)',
+          part,
         ),
       );
       final d = (s['videoDuration'] as num? ?? 0).toDouble();

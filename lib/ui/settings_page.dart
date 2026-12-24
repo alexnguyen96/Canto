@@ -9,6 +9,7 @@ import '../app.dart';
 import '../core/models.dart';
 import '../core/text.dart';
 import '../data/settings.dart';
+import '../podcasts/ads/sources.dart';
 import '../podcasts/choices.dart';
 import '../servers/api.dart';
 import 'eink.dart';
@@ -65,7 +66,7 @@ class _Root extends StatelessWidget {
             Pick(
               'Skip Back',
               {
-                for (final n in const [10, 15, 30, 45, 60]) n: '$n seconds',
+                for (final n in const [5, 10, 15, 30, 45, 60]) n: '$n seconds',
               },
               s.back,
               (v) => s.back = v,
@@ -73,7 +74,7 @@ class _Root extends StatelessWidget {
             Pick(
               'Skip Forward',
               {
-                for (final n in const [10, 15, 30, 45, 60]) n: '$n seconds',
+                for (final n in const [5, 10, 15, 30, 45, 60]) n: '$n seconds',
               },
               s.forward,
               (v) => s.forward = v,
@@ -96,8 +97,8 @@ class _Root extends StatelessWidget {
           title: 'Podcasts',
           children: [
             GroupRow(
-              'Skipping Ads',
-              value: s.skipAds || s.skipSponsors ? 'On' : 'Off',
+              'Ads and Sponsors',
+              value: s.findsAds || s.findsSponsors ? 'On' : 'Off',
               onTap: () => push(context, const _AdsPage()),
             ),
             GroupRow(
@@ -276,33 +277,60 @@ class _AdsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = App.of(context).settings;
+    final app = App.of(context), s = app.settings;
     return ListenableBuilder(
       listenable: s,
-      builder: (context, _) => SheetPage('Skipping Ads', [
+      builder: (context, _) => SheetPage('Ads and Sponsors', [
+        const Group(
+          title: 'What is skipped, and when',
+          children: [
+            _When(
+              'Streaming',
+              'Sponsors and the rest below, if listeners marked them in '
+                  'SponsorBlock, or the chapters or the transcript name them. '
+                  'Inserted ads play: they are different every time.',
+              CupertinoIcons.antenna_radiowaves_left_right,
+            ),
+            _When(
+              'Downloaded',
+              'The same, and inserted ads too. Canto looks through the file '
+                  'on this device right after the download.',
+              CupertinoIcons.cloud_download,
+            ),
+          ],
+        ),
         Group(
           footer:
-              'Downloaded episodes are checked on this device. The player '
-              'passes over what is found; the files stay whole, so times match '
-              'your other apps. Streamed episodes play as they come.',
+              '“Ask” shows a button when one comes. “Only Show” marks it on '
+              'the bar. Nothing is ever cut from the file, so times match '
+              'your other apps.',
           children: [
-            SwitchRow(
-              'Inserted Ads',
-              s.skipAds,
-              (v) => s.skipAds = v,
-              about: 'Spots that were cut into the recording',
+            for (final p in Piece.values)
+              Pick<Passing>(
+                p.label,
+                {for (final v in Passing.values) v: v.label},
+                s.passing(p),
+                (v) => s.pass(p, v),
+                about: p.about,
+              ),
+          ],
+        ),
+        Group(
+          children: [
+            Pick<int>(
+              'Shortest to Skip',
+              {
+                for (final n in const [0, 5, 10, 15, 30])
+                  n: n == 0 ? 'Any Length' : '$n seconds',
+              },
+              s.shortest,
+              (v) => s.shortest = v,
+              about: 'Of sponsors and the rest, not of inserted ads',
             ),
-            SwitchRow(
-              'Sponsor Reads',
-              s.skipSponsors,
-              (v) => s.skipSponsors = v,
-              about: 'Found with transcripts, chapters and SponsorBlock',
-            ),
-            SwitchRow(
-              'Promotions',
-              s.skipPromos,
-              (v) => s.skipPromos = v,
-              about: "Of the show's own memberships and other shows",
+            GroupRow(
+              'Find More Episodes',
+              about: 'With your own YouTube or Spotify key',
+              onTap: () => push(context, const _KeysPage()),
             ),
           ],
         ),
@@ -321,6 +349,125 @@ class _AdsPage extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// What happens to ads in one way of listening.
+class _When extends StatelessWidget {
+  const _When(this.title, this.text, this.icon);
+  final String title;
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 11, 16, 12),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 21, color: context.colors.ink),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: context.body),
+              const SizedBox(height: 2),
+              Text(text, style: context.note.copyWith(height: 1.35)),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The keys for searching YouTube and Spotify.
+class _KeysPage extends StatefulWidget {
+  const _KeysPage();
+  @override
+  State<_KeysPage> createState() => _KeysPageState();
+}
+
+class _KeysPageState extends State<_KeysPage> {
+  final _youtube = TextEditingController();
+  final _spotify = TextEditingController();
+  final _secret = TextEditingController();
+  bool _asked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_asked) return;
+    _asked = true;
+    unawaited(
+      SearchKeys.read(App.of(context).podcasts.secrets).then((k) {
+        if (!mounted) return;
+        _youtube.text = k.youtube;
+        _spotify.text = k.spotify;
+        _secret.text = k.secret;
+      }),
+    );
+  }
+
+  @override
+  void dispose() {
+    _youtube.dispose();
+    _spotify.dispose();
+    _secret.dispose();
+    super.dispose();
+  }
+
+  void _save() => unawaited(
+    SearchKeys(
+      youtube: _youtube.text.trim(),
+      spotify: _spotify.text.trim(),
+      secret: _secret.text.trim(),
+    ).write(App.of(context).podcasts.secrets),
+  );
+
+  @override
+  Widget build(BuildContext context) => SheetPage('Find More Episodes', [
+    Padding(
+      padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
+      child: Text(
+        'SponsorBlock knows an episode by its YouTube video or its Spotify '
+        'page. Canto follows the links in the notes and on the episode’s own '
+        'page. With a key of yours it can also search for them; the names of '
+        'the show and the episode are sent then. Keys stay in this device’s '
+        'key storage.',
+        style: context.small.copyWith(color: context.colors.dim, height: 1.4),
+      ),
+    ),
+    Group(
+      title: 'YouTube Data API',
+      footer:
+          'Free, from console.cloud.google.com: switch on “YouTube Data API '
+          'v3” and make an API key. It is good for about 100 episodes a day.',
+      children: [_field(_youtube, 'API Key')],
+    ),
+    Group(
+      title: 'Spotify',
+      footer:
+          'Free, from developer.spotify.com: make an app, and copy its two '
+          'codes.',
+      children: [
+        _field(_spotify, 'Client ID'),
+        _field(_secret, 'Client Secret', hidden: true),
+      ],
+    ),
+  ]);
+
+  Widget _field(TextEditingController c, String hint, {bool hidden = false}) =>
+      CupertinoTextField.borderless(
+        controller: c,
+        placeholder: hint,
+        obscureText: hidden,
+        autocorrect: false,
+        enableSuggestions: false,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        style: context.body,
+        onChanged: (_) => _save(),
+      );
 }
 
 class _PlayingPage extends StatelessWidget {

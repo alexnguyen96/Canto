@@ -14,6 +14,11 @@ class _NativeDevice extends Device {
 
   final _volume = ValueNotifier<double>(0);
 
+  /// When a finger last set it. What the system says of that comes late.
+  DateTime _setAt = DateTime(2000);
+
+  static final _phone = Platform.isIOS || Platform.isAndroid;
+
   /// Null where the system has nothing on the other end.
   Future<T?> _call<T>(String method, [Object? arguments]) async {
     try {
@@ -51,16 +56,20 @@ class _NativeDevice extends Device {
         case 'refresh':
           await onRefresh();
         case 'volume':
-          _volume.value = call.arguments as double;
+          if (DateTime.now().difference(_setAt).inMilliseconds > 600) {
+            _volume.value = call.arguments as double;
+          }
       }
     });
-    if (Platform.isIOS || Platform.isAndroid) unawaited(_call('watch'));
-    if (Platform.isAndroid) {
-      unawaited(
-        _call<double>('volume').then((v) => _volume.value = v ?? _volume.value),
-      );
+    if (_phone) {
+      unawaited(_call('watch'));
+      _askVolume();
     }
   }
+
+  void _askVolume() => unawaited(
+    _call<double>('volume').then((v) => _volume.value = v ?? _volume.value),
+  );
 
   @override
   Future<bool> isMetered() async {
@@ -72,19 +81,28 @@ class _NativeDevice extends Device {
   }
 
   @override
-  ValueListenable<double>? get volume => Platform.isAndroid ? _volume : null;
+  ValueListenable<double>? get volume => _phone ? _volume : null;
+
+  @override
+  void showsVolume(bool on) {
+    if (!_phone) return;
+    if (on) _askVolume();
+    if (Platform.isIOS) unawaited(_call('showsVolume', on));
+  }
 
   @override
   void setVolume(double v) {
     _volume.value = v;
+    _setAt = DateTime.now();
     unawaited(_call('setVolume', v));
   }
 
   @override
-  bool get listsOutputs => Platform.isAndroid;
+  bool get listsOutputs => _phone;
 
   @override
-  Future<void> chooseOutput() => _call('outputs');
+  Future<void> chooseOutput([Offset? at]) =>
+      _call('outputs', at == null ? null : [at.dx, at.dy]);
 
   @override
   Future<void> done() => _call('done');

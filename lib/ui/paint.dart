@@ -27,8 +27,8 @@ class PlayerColors {
   final bool eink;
 
   Color get dim => blurred
-      ? ink.withValues(alpha: .62)
-      : Color.lerp(ground, ink, eink ? .85 : .62)!;
+      ? ink.withValues(alpha: .8)
+      : quiet(ink, ground, eink ? .85 : .62);
   Color get faint => ink.withValues(alpha: eink ? 1 : .16);
   bool get dark => ink.computeLuminance() > .5;
 
@@ -44,12 +44,12 @@ class PlayerColors {
       case PlayerLook.cover:
         return cover == null
             ? PlayerColors(app.paper, app.ink)
-            : PlayerColors(cover, inkOn(cover));
+            : PlayerColors(readable(cover), inkOn(readable(cover)));
       case PlayerLook.blurred:
         return PlayerColors(
           cover == null
               ? const Color(0xff3a3a3c)
-              : Color.lerp(cover, black, .45)!,
+              : Color.lerp(cover, black, .62)!,
           white,
           blurred: true,
         );
@@ -157,7 +157,8 @@ class PlayerGround extends StatelessWidget {
                           width: 60,
                         ),
                         fit: BoxFit.cover,
-                        color: const Color(0x73000000),
+                        // Even a white cover is dark enough for white then.
+                        color: const Color(0x9e000000),
                         colorBlendMode: BlendMode.srcATop,
                         gaplessPlayback: true,
                         errorBuilder: (_, _, _) => const SizedBox(),

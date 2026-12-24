@@ -133,6 +133,22 @@ extension EpisodeSound on Podcasts {
     return chaptersOf(notesChapters(plain(f.notes)), duration);
   }
 
+  /// What there is to pass over in an episode that is streamed.
+  Future<AdReport?> listen(Episode e, double length) async {
+    if (!settings.findsSponsors) return null;
+    final known = streamed[e.id];
+    // Another copy may have come this time, with other ads.
+    if (known != null && (known.length - length).abs() < 1) return known;
+    final show = this.show(e.show);
+    final r = await checker.listen(
+      show ?? Show(id: e.show, source: ShowSource.feed, title: ''),
+      await full(e),
+      length,
+    );
+    if (r != null) streamed[e.id] = r;
+    return r;
+  }
+
   AdReport? report(String episode) {
     final info = downloads['episode:$episode']?.info;
     final r = info?['report'] as Json?;
@@ -211,9 +227,8 @@ extension EpisodeSound on Podcasts {
       f,
       name,
       AdWishes(
-        ads: settings.skipAds,
-        sponsors: settings.skipSponsors,
-        promos: settings.skipPromos,
+        ads: settings.findsAds,
+        sponsors: settings.findsSponsors,
         // A server at home has one copy only.
         secondCopy: settings.secondCopy && f.url.startsWith('http'),
       ),
@@ -245,7 +260,7 @@ extension EpisodeSound on Podcasts {
       }
     }
     return {
-      if (settings.skipAds || settings.skipSponsors)
+      if (settings.findsAds || settings.findsSponsors)
         'report': result.report.toJson(),
       'chapters': [for (final c in chapters) c.toJson()],
     };

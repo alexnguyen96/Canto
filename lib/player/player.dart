@@ -102,8 +102,17 @@ class Player extends ChangeNotifier {
   Playing? now;
   Recording? recording;
 
-  /// Ads and sponsor reads, and the chapters that are left out.
-  List<Skip> get skips => [..._ads, ..._left];
+  /// What is passed over: ads, sponsors and the like, as the settings say, and
+  /// the chapters that are left out.
+  List<Skip> get skips => [
+    for (final s in _found)
+      if (settings.passing(s.piece) == Passing.skip) s,
+    ..._left,
+  ];
+
+  /// What is known of the episode, whatever is to be done about it.
+  Iterable<Skip> get _found =>
+      _ads.where((s) => s.kind == 'ad' || s.length >= settings.shortest);
   List<Skip> _ads = const [], _left = const [];
 
   /// What a file trimmed of silence plays, against the whole episode.
@@ -129,6 +138,9 @@ class Player extends ChangeNotifier {
 
   /// The ad or sponsor read just passed over, for a moment.
   final skipped = ValueNotifier<Skip?>(null);
+
+  /// One that plays now, where the settings say to ask.
+  final offered = ValueNotifier<Skip?>(null);
 
   Listening? _listening;
   Timer? _ticker;
@@ -163,9 +175,23 @@ class Player extends ChangeNotifier {
     return chapters.lastIndexWhere((c) => c.start <= at);
   }
 
-  Chapter? get chapter {
-    final i = chapterIndex;
-    return i < 0 ? null : chapters[i];
+  Chapter? get chapter => chapterAt(position.value);
+
+  Chapter? chapterAt(double seconds) =>
+      chapters.where((c) => c.start <= seconds + .05).lastOrNull;
+
+  /// Where one was before each jump, and when, the last one first.
+  List<(double, DateTime)> get jumps => _jumps[now?.id] ?? const [];
+  final _jumps = <String, List<(double, DateTime)>>{};
+
+  void _jumped(double from, double to) {
+    final id = now?.id;
+    if (id == null || from < 5 || (to - from).abs() < 60) return;
+    final all = _jumps[id] ??= [], t = DateTime.now();
+    // Several in a row are one search for a place.
+    if (all.isNotEmpty && t.difference(all.first.$2).inSeconds < 15) return;
+    all.insert(0, (from, t));
+    if (all.length > 30) all.removeLast();
   }
 
   /// The stretch that the scrubber covers.
@@ -176,7 +202,11 @@ class Player extends ChangeNotifier {
 
   /// The skips within a stretch, each as parts of it from 0 to 1.
   List<(double, double)> shadesIn(double from, double to) => [
-    for (final s in skips)
+    for (final s in [
+      for (final s in _found)
+        if (settings.passing(s.piece) != Passing.play) s,
+      ..._left,
+    ])
       if (s.to > from && s.from < to && s.length > 1)
         ((s.from - from) / (to - from), (s.to - from) / (to - from)),
   ];
@@ -192,7 +222,11 @@ class Player extends ChangeNotifier {
 
   CoverSource? get cover => switch (now) {
     PlayingBook(:final book) => library.cover(book, large: true),
-    PlayingEpisode(:final show, :final episode) => podcasts.art(show, episode),
+    PlayingEpisode(:final show, :final episode) => podcasts.art(
+      show,
+      episode,
+      true,
+    ),
     null => null,
   };
 
@@ -205,6 +239,7 @@ class Player extends ChangeNotifier {
       if (at != null) await seek(at);
       return play();
     }
+    unawaited(library.refreshMarks(b));
     await _open(PlayingBook(b), () async {
       final kept = downloads['audio:${b.id}'];
       Place? place = library.place(b.id);
@@ -278,11 +313,30 @@ class Player extends ChangeNotifier {
     if (!isNow(e.id) || recording == null) return;
     _leaveOut();
     podcasts.started(e);
+    unawaited(podcasts.sharpen(show));
     unawaited(_moreAbout(e, _turn));
+  }
+
+  /// Looks for the sponsors in an episode that is streamed, once it is known
+  /// how long this copy of it is.
+  Future<void> _lookInStream(Episode e, int turn) async {
+    for (var i = 0; i < 60 && turn == _turn; i++) {
+      final length = engine.duration ?? 0;
+      if (length > 0 && !_opening) {
+        final r = await podcasts.listen(e, length);
+        if (r == null || turn != _turn || recording == null) return;
+        _ads = r.skips;
+        return notifyListeners();
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
   }
 
   /// Chapters and the transcript, which the audio does not wait for.
   Future<void> _moreAbout(Episode e, int turn) async {
+    if (downloads['episode:${e.id}'] == null) {
+      unawaited(_lookInStream(e, turn).catchError((Object _) {}));
+    }
     if (chapters.isEmpty && downloads['episode:${e.id}'] == null) {
       final c = await podcasts
           .chapters(e, duration)
@@ -318,7 +372,7 @@ class Player extends ChangeNotifier {
     _line = Timeline(const []);
     cues = const [];
     _wanted.clear();
-    skipped.value = null;
+    skipped.value = offered.value = null;
     problem = null;
     _opening = true;
     position.value = 0;
@@ -427,6 +481,7 @@ class Player extends ChangeNotifier {
       for (final s in skips) {
         if (to >= s.from && to < s.to - 1) _wanted.add(s);
       }
+      _jumped(position.value, to);
     }
     position.value = to;
     notifyListeners();
@@ -575,6 +630,14 @@ class Player extends ChangeNotifier {
     _engineChanged();
   }
 
+  /// Leaves out what [offered] tells of.
+  Future<void> passOver() async {
+    final s = offered.value;
+    if (s == null) return;
+    offered.value = null;
+    await seek(s.to, byHand: false);
+  }
+
   /// Takes back the last skip.
   Future<void> hearSkipped() async {
     final s = skipped.value;
@@ -685,6 +748,7 @@ class Player extends ChangeNotifier {
     for (final s in skips) {
       if (at >= s.from && at < s.to - .5 && !_wanted.contains(s)) {
         if (s.kind != 'slot' && s.kind != 'chapter') _announce(s);
+        offered.value = null;
         if (duration > 0 && s.to >= duration - 1) {
           unawaited(_finish());
         } else {
@@ -693,6 +757,14 @@ class Player extends ChangeNotifier {
         return;
       }
     }
+    offered.value = _found
+        .where(
+          (s) =>
+              at >= s.from &&
+              at < s.to - 1 &&
+              settings.passing(s.piece) == Passing.ask,
+        )
+        .firstOrNull;
     if (now case PlayingEpisode(:final episode)) {
       final last = podcasts.prefs(episode.show).last;
       final end = duration - last;
@@ -800,8 +872,12 @@ class Player extends ChangeNotifier {
     unawaited(report);
   }
 
-  /// Closes the player.
-  Future<void> close() async {
+  /// Closes the player. Without [save], what played is not told how far it got.
+  Future<void> close({bool save = true}) async {
+    if (!save) {
+      _listening = null;
+      recording = null;
+    }
     await _leave();
     _turn++;
     now = null;
@@ -811,6 +887,7 @@ class Player extends ChangeNotifier {
     _pausedAt = null;
     _source = null;
     _ads = _left = const [];
+    offered.value = null;
     cues = const [];
     setSleep(null);
     _ticker?.cancel();

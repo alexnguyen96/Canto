@@ -169,8 +169,10 @@ class PocketCasts {
 
   bool get isSignedIn => api.session != null;
 
+  /// Its largest copy of a show's picture, and still a much squeezed one. See
+  /// [Podcasts.sharpen].
   static String art(String show) =>
-      'https://static.pocketcasts.com/discover/images/webp/480/$show.webp';
+      'https://static.pocketcasts.com/discover/images/webp/960/$show.webp';
 
   static final _uuid = RegExp(
     r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',

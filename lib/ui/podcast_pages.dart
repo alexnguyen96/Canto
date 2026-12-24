@@ -270,6 +270,7 @@ class _ShowScreenState extends State<ShowScreen> {
     _asked = true;
     unawaited(_load());
     unawaited(_rate());
+    unawaited(App.of(context).podcasts.sharpen(widget.show));
   }
 
   @override
@@ -393,7 +394,7 @@ class _ShowScreenState extends State<ShowScreen> {
                               SizedBox.square(
                                 dimension: 216,
                                 child: CoverView(
-                                  pods.art(show),
+                                  pods.art(show, null, true),
                                   title: show.title,
                                   square: true,
                                   radius: 8,
@@ -422,7 +423,7 @@ class _ShowScreenState extends State<ShowScreen> {
                         SizedBox(
                           height: 200,
                           child: CoverView(
-                            pods.art(show),
+                            pods.art(show, null, true),
                             title: show.title,
                             square: true,
                             radius: 8,
@@ -1139,7 +1140,9 @@ class AdSheet extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([pods, app.downloads]),
       builder: (context, _) {
-        final r = pods.report(episode.id), step = pods.steps[episode.id];
+        final own = pods.report(episode.id), step = pods.steps[episode.id];
+        final r = own ?? pods.streamed[episode.id];
+        final kept = app.downloads.has('episode:${episode.id}');
         final skips = [
           for (final s in r?.skips ?? const <Skip>[])
             if (s.kind != 'slot') s,
@@ -1157,6 +1160,9 @@ class AdSheet extends StatelessWidget {
                       step ??
                           (r == null
                               ? 'This episode was not checked.'
+                              : own == null
+                              ? '${r.sponsors} while streaming. Inserted ads '
+                                    'can only be found in a download.'
                               : '${r.summary}. Nothing is cut from the file, '
                                     'so tap a stretch to hear it.'),
                       style: context.small.copyWith(
@@ -1170,11 +1176,7 @@ class AdSheet extends StatelessWidget {
                       children: [
                         for (final s in skips)
                           GroupRow(
-                            switch (s.kind) {
-                              'ad' => 'Ad',
-                              'promo' => 'Promotion',
-                              _ => 'Sponsor',
-                            },
+                            s.piece.one,
                             about: s.why,
                             value: '${clock(s.from)}–${clock(s.to)}',
                             chevron: false,
@@ -1190,29 +1192,40 @@ class AdSheet extends StatelessWidget {
                         style: context.note.copyWith(height: 1.4),
                       ),
                     ),
-                  Group(
-                    children: [
-                      GroupRow(
-                        'Check Again',
-                        chevron: false,
-                        onTap: step != null
-                            ? null
-                            : () => pods.checkAgain(episode).catchError((
-                                Object e,
-                              ) {
-                                if (context.mounted) say(context, '$e');
-                              }),
-                      ),
-                      GroupRow(
-                        'Remove Download',
-                        destructive: true,
-                        onTap: () {
-                          unawaited(pods.removeDownload(episode));
-                          Navigator.pop(context);
-                        },
-                      ),
-                    ],
-                  ),
+                  if (!kept)
+                    Group(
+                      children: [
+                        GroupRow(
+                          'Download and Check for Ads',
+                          chevron: false,
+                          onTap: () => fetchEpisode(context, episode),
+                        ),
+                      ],
+                    )
+                  else
+                    Group(
+                      children: [
+                        GroupRow(
+                          'Check Again',
+                          chevron: false,
+                          onTap: step != null
+                              ? null
+                              : () => pods.checkAgain(episode).catchError((
+                                  Object e,
+                                ) {
+                                  if (context.mounted) say(context, '$e');
+                                }),
+                        ),
+                        GroupRow(
+                          'Remove Download',
+                          destructive: true,
+                          onTap: () {
+                            unawaited(pods.removeDownload(episode));
+                            Navigator.pop(context);
+                          },
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),

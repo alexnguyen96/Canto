@@ -188,14 +188,21 @@ class _HomeState extends State<Home> {
           return _narrow(size, safe, playing ? MiniPlayer.height : 0);
         }
         final side = room == Room.rail ? _Rail.width : _Sidebar.width;
-        final under = playing
-            ? (onDesk ? PlayerBar.heightIn(size) : MiniPlayer.height) +
-                  safe.bottom
+        // The bar of a window takes its room; the one of a tablet floats.
+        final under = playing && onDesk
+            ? PlayerBar.heightIn(size) + safe.bottom
             : 0.0;
         final pages = _pages(
           room,
           Size(size.width - side - safe.left, size.height - under),
-          safe.copyWith(left: 0, bottom: playing ? 0 : safe.bottom),
+          safe.copyWith(
+            left: 0,
+            bottom: !playing
+                ? safe.bottom
+                : onDesk
+                ? 0
+                : safe.bottom + MiniPlayer.height,
+          ),
         );
         final top = _tops[_tab].name;
         final nav = room == Room.rail
@@ -225,12 +232,14 @@ class _HomeState extends State<Home> {
                     nav,
                     line,
                     Expanded(
-                      child: Column(
+                      child: Stack(
                         children: [
-                          Expanded(child: pages),
+                          Positioned.fill(child: pages),
                           if (playing)
-                            Padding(
-                              padding: EdgeInsets.only(bottom: safe.bottom),
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: safe.bottom,
                               child: const MiniPlayer(wide: true),
                             ),
                         ],

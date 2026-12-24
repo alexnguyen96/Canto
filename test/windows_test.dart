@@ -19,7 +19,7 @@ import 'package:flutter_test/flutter_test.dart' hide Skip;
 import 'screens.dart';
 
 void main() {
-  quiet();
+  quietSystem();
 
   for (final (label, size) in const [
     ('desk', Size(1440, 900)),

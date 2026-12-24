@@ -22,11 +22,9 @@ import flutter_secure_storage_darwin
     // The run without a screen makes room for the one with it.
     CantoSystem.shared.stopLooking()
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CantoViews") else {
+    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CantoSystem") else {
       return
     }
-    registrar.register(InkViews(airplay), withId: "canto/airplay")
-    registrar.register(InkViews(volume), withId: "canto/volume")
     CantoSystem.shared.attach(registrar.messenger())
   }
 }
@@ -42,6 +40,8 @@ private final class CantoSystem: NSObject, UNUserNotificationCenterDelegate {
 
   /// A notice was tapped before the app was there to hear of it.
   private var tapped: String?
+
+  private lazy var sound = Sound()
 
   /// Runs without a screen, and what to do once it is through.
   private var engine: FlutterEngine?
@@ -59,6 +59,7 @@ private final class CantoSystem: NSObject, UNUserNotificationCenterDelegate {
     let channel = FlutterMethodChannel(name: "canto/system", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in self?.answer(call, result) }
     self.channel = channel
+    sound.watch { channel.invokeMethod("volume", arguments: $0) }
     if let tapped {
       channel.invokeMethod("open", arguments: tapped)
       self.tapped = nil
@@ -81,6 +82,17 @@ private final class CantoSystem: NSObject, UNUserNotificationCenterDelegate {
     case "done":
       result(nil)
       finish?(true)
+    case "volume":
+      result(sound.level)
+    case "setVolume":
+      if let level = call.arguments as? Double { sound.set(level) }
+      result(nil)
+    case "showsVolume":
+      sound.shows(call.arguments as? Bool ?? false)
+      result(nil)
+    case "outputs":
+      sound.choose(at: call.arguments as? [Double])
+      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -157,62 +169,50 @@ private final class CantoSystem: NSObject, UNUserNotificationCenterDelegate {
   }
 }
 
-/// The button that sends the sound to a speaker or a television.
-private func airplay(_ ink: UIColor) -> UIView {
-  let view = AVRoutePickerView()
-  view.tintColor = ink
-  view.activeTintColor = ink
-  view.prioritizesVideoDevices = false
-  return view
-}
+/// The iPhone's volume and its list of speakers. Only views of the system can
+/// change the one and open the other. They stay out of sight here: Canto draws
+/// its own slider and button, and presses theirs.
+private final class Sound {
+  private let volume = MPVolumeView(frame: CGRect(x: -400, y: -400, width: 200, height: 40))
+  private let outputs = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+  private var watching: NSKeyValueObservation?
 
-/// The iPhone's own volume, which its buttons change too.
-private func volume(_ ink: UIColor) -> UIView {
-  let view = MPVolumeView()
-  view.showsRouteButton = false
-  view.tintColor = ink
-  let knob = UIGraphicsImageRenderer(size: CGSize(width: 14, height: 14)).image { context in
-    ink.setFill()
-    context.cgContext.fillEllipse(in: CGRect(x: 1, y: 1, width: 12, height: 12))
-  }
-  view.setVolumeThumbImage(knob, for: .normal)
-  for case let slider as UISlider in view.subviews {
-    slider.minimumTrackTintColor = ink
-    slider.maximumTrackTintColor = ink.withAlphaComponent(0.25)
-  }
-  return view
-}
+  var level: Double { Double(AVAudioSession.sharedInstance().outputVolume) }
 
-/// Makes system controls in the player's one colour, which Dart sends along.
-private final class InkViews: NSObject, FlutterPlatformViewFactory {
-  private let make: (UIColor) -> UIView
-
-  init(_ make: @escaping (UIColor) -> UIView) {
-    self.make = make
+  func watch(_ changed: @escaping (Double) -> Void) {
+    watching = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) {
+      _, change in
+      guard let level = change.newValue else { return }
+      DispatchQueue.main.async { changed(Double(level)) }
+    }
   }
 
-  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
-    FlutterStandardMessageCodec.sharedInstance()
+  private var window: UIWindow? {
+    let all = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    return all.first { $0.isKeyWindow } ?? all.first
   }
 
-  func create(
-    withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?
-  ) -> FlutterPlatformView {
-    let argb = (args as? NSNumber)?.int64Value ?? 0xFF00_0000
-    func part(_ shift: Int64) -> CGFloat { CGFloat((argb >> shift) & 0xFF) / 255 }
-    let view = make(UIColor(red: part(16), green: part(8), blue: part(0), alpha: part(24)))
-    view.frame = frame
-    view.backgroundColor = .clear
-    return InkView(view)
-  }
-}
-
-private final class InkView: NSObject, FlutterPlatformView {
-  private let content: UIView
-
-  init(_ content: UIView) {
-    self.content = content
+  /// With this view in the window, the system leaves out its own sign.
+  func shows(_ on: Bool) {
+    if on { window?.addSubview(volume) } else { volume.removeFromSuperview() }
   }
 
-  func view() -> UIView { content }
+  func set(_ level: Double) {
+    if volume.superview == nil { shows(true) }
+    for case let slider as UISlider in volume.subviews { slider.value = Float(level) }
+  }
+
+  func choose(at place: [Double]?) {
+    guard let window else { return }
+    outputs.prioritizesVideoDevices = false
+    outputs.alpha = 0.02
+    outputs.center =
+      place.map { CGPoint(x: $0[0], y: $0[1]) }
+      ?? CGPoint(x: window.bounds.midX, y: window.bounds.maxY - 60)
+    window.addSubview(outputs)
+    for case let button as UIButton in outputs.subviews {
+      button.sendActions(for: .touchUpInside)
+    }
+  }
 }

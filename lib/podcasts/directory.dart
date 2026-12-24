@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/models.dart';
 import '../servers/api.dart';
+import 'ads/sources.dart' show alike;
 import 'feed.dart';
 import 'models.dart';
 
@@ -32,6 +33,30 @@ class Directory {
       'country': country,
     });
     return shows;
+  }
+
+  /// The same picture as large as Apple has it.
+  static String large(String art) => art.contains('mzstatic.com')
+      ? art.replaceFirst(
+          RegExp(r'/\d+x\d+bb\.(jpg|png|webp)$'),
+          '/1200x1200bb.jpg',
+        )
+      : art;
+
+  /// A sharp picture of a show that is known by its name only.
+  Future<String?> picture(Show s) async {
+    if (s.title.isEmpty) return null;
+    for (final f in await search(s.title)) {
+      final same = s.feed != null && f.feed == s.feed;
+      if (same ||
+          alike(f.title, s.title) == 1 &&
+              alike(s.title, f.title) == 1 &&
+              f.title.length - s.title.length < 3 &&
+              (s.author.isEmpty || alike(f.author, s.author) >= .5)) {
+        return f.art == null ? null : large(f.art!);
+      }
+    }
+    return null;
   }
 
   Future<List<Show>> _find(String path, Map<String, String> query) async {

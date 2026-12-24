@@ -130,9 +130,10 @@ class PlayerBar extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 1),
-                  ValueListenableBuilder(
-                    valueListenable: p.skipped,
-                    builder: (context, skip, _) => skip == null
+                  ListenableBuilder(
+                    listenable: Listenable.merge([p.skipped, p.offered]),
+                    builder: (context, _) =>
+                        (p.offered.value ?? p.skipped.value) == null
                         ? Text(
                             p.problem ??
                                 (p.chapter != null
@@ -143,9 +144,17 @@ class PlayerBar extends StatelessWidget {
                             style: context.note.copyWith(color: c.dim),
                           )
                         : Tap(
-                            onTap: p.hearSkipped,
+                            onTap: p.offered.value == null
+                                ? p.hearSkipped
+                                : p.passOver,
                             child: Text(
-                              'Skipped ${clock(skip.length)} of ads. Hear it',
+                              switch ((p.offered.value, p.skipped.value)) {
+                                (final o?, _) =>
+                                  'Skip ${o.piece.a}, ${clock(o.length)}',
+                                (_, final s) =>
+                                  'Skipped ${s!.piece.a}, '
+                                      '${clock(s.length)}. Hear it',
+                              },
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: context.note.copyWith(

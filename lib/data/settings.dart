@@ -205,12 +205,30 @@ class Settings extends ChangeNotifier {
   set bothForward(bool v) => _set('bothForward', v);
 
   // Podcasts
-  bool get skipAds => _get('skipAds', true);
-  set skipAds(bool v) => _set('skipAds', v);
-  bool get skipSponsors => _get('skipSponsors', true);
-  set skipSponsors(bool v) => _set('skipSponsors', v);
-  bool get skipPromos => _get('skipPromos', false);
-  set skipPromos(bool v) => _set('skipPromos', v);
+
+  /// What happens when an ad, a sponsor and so on comes up.
+  Passing passing(Piece p) => _name(
+    'part-${p.name}',
+    Passing.values,
+    // There used to be a switch for each of three.
+    switch (p) {
+          Piece.ad => _get('skipAds', true),
+          Piece.sponsor => _get('skipSponsors', true),
+          Piece.promo => _get('skipPromos', false),
+          _ => false,
+        }
+        ? Passing.skip
+        : Passing.play,
+  );
+  void pass(Piece p, Passing v) => _set('part-${p.name}', v.name);
+
+  bool get findsAds => passing(Piece.ad) != Passing.play;
+  bool get findsSponsors =>
+      Piece.values.any((p) => p != Piece.ad && passing(p) != Passing.play);
+
+  /// Shorter ones are left alone.
+  int get shortest => _get('shortest', 0);
+  set shortest(int v) => _set('shortest', v);
   bool get secondCopy => _get('secondCopy', true);
   set secondCopy(bool v) => _set('secondCopy', v);
 

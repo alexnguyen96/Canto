@@ -203,10 +203,41 @@ extension Type on BuildContext {
       dependOnInheritedWidgetOfExactType<Shell>()?.room ?? Room.tabs;
 }
 
+/// How well [a] reads on [b], as WCAG counts it: from 1 to 21.
+double contrast(Color a, Color b) {
+  final x = a.computeLuminance() + .05, y = b.computeLuminance() + .05;
+  return x > y ? x / y : y / x;
+}
+
+const _white = Color(0xffffffff), _black = Color(0xff000000);
+
 /// Black or white, whichever reads better on [ground].
-Color inkOn(Color ground) {
-  final l = ground.computeLuminance();
-  return 1.05 / (l + .05) >= (l + .05) / .05
-      ? const Color(0xffffffff)
-      : const Color(0xff000000);
+Color inkOn(Color ground) =>
+    contrast(_white, ground) >= contrast(_black, ground) ? _white : _black;
+
+/// [ground] itself, or as much darker or lighter as it takes for white or
+/// black to read well on it. Seven to one is the stricter of WCAG's two marks,
+/// and leaves room for quieter texts above the other, 4.5.
+Color readable(Color ground) {
+  final hsl = HSLColor.fromColor(ground);
+  (double, Color) moved(Color ink, double way) {
+    for (var by = 0.0; ; by += .01) {
+      final l = hsl.lightness + way * by;
+      final c = hsl.withLightness(l.clamp(0, 1)).toColor();
+      if (contrast(ink, c) >= 7 || l <= 0 || l >= 1) return (by, c);
+    }
+  }
+
+  final dark = moved(_white, -1), light = moved(_black, 1);
+  // Where both are as near, white on dark looks more like the cover.
+  return dark.$1 <= light.$1 * 1.4 ? dark.$2 : light.$2;
+}
+
+/// [ink] mixed into [ground], as little as can still be read.
+Color quiet(Color ink, Color ground, [double least = .62]) {
+  for (var t = least; t < 1; t += .03) {
+    final c = Color.lerp(ground, ink, t)!;
+    if (contrast(c, ground) >= 4.5) return c;
+  }
+  return ink;
 }

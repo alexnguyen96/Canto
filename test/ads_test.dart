@@ -236,7 +236,7 @@ void main() {
     expect(skips.length, 2);
     expect(skips.first.from, closeTo(s.at(mid.from), .1));
     expect(skips.last.to, closeTo(s.at(end.to), .1));
-    expect(result.report.summary, startsWith('2 ads skipped'));
+    expect(result.report.summary, startsWith('2 ads found'));
     expect(files.blobs.keys, containsAll(['ads/known', 'ads/e']));
     expect(jsonDecode(storage.files['ad-index']!), [
       ['s', 'e'],

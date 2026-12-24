@@ -313,3 +313,58 @@ class Bookmark {
     if (dirty > 0) 'd': dirty,
   };
 }
+
+/// The parts of an episode that can be passed over. All but the first are
+/// SponsorBlock's, and mean what they mean there.
+enum Piece {
+  ad(
+    'Inserted Ads',
+    'Ad',
+    'an ad',
+    'Spots that were cut into the recording. Only in downloaded episodes',
+  ),
+  sponsor('Sponsors', 'Sponsor', 'a sponsor', 'Paid reads by the hosts'),
+  promo(
+    'Self-Promotion',
+    'Promotion',
+    'a promotion',
+    'Memberships, merchandise, other shows',
+  ),
+  reminder(
+    'Reminders',
+    'Reminder',
+    'a reminder',
+    'To subscribe, to rate, to write in',
+  ),
+  intro('Intros and Pauses', 'Intro', 'an intro', 'Music and nothing said'),
+  outro('Endings', 'Ending', 'the ending', 'Credits and goodbyes'),
+  preview(
+    'Previews and Recaps',
+    'Preview',
+    'a preview',
+    'What is to come, or was before',
+  ),
+  filler('Tangents', 'Tangent', 'a tangent', 'Jokes and asides');
+
+  const Piece(this.label, this.one, this.a, this.about);
+  final String label;
+
+  /// `Ad` and `an ad`.
+  final String one;
+  final String a;
+  final String about;
+
+  static Piece of(String kind) =>
+      kind == 'slot' ? ad : values.asNameMap()[kind] ?? sponsor;
+}
+
+/// What to do when such a part comes.
+enum Passing {
+  skip('Skip'),
+  ask('Ask'),
+  mark('Only Show'),
+  play('Off');
+
+  const Passing(this.label);
+  final String label;
+}

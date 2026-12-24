@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
@@ -14,8 +13,8 @@ import '../data/settings.dart';
 import '../device/device.dart';
 import '../player/player.dart';
 import '../player/video.dart';
-import '../podcasts/models.dart';
 import 'eink.dart';
+import 'book_edit.dart';
 import 'book_page.dart';
 import 'home.dart';
 import 'paint.dart';
@@ -50,8 +49,45 @@ IconData skipIcon(int seconds, {required bool back}) => switch (seconds) {
   30 => back ? CupertinoIcons.gobackward_30 : CupertinoIcons.goforward_30,
   45 => back ? CupertinoIcons.gobackward_45 : CupertinoIcons.goforward_45,
   60 => back ? CupertinoIcons.gobackward_60 : CupertinoIcons.goforward_60,
-  _ => back ? CupertinoIcons.gobackward_15 : CupertinoIcons.goforward_15,
+  15 => back ? CupertinoIcons.gobackward_15 : CupertinoIcons.goforward_15,
+  _ => back ? CupertinoIcons.gobackward : CupertinoIcons.goforward,
 };
+
+/// The button that goes back or forward by as much as the settings say.
+class SkipTap extends StatelessWidget {
+  const SkipTap(
+    this.player, {
+    super.key,
+    required this.back,
+    required this.color,
+    this.size = 24,
+    this.room = 44,
+    this.onTap,
+  });
+  final Player player;
+  final bool back;
+  final Color color;
+  final double size;
+  final double room;
+
+  /// Instead of only skipping.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = player.settings, seconds = back ? s.back : s.forward;
+    return IconTap(
+      skipIcon(seconds, back: back),
+      // There is no icon with a five in it.
+      number: const [10, 15, 30, 45, 60].contains(seconds) ? null : seconds,
+      label: '${back ? 'Back' : 'Forward'} $seconds seconds',
+      size: size,
+      room: room,
+      color: color,
+      onTap: onTap ?? () => player.skip(back ? -seconds : seconds),
+    );
+  }
+}
 
 class PlayerScreen extends StatelessWidget {
   const PlayerScreen({super.key});
@@ -104,7 +140,9 @@ class PlayerScreen extends StatelessWidget {
   }
 }
 
-class _Face extends StatelessWidget {
+/// What is seen first, and beneath it the chapters: they come up with the
+/// finger, as Up Next once did in Music.
+class _Face extends StatefulWidget {
   const _Face({
     required this.player,
     required this.now,
@@ -119,95 +157,352 @@ class _Face extends StatelessWidget {
   final bool beside;
 
   @override
+  State<_Face> createState() => _FaceState();
+}
+
+class _FaceState extends State<_Face> {
+  SheetScroll? _scroll;
+  double _tall = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scroll ??= SheetScroll(context);
+  }
+
+  @override
+  void dispose() {
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  void _go(double to) {
+    final at = _scroll!.position;
+    final end = to.clamp(0.0, at.maxScrollExtent);
+    widget.player.settings.paper
+        ? at.jumpTo(end)
+        : unawaited(
+            at.animateTo(
+              end,
+              duration: const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic,
+            ),
+          );
+  }
+
+  /// To the chapter that plays, with a few before it.
+  void _toChapters() => _go(
+    _tall -
+        _Top.height +
+        math.max(0, widget.player.chapterIndex - 2) * ChapterRow.height,
+  );
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final p = widget.player, c = widget.c;
       final side = box.maxWidth > 480 ? 48.0 : 28.0;
+      if (widget.beside) return _first(box, side, null);
       final low = box.maxHeight < 620;
-      // A phone on its side has room beside the cover, and none beneath.
       final lying = box.maxHeight < 440 && box.maxWidth > 520;
-      final p = player;
-      final grip = Container(
-        width: 36,
-        height: 5,
-        margin: const EdgeInsets.only(top: 8),
-        decoration: BoxDecoration(
-          color: c.ink.withValues(alpha: .3),
-          borderRadius: BorderRadius.circular(3),
-        ),
-      );
-      final cover = Stack(
+      final more = p.chapters.length > 1;
+      // The top of the list looks out, and tells that there is one.
+      final peek = !more || lying ? 0.0 : (low ? 34.0 : 44.0);
+      _tall = box.maxHeight - peek;
+      final origin = switch (widget.now) {
+        PlayingBook(:final book) => App.of(context).library.origin(book),
+        _ => '',
+      };
+      return Stack(
         children: [
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: low ? 14 : 28),
-            child: AnimatedScale(
-              scale: p.playing || p.settings.paper ? 1 : .88,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
-              child: _Picture(
-                player: p,
-                child: Hero(
-                  tag: 'player-cover',
-                  child: CoverView(
-                    p.cover,
-                    title: now.title,
-                    author: now.author,
-                    square: true,
-                    radius: 8,
+          CustomScrollView(
+            controller: _scroll,
+            slivers: [
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: _tall,
+                  child: _first(
+                    box.copyWith(maxHeight: _tall),
+                    side,
+                    more ? _toChapters : null,
                   ),
+                ),
+              ),
+              if (more) ...[
+                SliverToBoxAdapter(
+                  child: Tap(
+                    label: 'Chapters',
+                    onTap: _toChapters,
+                    child: Container(
+                      height: 44,
+                      padding: EdgeInsets.fromLTRB(side, 4, side, 0),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Chapters',
+                              style: context.strong.copyWith(
+                                fontSize: 20,
+                                color: c.ink,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${p.chapterIndex + 1} of ${p.chapters.length}',
+                            style: context.note.copyWith(color: c.dim),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                SliverFixedExtentList.builder(
+                  itemExtent: ChapterRow.height,
+                  itemCount: p.chapters.length,
+                  itemBuilder: (context, i) => ChapterRow(p, c, i, side: side),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(side, 18, side, 40),
+                    child: Text(
+                      [
+                        '${p.chapters.length} chapters, ${span(p.duration)}',
+                        if (origin.isNotEmpty) 'From $origin',
+                      ].join('\n'),
+                      style: context.note.copyWith(color: c.dim),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (more)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: ListenableBuilder(
+                listenable: _scroll!,
+                builder: (context, child) {
+                  final on =
+                      _scroll!.hasClients && _scroll!.offset > _tall * .55;
+                  return IgnorePointer(
+                    ignoring: !on,
+                    child: AnimatedOpacity(
+                      opacity: on ? 1 : 0,
+                      duration: Duration(milliseconds: c.eink ? 0 : 180),
+                      child: child,
+                    ),
+                  );
+                },
+                child: _Top(
+                  player: p,
+                  now: widget.now,
+                  c: c,
+                  onTap: () => _go(0),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _first(BoxConstraints box, double side, VoidCallback? toChapters) =>
+      _First(
+        player: widget.player,
+        now: widget.now,
+        c: widget.c,
+        box: box,
+        side: side,
+        beside: widget.beside,
+        toChapters: toChapters,
+      );
+}
+
+/// What plays, small above the chapters.
+class _Top extends StatelessWidget {
+  const _Top({
+    required this.player,
+    required this.now,
+    required this.c,
+    required this.onTap,
+  });
+  final Player player;
+  final Playing now;
+  final PlayerColors c;
+  final VoidCallback onTap;
+  static const height = 64.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = player;
+    return Tap(
+      label: 'Back to the player',
+      onTap: onTap,
+      child: Container(
+        height: height,
+        padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+        decoration: BoxDecoration(
+          color: c.ground,
+          border: Border(bottom: BorderSide(color: c.faint, width: .5)),
+        ),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 42,
+              child: CoverView(
+                p.cover,
+                title: now.title,
+                square: true,
+                shadow: false,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    now.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.small.copyWith(
+                      color: c.ink,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  ValueListenableBuilder(
+                    valueListenable: p.shown,
+                    builder: (context, at, _) => Text(
+                      '${span((p.duration - at) / p.speed)} left',
+                      maxLines: 1,
+                      style: context.note.copyWith(color: c.dim),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconTap(
+              p.playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
+              label: p.playing ? 'Pause' : 'Play',
+              size: 26,
+              color: c.ink,
+              onTap: p.toggle,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _First extends StatelessWidget {
+  const _First({
+    required this.player,
+    required this.now,
+    required this.c,
+    required this.box,
+    required this.side,
+    required this.beside,
+    this.toChapters,
+  });
+  final Player player;
+  final Playing now;
+  final PlayerColors c;
+  final BoxConstraints box;
+  final double side;
+  final bool beside;
+  final VoidCallback? toChapters;
+
+  @override
+  Widget build(BuildContext context) {
+    final low = box.maxHeight < 620;
+    // A phone on its side has room beside the cover, and none beneath.
+    final lying = box.maxHeight < 440 && box.maxWidth > 520;
+    final p = player;
+    final grip = Container(
+      width: 36,
+      height: 5,
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+        color: c.ink.withValues(alpha: .3),
+        borderRadius: BorderRadius.circular(3),
+      ),
+    );
+    final cover = Stack(
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: low ? 14 : 28),
+          child: AnimatedScale(
+            scale: p.playing || p.settings.paper ? 1 : .88,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            child: _Picture(
+              player: p,
+              child: Hero(
+                tag: 'player-cover',
+                child: CoverView(
+                  p.cover,
+                  title: now.title,
+                  author: now.author,
+                  square: true,
+                  radius: 8,
                 ),
               ),
             ),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: low ? 22 : 42,
-            child: SkippedPill(player: p, c: c),
-          ),
-        ],
-      );
-      final controls = [
-        _Title(player: p, now: now, c: c),
-        SizedBox(height: low ? 4 : 12),
-        _Scrubber(player: p, c: c),
-        SizedBox(height: low ? 2 : 14),
-        _Buttons(player: p, c: c),
-        SizedBox(height: low ? 2 : 18),
-        if (!lying) _Volume(player: p, c: c),
-        SizedBox(height: low ? 0 : 8),
-        _Tools(player: p, c: c, list: !beside),
-        SizedBox(height: low ? 4 : 14),
-      ];
-      return Padding(
-        padding: EdgeInsets.symmetric(horizontal: side),
-        child: Column(
-          children: [
-            if (!beside) grip,
-            if (lying)
-              Expanded(
-                child: Row(
-                  children: [
-                    Expanded(flex: 2, child: cover),
-                    const SizedBox(width: 28),
-                    Expanded(
-                      flex: 3,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: controls,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else ...[
-              Expanded(child: cover),
-              ...controls,
-            ],
-          ],
         ),
-      );
-    },
-  );
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: low ? 22 : 42,
+          child: SkippedPill(player: p, c: c),
+        ),
+      ],
+    );
+    final controls = [
+      _Title(player: p, now: now, c: c),
+      SizedBox(height: low ? 4 : 12),
+      _Scrubber(player: p, c: c, onChapter: toChapters),
+      SizedBox(height: low ? 2 : 14),
+      _Buttons(player: p, c: c),
+      SizedBox(height: low ? 2 : 18),
+      if (!lying) _Volume(player: p, c: c),
+      SizedBox(height: low ? 0 : 8),
+      _Tools(player: p, c: c, list: !beside),
+      SizedBox(height: low ? 4 : 14),
+    ];
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: side),
+      child: Column(
+        children: [
+          if (!beside) grip,
+          if (lying)
+            Expanded(
+              child: Row(
+                children: [
+                  Expanded(flex: 2, child: cover),
+                  const SizedBox(width: 28),
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: controls,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            Expanded(child: cover),
+            ...controls,
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// The video of an episode that has one, in place of the cover.
@@ -397,6 +692,7 @@ class _Title extends StatelessWidget {
             'Go to Book',
             () => leaveFor(BookPage(book)),
             icon: CupertinoIcons.book,
+            about: app.library.origin(book),
           ),
           MenuItem('Add Bookmark', () {
             unawaited(p.addBookmark());
@@ -412,6 +708,30 @@ class _Title extends StatelessWidget {
             'Mark as Finished',
             p.markPlayed,
             icon: CupertinoIcons.checkmark_circle,
+          ),
+          MenuItem(
+            'Status…',
+            () => showPages(context, StatusSheet(book)),
+            icon: CupertinoIcons.flag,
+            about: app.library.status(book).label,
+          ),
+          if (app.library.desk(book)?.known.edit ?? false) ...[
+            MenuItem(
+              'Edit Details…',
+              () => showPages(context, EditSheet(book)),
+              icon: CupertinoIcons.pencil,
+              apart: true,
+            ),
+            MenuItem(
+              'Edit Chapters…',
+              () => showPages(context, ChapterSheet(book)),
+              icon: CupertinoIcons.list_number,
+            ),
+          ],
+          MenuItem(
+            'Reset Progress…',
+            () => resetProgress(context, book),
+            icon: CupertinoIcons.gobackward,
           ),
           look,
           close,
@@ -468,6 +788,14 @@ class _Title extends StatelessWidget {
               icon: CupertinoIcons.cloud_download,
               apart: true,
             ),
+          if (app.podcasts.report(episode.id) != null ||
+              app.podcasts.streamed.containsKey(episode.id))
+            MenuItem(
+              'Ads and Sponsors…',
+              () => showSheet<void>(context, (_) => AdSheet(episode)),
+              icon: CupertinoIcons.scissors,
+              apart: kept,
+            ),
           MenuItem(
             'Mark as Played',
             p.markPlayed,
@@ -487,9 +815,12 @@ class _Title extends StatelessWidget {
 }
 
 class _Scrubber extends StatefulWidget {
-  const _Scrubber({required this.player, required this.c});
+  const _Scrubber({required this.player, required this.c, this.onChapter});
   final Player player;
   final PlayerColors c;
+
+  /// The chapter's name was pressed.
+  final VoidCallback? onChapter;
   @override
   State<_Scrubber> createState() => _ScrubberState();
 }
@@ -520,8 +851,8 @@ class _ScrubberState extends State<_Scrubber> {
           children: [
             if (chapter != null)
               Tap(
-                onTap: () => openContents(context, p),
-                label: 'Chapters',
+                onTap: widget.onChapter,
+                label: chapter.title,
                 child: Text(
                   chapter.title,
                   maxLines: 1,
@@ -602,9 +933,9 @@ class _Buttons extends StatelessWidget {
               color: c.ink,
               onTap: () => press(p.previousChapter),
             ),
-          IconTap(
-            skipIcon(s.back, back: true),
-            label: 'Back ${s.back} seconds',
+          SkipTap(
+            p,
+            back: true,
             size: skip.$1,
             room: skip.$2,
             color: c.ink,
@@ -626,9 +957,9 @@ class _Buttons extends StatelessWidget {
                     onTap: () => press(p.toggle),
                   ),
           ),
-          IconTap(
-            skipIcon(s.forward, back: false),
-            label: 'Forward ${s.forward} seconds',
+          SkipTap(
+            p,
+            back: false,
             size: skip.$1,
             room: skip.$2,
             color: c.ink,
@@ -649,54 +980,57 @@ class _Buttons extends StatelessWidget {
   }
 }
 
-class _Volume extends StatelessWidget {
+class _Volume extends StatefulWidget {
   const _Volume({required this.player, required this.c});
   final Player player;
   final PlayerColors c;
+  @override
+  State<_Volume> createState() => _VolumeState();
+}
+
+class _VolumeState extends State<_Volume> {
+  Device? _device;
 
   @override
-  Widget build(BuildContext context) => _row(App.of(context).device);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_device == null) (_device = App.of(context).device).showsVolume(true);
+  }
 
-  Widget _row(Device device) => Row(
-    children: [
-      Icon(CupertinoIcons.speaker_fill, size: 15, color: c.dim),
-      const SizedBox(width: 8),
-      Expanded(
-        child: _onIos
-            // The iPhone's own volume, as its buttons change it.
-            ? SizedBox(
-                height: 32,
-                child: UiKitView(
-                  key: ValueKey(c.ink),
-                  viewType: 'canto/volume',
-                  // Not after the sheet has decided that this is no swipe.
-                  gestureRecognizers: {
-                    Factory<OneSequenceGestureRecognizer>(
-                      EagerGestureRecognizer.new,
-                    ),
-                  },
-                  creationParams: c.ink.toARGB32(),
-                  creationParamsCodec: const StandardMessageCodec(),
+  @override
+  void dispose() {
+    _device?.showsVolume(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c, device = _device!, own = widget.player.settings;
+    Widget bar(double volume) => Bar(
+      value: volume,
+      ink: c.dim,
+      thickness: 4,
+      label: 'Volume',
+      onChanged: (v) =>
+          device.volume != null ? device.setVolume(v) : own.volume = v,
+    );
+    return Row(
+      children: [
+        Icon(CupertinoIcons.speaker_fill, size: 15, color: c.dim),
+        const SizedBox(width: 8),
+        Expanded(
+          child: device.volume == null
+              ? bar(own.volume)
+              : ValueListenableBuilder(
+                  valueListenable: device.volume!,
+                  builder: (context, volume, _) => bar(volume),
                 ),
-              )
-            : ValueListenableBuilder(
-                valueListenable:
-                    device.volume ?? ValueNotifier(player.settings.volume),
-                builder: (context, volume, _) => Bar(
-                  value: volume,
-                  ink: c.dim,
-                  thickness: 4,
-                  label: 'Volume',
-                  onChanged: (v) => device.volume != null
-                      ? device.setVolume(v)
-                      : player.settings.volume = v,
-                ),
-              ),
-      ),
-      const SizedBox(width: 8),
-      Icon(CupertinoIcons.speaker_3_fill, size: 17, color: c.dim),
-    ],
-  );
+        ),
+        const SizedBox(width: 8),
+        Icon(CupertinoIcons.speaker_3_fill, size: 17, color: c.dim),
+      ],
+    );
+  }
 }
 
 class _Tools extends StatelessWidget {
@@ -717,43 +1051,93 @@ class _Tools extends StatelessWidget {
         children: [
           tool(_SpeedTap(player: p, c: c)),
           tool(_SleepTap(player: p, c: c)),
-          if (_onIos)
-            tool(
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: UiKitView(
-                  key: ValueKey(c.ink),
-                  viewType: 'canto/airplay',
-                  creationParams: c.ink.toARGB32(),
-                  creationParamsCodec: const StandardMessageCodec(),
-                ),
-              ),
-            ),
           if (device.listsOutputs)
             tool(
-              IconTap(
-                CupertinoIcons.hifispeaker,
-                label: 'Speakers and headphones',
-                color: c.ink,
-                onTap: device.chooseOutput,
+              Builder(
+                builder: (context) {
+                  void choose() {
+                    final box = context.findRenderObject()! as RenderBox;
+                    unawaited(
+                      device.chooseOutput(
+                        box.localToGlobal(box.size.center(Offset.zero)),
+                      ),
+                    );
+                  }
+
+                  const label = 'Speakers and headphones';
+                  return _onIos
+                      ? Tap(
+                          label: label,
+                          minSize: 44,
+                          onTap: choose,
+                          child: CustomPaint(
+                            size: const Size.square(24),
+                            painter: _AirPlay(c.ink),
+                          ),
+                        )
+                      : IconTap(
+                          CupertinoIcons.hifispeaker,
+                          label: label,
+                          color: c.ink,
+                          onTap: choose,
+                        );
+                },
               ),
             ),
           if (list)
             tool(
               IconTap(
-                CupertinoIcons.list_bullet,
+                p.isPodcast
+                    ? CupertinoIcons.list_bullet
+                    : CupertinoIcons.bookmark,
                 label: p.isPodcast
-                    ? 'Up next, chapters and transcript'
-                    : 'Chapters and bookmarks',
+                    ? 'Up next, notes and transcript'
+                    : 'Bookmarks',
                 color: c.ink,
-                onTap: () => openContents(context, p),
+                onTap: () => openContents(context, p, chapters: false),
               ),
             ),
         ],
       ),
     );
   }
+}
+
+/// AirPlay's sign for sound, which the icons here do not have.
+class _AirPlay extends CustomPainter {
+  const _AirPlay(this.ink);
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, middle = Offset(w / 2, w * .47);
+    final line = Paint()
+      ..color = ink
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = w * .07;
+    // Rings that are open at the bottom.
+    for (final r in [.43, .29, .15]) {
+      canvas.drawArc(
+        Rect.fromCircle(center: middle, radius: w * r),
+        math.pi * .76,
+        math.pi * 1.48,
+        false,
+        line,
+      );
+    }
+    canvas.drawPath(
+      Path()
+        ..moveTo(w * .5, w * .52)
+        ..lineTo(w * .74, w * .9)
+        ..lineTo(w * .26, w * .9)
+        ..close(),
+      Paint()..color = ink,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_AirPlay old) => old.ink != ink;
 }
 
 class _SleepTap extends StatelessWidget {
@@ -913,217 +1297,220 @@ List<MenuItem> _sleep(BuildContext context, Player p) {
   ];
 }
 
-/// Says for a moment that an ad was passed over, and takes it back.
+/// Says for a moment what was passed over, and takes it back. Or offers to pass
+/// over what plays now, where the settings say to ask.
 class SkippedPill extends StatelessWidget {
   const SkippedPill({super.key, required this.player, required this.c});
   final Player player;
   final PlayerColors c;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<Skip?>(
-    valueListenable: player.skipped,
-    builder: (context, s, _) => IgnorePointer(
-      ignoring: s == null,
-      child: AnimatedOpacity(
-        opacity: s == null ? 0 : 1,
-        duration: c.eink ? Duration.zero : const Duration(milliseconds: 200),
-        child: Center(
-          child: s == null
-              ? const SizedBox(height: 36)
-              : Tap(
-                  onTap: player.hearSkipped,
-                  child: Container(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: c.ink,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${switch (s.kind) {
-                            'ad' => 'Skipped an ad',
-                            'promo' => 'Skipped a promotion',
-                            _ => 'Skipped a sponsor',
-                          }}, ${clock(s.length)}',
-                          style: context.note.copyWith(color: c.ground),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          'Hear it',
-                          style: context.note.copyWith(
-                            color: c.ground,
-                            fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([player.skipped, player.offered]),
+    builder: (context, _) {
+      final done = player.skipped.value, now = player.offered.value;
+      final s = now ?? done;
+      return IgnorePointer(
+        ignoring: s == null,
+        child: AnimatedOpacity(
+          opacity: s == null ? 0 : 1,
+          duration: Duration(milliseconds: c.eink ? 0 : 200),
+          child: Center(
+            child: s == null
+                ? const SizedBox(height: 36)
+                : Tap(
+                    onTap: now == null ? player.hearSkipped : player.passOver,
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(
+                        color: c.ink,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${now == null ? 'Skipped ${s.piece.a}' : s.piece.one}'
+                            ', ${clock(s.length)}',
+                            style: context.note.copyWith(
+                              color: quiet(c.ground, c.ink),
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Text(
+                            now == null ? 'Hear it' : 'Skip',
+                            style: context.note.copyWith(
+                              color: c.ground,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
-/// The strip above the tabs while something plays.
+/// What plays, floating above the tabs.
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key, this.wide = false});
   final bool wide;
-  static const height = 62.0;
+  static const _tall = 56.0, _gap = 8.0;
+
+  /// With the air beneath it.
+  static const height = _tall + _gap;
 
   @override
   Widget build(BuildContext context) {
     final p = App.of(context).player;
     return ListenableBuilder(
-      listenable: p,
+      listenable: Listenable.merge([p, p.settings]),
       builder: (context, _) {
         final now = p.now;
         if (now == null) return const SizedBox();
+        final s = p.settings, card = context.colors.card;
         return PlayerPaint(
           cover: p.cover,
-          builder: (context, c) => GestureDetector(
-            onVerticalDragEnd: (d) {
-              if ((d.primaryVelocity ?? 0) < -200) {
-                unawaited(openPlayer(context));
-              }
-            },
-            child: Tap(
-              label: 'Open the player',
-              onTap: () => openPlayer(context),
-              child: Container(
-                height: height,
-                decoration: BoxDecoration(
-                  color: c.ground,
-                  border: Border(
-                    top: BorderSide(color: c.faint, width: .5),
-                    bottom: BorderSide(color: c.faint, width: .5),
+          builder: (context, c) {
+            // In the app's own colours it is a card, not a hole in the page.
+            final ground = s.look == PlayerLook.match && !c.eink
+                ? card
+                : c.ground;
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                wide ? 16 : 8,
+                0,
+                wide ? 16 : 8,
+                _gap,
+              ),
+              child: GestureDetector(
+                onVerticalDragEnd: (d) {
+                  if ((d.primaryVelocity ?? 0) < -200) {
+                    unawaited(openPlayer(context));
+                  }
+                },
+                child: Tap(
+                  label: 'Open the player',
+                  onTap: () => openPlayer(context),
+                  child: Container(
+                    height: _tall,
+                    padding: const EdgeInsets.fromLTRB(8, 0, 4, 0),
+                    decoration: BoxDecoration(
+                      color: ground,
+                      borderRadius: BorderRadius.circular(14),
+                      border: c.eink ? Border.all(color: c.ink) : null,
+                      boxShadow: c.eink
+                          ? null
+                          : const [
+                              BoxShadow(
+                                color: Color(0x2e000000),
+                                blurRadius: 18,
+                                offset: Offset(0, 5),
+                              ),
+                              BoxShadow(
+                                color: Color(0x1a000000),
+                                blurRadius: 1.5,
+                              ),
+                            ],
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox.square(
+                          dimension: 40,
+                          child: CoverView(
+                            p.cover,
+                            title: now.title,
+                            square: true,
+                            shadow: false,
+                            radius: 7,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _MiniLines(player: p, now: now, c: c),
+                        ),
+                        if (wide) SkipTap(p, back: true, color: c.ink),
+                        p.loading
+                            ? SizedBox(width: 44, child: Spinner(color: c.ink))
+                            : IconTap(
+                                p.playing
+                                    ? CupertinoIcons.pause_fill
+                                    : CupertinoIcons.play_fill,
+                                label: p.playing ? 'Pause' : 'Play',
+                                size: 25,
+                                color: c.ink,
+                                onTap: p.toggle,
+                              ),
+                        SkipTap(p, back: false, color: c.ink),
+                      ],
+                    ),
                   ),
                 ),
-                child: Stack(
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 16),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: CoverView(
-                              p.cover,
-                              title: now.title,
-                              square: true,
-                              shadow: false,
-                              radius: 4,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  now.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: context.small.copyWith(
-                                    color: c.ink,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                _MiniLine(player: p, now: now, c: c),
-                              ],
-                            ),
-                          ),
-                          if (wide)
-                            IconTap(
-                              skipIcon(p.settings.back, back: true),
-                              label: 'Back ${p.settings.back} seconds',
-                              color: c.ink,
-                              onTap: () => p.skip(-p.settings.back),
-                            ),
-                          p.loading
-                              ? SizedBox(
-                                  width: 44,
-                                  child: Spinner(color: c.ink),
-                                )
-                              : IconTap(
-                                  p.playing
-                                      ? CupertinoIcons.pause_fill
-                                      : CupertinoIcons.play_fill,
-                                  label: p.playing ? 'Pause' : 'Play',
-                                  size: 26,
-                                  color: c.ink,
-                                  onTap: p.toggle,
-                                ),
-                          IconTap(
-                            skipIcon(p.settings.forward, back: false),
-                            label: 'Forward ${p.settings.forward} seconds',
-                            color: c.ink,
-                            onTap: () => p.skip(p.settings.forward),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: 2,
-                      child: ValueListenableBuilder(
-                        valueListenable: p.shown,
-                        builder: (context, at, _) => FractionallySizedBox(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: p.duration <= 0
-                              ? 0
-                              : (at / p.duration).clamp(0, 1),
-                          child: ColoredBox(color: c.ink),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
   }
 }
 
-class _MiniLine extends StatelessWidget {
-  const _MiniLine({required this.player, required this.now, required this.c});
+/// The title, and beneath it only what wants to be told.
+class _MiniLines extends StatelessWidget {
+  const _MiniLines({required this.player, required this.now, required this.c});
   final Player player;
   final Playing now;
   final PlayerColors c;
 
   @override
-  Widget build(BuildContext context) {
-    final style = context.note.copyWith(color: c.dim);
-    return ValueListenableBuilder(
-      valueListenable: player.skipped,
-      builder: (context, skip, _) => ValueListenableBuilder(
-        valueListenable: player.shown,
-        builder: (context, at, _) => Text(
-          player.problem ??
-              (skip != null
-                  ? 'Skipped ${clock(skip.length)} of ads'
-                  : player.duration <= 0
-                  ? now.author
-                  : player.chapter != null && !player.isPodcast
-                  ? player.chapter!.title
-                  : '${span((player.duration - at) / player.speed)} left'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: style,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([player.skipped, player.offered]),
+    builder: (context, _) {
+      final done = player.skipped.value, offer = player.offered.value;
+      final (news, act) = player.problem != null
+          ? (player.problem, null)
+          : offer != null
+          ? ('Skip ${offer.piece.a}, ${clock(offer.length)}', player.passOver)
+          : done != null
+          ? (
+              'Skipped ${done.piece.a}, ${clock(done.length)}. Hear it',
+              player.hearSkipped,
+            )
+          : (null, null);
+      final text = news == null
+          ? null
+          : Text(
+              news,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.note.copyWith(
+                color: act == null ? c.dim : c.ink,
+                fontWeight: act == null ? null : FontWeight.w600,
+              ),
+            );
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            now.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.small.copyWith(
+              color: c.ink,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          if (text != null) act == null ? text : Tap(onTap: act, child: text),
+        ],
+      );
+    },
+  );
 }
 
 /// How the player is painted, each shown as it will be.
