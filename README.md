@@ -1,5 +1,7 @@
 # Canto
 
+<img src="web/icons/Icon-512.png" alt="Two waves, one light and one dark, black where they meet" width="112">
+
 Books, audiobooks and podcasts in one quiet app for iPhone, iPad, Android, Mac
 and the browser. It looks and works like Apple's Books on iOS 15, and gets its
 books from your own [BookOrbit](https://github.com/bookorbit/bookorbit) and

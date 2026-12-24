@@ -1,13 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="1024" android:viewportHeight="1024">
-    <group android:pivotX="512" android:pivotY="512" android:scaleX="1.2" android:scaleY="1.2">
-        <path android:pathData="M157 338A37 37 0 0 1 231 338L231 668A37 37 0 0 1 157 668Z" android:fillColor="#FFFFFF" />
-        <path android:pathData="M263 307A37 37 0 0 1 337 307L337 637A37 37 0 0 1 263 637Z" android:fillColor="#FFFFFF" />
-        <path android:pathData="M369 330A37 37 0 0 1 443 330L443 660A37 37 0 0 1 369 660Z" android:fillColor="#FFFFFF" />
-        <path android:pathData="M475 397A37 37 0 0 1 549 397L549 727A37 37 0 0 1 475 727Z" android:fillColor="#FFFFFF" />
-        <path android:pathData="M581 330A37 37 0 0 1 655 330L655 660A37 37 0 0 1 581 660Z" android:fillColor="#FFFFFF" />
-        <path android:pathData="M687 307A37 37 0 0 1 761 307L761 637A37 37 0 0 1 687 637Z" android:fillColor="#FFFFFF" />
-        <path android:pathData="M793 338A37 37 0 0 1 867 338L867 668A37 37 0 0 1 793 668Z" android:fillColor="#FFFFFF" />
+    <group android:pivotX="512" android:pivotY="512" android:scaleX="0.92" android:scaleY="0.92" android:translateY="-70">
+        <path android:pathData="M0.0,538.7C71.7,473.4 143.4,409.6 215.0,409.6C368.6,409.6 522.2,716.8 675.8,716.8C791.9,716.8 907.9,566.5 1024.0,488.1V700a200,200 0 0 1 -200,200H200.0a200,200 0 0 1 -200,-200Z" android:fillColor="#FFFFFF" android:fillAlpha="0.6" />
+        <path android:pathData="M0.0,538.6C85.3,606.5 170.7,675.8 256.0,675.8C423.3,675.8 590.5,276.5 757.8,276.5C846.5,276.5 935.3,384.5 1024.0,488.1V700a200,200 0 0 1 -200,200H200.0a200,200 0 0 1 -200,-200Z" android:fillColor="#FFFFFF" android:fillAlpha="0.35" />
+        <path android:pathData="M0.0,538.6C85.3,606.5 170.7,675.8 256.0,675.8C316.8,675.8 377.5,623.1 438.3,556.0C517.5,635.1 596.6,716.8 675.8,716.8C791.9,716.8 907.9,566.5 1024.0,488.1V700a200,200 0 0 1 -200,200H200.0a200,200 0 0 1 -200,-200Z" android:fillColor="#FFFFFF" android:fillAlpha="1" />
     </group>
 </vector>
