@@ -454,7 +454,7 @@ class _Face extends StatelessWidget {
           on ? tab.open : tab.icon,
           size: size,
           color: color,
-          by: on ? .05 : .025,
+          by: on ? .032 : .014,
         ),
         SizedBox(height: gap),
         ExcludeSemantics(
@@ -468,8 +468,12 @@ class _Face extends StatelessWidget {
                 maxLines: 1,
                 style: context.note.copyWith(
                   fontSize: 10.5,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w600,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w500,
                   color: color,
+                  // There is nothing between this weight and the next.
+                  shadows: on || c.eink
+                      ? null
+                      : [Shadow(color: color, offset: const Offset(.14, 0))],
                 ),
               ),
             ),

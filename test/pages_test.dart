@@ -1,3 +1,6 @@
+import 'package:canto/ui/player.dart';
+import 'package:canto/ui/covers.dart';
+
 import 'dart:async';
 
 import 'package:canto/data/sections.dart';
@@ -62,6 +65,44 @@ void main() {
     await end(t);
   });
 
+  testWidgets('what to go on with, one card after the other', (t) async {
+    await start(t);
+    app.podcasts.queueAll(fresh.take(3).toList(), 'last');
+    await visit(t);
+    final lib = app.library, next = app.podcasts.upNext.first;
+    final heard = lib.sections.books(Section.listening, const Lens()).first;
+    final read = lib.sections.books(Section.reading, const Lens()).first;
+    final strip = find.byType(CardStrip).first;
+    Finder open(String title) => find
+        .descendant(of: strip, matching: find.bySemanticsLabel('Open $title'))
+        .hitTestable();
+    double left(String title) => t.getTopLeft(open(title)).dx;
+    // First the episode, with the edge of the next card beside it.
+    expect(left(next.title), 34);
+    await shoot(t, 'current-1');
+    // A flick goes one card on, and no further.
+    await t.fling(strip, const Offset(-60, 0), 900);
+    await settle(t, 12);
+    expect(left(heard.title), closeTo(34, .5));
+    await shoot(t, 'current-2');
+    await t.fling(strip, const Offset(-60, 0), 900);
+    await settle(t, 12);
+    expect(left(read.title), inInclusiveRange(34, 60));
+    await shoot(t, 'current-3');
+    // What is there has no card of its own below.
+    expect(find.bySemanticsLabel('Open ${read.title}'), findsOneWidget);
+    await t.fling(strip, const Offset(60, 0), 900);
+    await settle(t, 12);
+    await t.fling(strip, const Offset(60, 0), 900);
+    await settle(t, 12);
+    // Playing it opens the player.
+    await t.tap(find.text('Play').hitTestable().first);
+    await settle(t, 12);
+    expect(app.player.isNow(next.id), isTrue);
+    expect(find.byType(PlayerScreen), findsOneWidget);
+    await end(t);
+  });
+
   testWidgets('sections are chosen in the settings', (t) async {
     await start(t);
     await visit(t);
@@ -106,7 +147,7 @@ void main() {
     t.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
     await settle(t);
     double top(String name) => t.getTopLeft(find.text(name)).dy;
-    expect(top('Recently Added'), lessThan(top('Continue Reading')));
+    expect(top('Recently Added'), lessThan(top('Continue Listening')));
     expect(find.text('Up Next in Series'), findsNothing);
     await shoot(t, 'page-now-in-order');
 

@@ -12,7 +12,8 @@ under [AGPL-3.0-only](LICENSE).
 
 - **Everything your servers have.** Continue, up next in series, want to read,
   recently added, discover, read again and more, in **Reading Now**, **Books** and
-  **Audiobooks**. Choose what each page shows, and in which order, under
+  **Audiobooks**. **Reading Now** starts with the next episode, audiobook and book
+  to go on with. Choose what each page shows, and in which order, under
   **Settings, Sections**. Your smart scopes and playlists are there too. **Show
   All** has every book, sorted as you like, with a series as one if you want that.
   Look at all servers together, at one, or at one of its libraries.

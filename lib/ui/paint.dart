@@ -16,6 +16,7 @@ class PlayerColors {
     this.ink, {
     this.blurred = false,
     this.eink = false,
+    this.cover,
   });
   static const night = PlayerColors(Color(0xff000000), Color(0xffffffff));
   final Color ground;
@@ -26,6 +27,9 @@ class PlayerColors {
 
   /// E-ink has few greys, and shows the light ones as dots.
   final bool eink;
+
+  /// The colour of the cover itself, once it is known.
+  final Color? cover;
 
   Color get dim => blurred
       ? ink.withValues(alpha: .8)
@@ -49,16 +53,16 @@ class PlayerColors {
     const white = Color(0xffffffff), black = Color(0xff000000);
     switch (look) {
       case PlayerLook.match:
-        return PlayerColors(app.paper, app.ink);
+        return PlayerColors(app.paper, app.ink, cover: cover);
       case PlayerLook.white:
-        return const PlayerColors(white, black);
+        return PlayerColors(white, black, cover: cover);
       case PlayerLook.black:
-        return const PlayerColors(black, white);
+        return PlayerColors(black, white, cover: cover);
       case PlayerLook.cover:
         if (cover == null) return PlayerColors(app.paper, app.ink);
         // Not the very same colour, or nobody could tell where a cover ends.
         final ground = readable(cover, apart: 1.7);
-        return PlayerColors(ground, inkOn(ground));
+        return PlayerColors(ground, inkOn(ground), cover: cover);
       case PlayerLook.blurred:
         return PlayerColors(
           cover == null
@@ -66,6 +70,7 @@ class PlayerColors {
               : Color.lerp(cover, black, .62)!,
           white,
           blurred: true,
+          cover: cover,
         );
     }
   }
@@ -138,7 +143,7 @@ class _PlayerPaintState extends State<PlayerPaint> {
           duration: const Duration(milliseconds: 350),
           builder: (context, ground, _) => widget.builder(
             context,
-            PlayerColors(ground!, to.ink, blurred: to.blurred),
+            PlayerColors(ground!, to.ink, blurred: to.blurred, cover: to.cover),
           ),
         );
       },

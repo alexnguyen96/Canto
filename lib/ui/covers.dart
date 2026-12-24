@@ -507,9 +507,15 @@ class CardStrip extends StatelessWidget {
     required this.height,
     required this.count,
     required this.card,
+    this.step,
   });
   final double height;
   final int count;
+
+  /// From one card to the next, where only one is looked at at a time. The line
+  /// comes to rest at them.
+  final double? step;
+  static const gap = 14.0;
   final Widget Function(BuildContext context, int i) card;
 
   /// Room for the shadows, which the list would cut off.
@@ -522,13 +528,47 @@ class CardStrip extends StatelessWidget {
       (controller) => ListView.separated(
         controller: controller,
         scrollDirection: Axis.horizontal,
+        physics: step == null || context.isEink ? null : _Steps(step!),
         padding: const EdgeInsets.fromLTRB(20, _above, 20, _below),
         itemCount: count,
-        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        separatorBuilder: (_, _) => const SizedBox(width: gap),
         itemBuilder: card,
       ),
     ),
   );
+}
+
+/// One card further for every flick, as [PageScrollPhysics] does with pages.
+class _Steps extends ScrollPhysics {
+  const _Steps(this.step, {super.parent});
+  final double step;
+
+  @override
+  _Steps applyTo(ScrollPhysics? ancestor) =>
+      _Steps(step, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics at, double velocity) {
+    if (velocity <= 0 && at.pixels <= at.minScrollExtent ||
+        velocity >= 0 && at.pixels >= at.maxScrollExtent) {
+      return super.createBallisticSimulation(at, velocity);
+    }
+    final near = toleranceFor(at);
+    final by = velocity.abs() < near.velocity ? 0 : velocity.sign / 2;
+    final to = ((at.pixels / step + by).round() * step).clamp(
+      at.minScrollExtent,
+      at.maxScrollExtent,
+    );
+    return (to - at.pixels).abs() < near.distance
+        ? null
+        : ScrollSpringSimulation(
+            spring,
+            at.pixels,
+            to,
+            velocity,
+            tolerance: near,
+          );
+  }
 }
 
 /// A large card as under Top Picks in Books, with two lines at its foot.

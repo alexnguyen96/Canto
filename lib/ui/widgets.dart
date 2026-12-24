@@ -1185,7 +1185,11 @@ class CoverView extends StatelessWidget {
     this.snug = false,
     this.line,
     this.over,
+    this.glow,
   });
+
+  /// The colour of its shadow, which is larger and softer then.
+  final Color? glow;
 
   /// Where it lies when it does not have the shape of its place, unless it is
   /// [snug] and takes no more room than it needs.
@@ -1219,16 +1223,29 @@ class CoverView extends StatelessWidget {
     Widget framed(Widget child) => DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        boxShadow: shadow && !paper
-            ? const [
-                BoxShadow(
-                  color: Color(0x3d000000),
-                  blurRadius: 9,
-                  offset: Offset(0, 4),
-                ),
-                BoxShadow(color: Color(0x24000000), blurRadius: 1.5),
-              ]
-            : null,
+        boxShadow: paper || !shadow
+            ? null
+            : [
+                if (glow case final glow?) ...[
+                  BoxShadow(
+                    color: glow.withValues(alpha: .6),
+                    blurRadius: 32,
+                    offset: const Offset(0, 14),
+                  ),
+                  BoxShadow(
+                    color: glow.withValues(alpha: .45),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ] else ...const [
+                  BoxShadow(
+                    color: Color(0x3d000000),
+                    blurRadius: 9,
+                    offset: Offset(0, 4),
+                  ),
+                  BoxShadow(color: Color(0x24000000), blurRadius: 1.5),
+                ],
+              ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),

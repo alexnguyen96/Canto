@@ -239,7 +239,9 @@ class _FaceState extends State<_Face> {
 
   int get _passed {
     final page = _page.currentContext?.findRenderObject();
-    if (page == null || !_scroll!.hasClients) return 0;
+    // Not laid out yet, as when the chapters have just come, all of them seem
+    // to lie at the top.
+    if (page == null || !_scroll!.hasClients || _scroll!.offset <= 0) return 0;
     final edge = _scroll!.offset + _Top.height;
     return _parts.where((part) {
       final box = part.currentContext?.findRenderObject();
@@ -693,6 +695,11 @@ class _Art extends StatelessWidget {
     // It may have the colour of what it lies on.
     line: c.ink.withValues(alpha: c.eink ? 1 : .22 * t),
     before: MiniPlayer.cover,
+    // A little darker than the cover, or a white one had none.
+    glow: switch (c.cover) {
+      final color? => Color.lerp(color, const Color(0xff000000), .15),
+      _ => null,
+    },
   );
 }
 

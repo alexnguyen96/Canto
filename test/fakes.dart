@@ -109,6 +109,9 @@ class FakeNet {
   final _routes = <(String, RegExp, Answer)>[];
   bool offline = false;
 
+  /// No answer comes before this has.
+  Future<void>? slow;
+
   /// How many of the next requests meet a connection that has died.
   int drops = 0;
 
@@ -117,6 +120,7 @@ class FakeNet {
 
   late final client = MockClient((r) async {
     requests.add(r);
+    if (slow case final wait?) await wait;
     if (offline) throw http.ClientException('offline');
     if (drops > 0) {
       drops--;

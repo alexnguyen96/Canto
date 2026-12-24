@@ -4,6 +4,7 @@ import 'package:canto/core/models.dart';
 import 'package:canto/data/downloads.dart';
 import 'package:canto/data/settings.dart';
 import 'package:canto/podcasts/models.dart';
+import 'package:canto/ui/book_views.dart';
 import 'package:canto/ui/chapters.dart';
 import 'package:canto/ui/episodes.dart';
 import 'package:canto/ui/library_page.dart';
@@ -169,6 +170,29 @@ void main() {
     await t.fling(mini, const Offset(0, -60), 1200);
     await settle(t, 10);
     expect(top(), closeTo(open, .5));
+    await end(t);
+  });
+
+  testWidgets('no bar at the top until the page is scrolled', (t) async {
+    await start(t);
+    await visit(t);
+    // The player is there before the chapters are.
+    final answer = Completer<void>();
+    net.slow = answer.future;
+    unawaited(listen(t.element(find.byType(ReadingNow)), bookOf('li1')));
+    await settle(t, 10);
+    expect(find.byType(PlayerScreen), findsOneWidget);
+    expect(app.player.chapters, isEmpty);
+    answer.complete();
+    final bar = find.bySemanticsLabel('Back to the player');
+    var chapters = 0;
+    for (var i = 0; i < 60; i++) {
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(bar, findsNothing, reason: 'step $i, $chapters chapters');
+      chapters = app.player.chapters.length;
+    }
+    expect(chapters, greaterThan(1));
     await end(t);
   });
 

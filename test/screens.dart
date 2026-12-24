@@ -20,6 +20,7 @@ final _out = Platform.environment['SCREENS'];
 const phone = Size(390, 844), small = Size(320, 568), mac = Size(1180, 780);
 
 /// The app of the test that runs, and what plays its sounds.
+late FakeNet net;
 late Services app;
 late FakeEngine engine;
 
@@ -59,7 +60,7 @@ Future<void> start(WidgetTester t, {Size size = phone}) async {
         ? const FakeViewPadding(top: 94, bottom: 68)
         : FakeViewPadding.zero;
   addTearDown(t.view.reset);
-  final net = FakeNet();
+  net = FakeNet();
   addAudiobookshelf(net);
   addPodcasts(net);
   engine = FakeEngine();
