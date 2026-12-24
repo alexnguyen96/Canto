@@ -232,6 +232,14 @@ class Settings extends ChangeNotifier {
   bool get secondCopy => _get('secondCopy', true);
   set secondCopy(bool v) => _set('secondCopy', v);
 
+  /// A tap in Up Next plays the episode instead of showing what it is about.
+  bool get tapPlays => _get('tapPlays', false);
+  set tapPlays(bool v) => _set('tapPlays', v);
+
+  /// Any of Up Next follows; their order stays as it is.
+  bool get shuffles => _get('shuffles', false);
+  set shuffles(bool v) => _set('shuffles', v);
+
   /// How many of Up Next are kept offline.
   int get keepUpNext => _get('keepUpNext', 0);
   set keepUpNext(int v) => _set('keepUpNext', v);

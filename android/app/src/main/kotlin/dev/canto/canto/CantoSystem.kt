@@ -11,9 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
-import android.media.MediaRouter2
 import android.os.Build
-import android.provider.Settings
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -80,10 +78,6 @@ class CantoSystem :
                 val most = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 val to = ((call.arguments as Double) * most).roundToInt()
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, to, 0)
-                result.success(null)
-            }
-            "outputs" -> {
-                showOutputs()
                 result.success(null)
             }
             else -> result.notImplemented()
@@ -167,33 +161,6 @@ class CantoSystem :
         }
         intent.removeExtra(OPEN)
         return true
-    }
-
-    // Speakers and headphones
-
-    private fun showOutputs() {
-        if (Build.VERSION.SDK_INT >= 34 &&
-            MediaRouter2.getInstance(context).showSystemOutputSwitcher()
-        ) {
-            return
-        }
-        if (Build.VERSION.SDK_INT >= 30) {
-            // What the media controls of Android 11 to 13 send.
-            context.sendBroadcast(
-                Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
-                    .setPackage("com.android.systemui")
-                    .putExtra("package_name", context.packageName)
-            )
-            if (Build.VERSION.SDK_INT >= 31) return
-        }
-        val activity = binding?.activity ?: return
-        val panel = Intent("com.android.settings.panel.action.MEDIA_OUTPUT")
-            .putExtra("com.android.settings.panel.extra.PACKAGE_NAME", context.packageName)
-        try {
-            activity.startActivity(panel)
-        } catch (_: Exception) {
-            activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-        }
     }
 
     // The screen comes and goes while the engine stays.

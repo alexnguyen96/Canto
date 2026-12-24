@@ -95,11 +95,29 @@ List<MenuItem> lineMenu(BuildContext context, {Selection? selection}) {
       'Newest First',
       () => pods.setLine(by((a, b) => b.published.compareTo(a.published))),
       icon: CupertinoIcons.arrow_up_arrow_down,
+      apart: selection != null,
     ),
     MenuItem(
       'Oldest First',
       () => pods.setLine(by((a, b) => a.published.compareTo(b.published))),
       icon: CupertinoIcons.arrow_up_arrow_down,
+    ),
+    MenuItem(
+      'Shortest First',
+      () => pods.setLine(by((a, b) => a.duration.compareTo(b.duration))),
+      icon: CupertinoIcons.arrow_up_arrow_down,
+    ),
+    MenuItem(
+      'Longest First',
+      () => pods.setLine(by((a, b) => b.duration.compareTo(a.duration))),
+      icon: CupertinoIcons.arrow_up_arrow_down,
+    ),
+    MenuItem(
+      'Shuffle',
+      () => app.settings.shuffles = !app.settings.shuffles,
+      icon: CupertinoIcons.shuffle,
+      checked: app.settings.shuffles,
+      apart: true,
     ),
     MenuItem(
       'Download All',

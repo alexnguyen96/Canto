@@ -63,5 +63,5 @@ Source Serif 4 by Adobe and Inter by the Inter Project Authors are in
 
 ## Names
 
-Books, AirPlay, Audiobookshelf, BookOrbit and Pocket Casts belong to their
-owners. None of them made, checked or supports Canto.
+Books, Audiobookshelf, BookOrbit and Pocket Casts belong to their owners. None
+of them made, checked or supports Canto.

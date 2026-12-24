@@ -122,10 +122,28 @@ class Palette {
   BoxBorder? get edge => eink ? Border.all(color: ink) : null;
 
   static Palette of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<Tinted>()?.palette ??
       _for(CupertinoTheme.brightnessOf(context), context.isEink);
 
   static Palette _for(Brightness b, bool eink) =>
       b == Brightness.dark ? (eink ? night16 : night) : (eink ? ink16 : light);
+}
+
+/// Colours of its own for what is shared with other places.
+class Tinted extends InheritedWidget {
+  Tinted(this.palette, {super.key, required Widget child})
+    : super(
+        child: CupertinoTheme(
+          data: themeOf(
+            palette.dark ? Brightness.dark : Brightness.light,
+            eink: palette.eink,
+          ),
+          child: child,
+        ),
+      );
+  final Palette palette;
+  @override
+  bool updateShouldNotify(Tinted oldWidget) => palette != oldWidget.palette;
 }
 
 /// Tells everything below that it is drawn on an e-ink screen.

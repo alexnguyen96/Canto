@@ -1450,7 +1450,7 @@ class PillButton extends StatelessWidget {
       child: Container(
         height: 46,
         width: wide ? double.infinity : null,
-        padding: const EdgeInsets.symmetric(horizontal: 22),
+        padding: EdgeInsets.symmetric(horizontal: wide ? 8 : 22),
         decoration: BoxDecoration(
           color: onTap == null && !busy
               ? c.fill

@@ -495,7 +495,21 @@ class _PlayingPage extends StatelessWidget {
           ),
         ),
         Group(
+          title: 'Up Next',
           children: [
+            SwitchRow(
+              'Play Up Next on Tap',
+              s.tapPlays,
+              (v) => s.tapPlays = v,
+              about:
+                  'Off, a tap shows the episode and what can be done with it',
+            ),
+            SwitchRow(
+              'Shuffle',
+              s.shuffles,
+              (v) => s.shuffles = v,
+              about: 'Any of them follows. Their order stays as it is',
+            ),
             SwitchRow(
               'Go On with the List',
               s.autoplay,
@@ -504,6 +518,10 @@ class _PlayingPage extends StatelessWidget {
                   'Plays the next one where you started, once Up Next is '
                   'empty',
             ),
+          ],
+        ),
+        Group(
+          children: [
             SwitchRow(
               'Rewind after a Pause',
               s.rewinds,

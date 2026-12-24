@@ -1,4 +1,4 @@
-import AVKit
+import AVFoundation
 import BackgroundTasks
 import Flutter
 import MediaPlayer
@@ -90,9 +90,6 @@ private final class CantoSystem: NSObject, UNUserNotificationCenterDelegate {
     case "showsVolume":
       sound.shows(call.arguments as? Bool ?? false)
       result(nil)
-    case "outputs":
-      sound.choose(at: call.arguments as? [Double])
-      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -169,12 +166,10 @@ private final class CantoSystem: NSObject, UNUserNotificationCenterDelegate {
   }
 }
 
-/// The iPhone's volume and its list of speakers. Only views of the system can
-/// change the one and open the other. They stay out of sight here: Canto draws
-/// its own slider and button, and presses theirs.
+/// The iPhone's volume. Only a view of the system can change it. It stays out of
+/// sight here: Canto draws its own slider, and moves theirs.
 private final class Sound {
   private let volume = MPVolumeView(frame: CGRect(x: -400, y: -400, width: 200, height: 40))
-  private let outputs = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
   private var watching: NSKeyValueObservation?
 
   var level: Double { Double(AVAudioSession.sharedInstance().outputVolume) }
@@ -201,18 +196,5 @@ private final class Sound {
   func set(_ level: Double) {
     if volume.superview == nil { shows(true) }
     for case let slider as UISlider in volume.subviews { slider.value = Float(level) }
-  }
-
-  func choose(at place: [Double]?) {
-    guard let window else { return }
-    outputs.prioritizesVideoDevices = false
-    outputs.alpha = 0.02
-    outputs.center =
-      place.map { CGPoint(x: $0[0], y: $0[1]) }
-      ?? CGPoint(x: window.bounds.midX, y: window.bounds.maxY - 60)
-    window.addSubview(outputs)
-    for case let button as UIButton in outputs.subviews {
-      button.sendActions(for: .touchUpInside)
-    }
   }
 }

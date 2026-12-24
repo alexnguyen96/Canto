@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
@@ -21,14 +20,13 @@ import 'home.dart';
 import 'library_page.dart' show ShelfPage;
 import 'paint.dart';
 import 'player_sheets.dart';
+import 'episode_lists.dart' show lineMenu;
 import 'episodes.dart';
 import 'podcast_pages.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 part 'player_bar.dart';
-
-bool get _onIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
 Future<void> openPlayer(BuildContext context) {
   final window = MediaQuery.sizeOf(
@@ -163,6 +161,7 @@ class _Face extends StatefulWidget {
 }
 
 class _FaceState extends State<_Face> {
+  final _selection = Selection();
   SheetScroll? _scroll;
   double _tall = 0;
 
@@ -173,8 +172,20 @@ class _FaceState extends State<_Face> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // What is picked from should be in sight.
+    _selection.addListener(() {
+      if (_selection.on && _scroll!.offset < _tall - _Top.height) {
+        _go(_tall - _Top.height);
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _scroll?.dispose();
+    _selection.dispose();
     super.dispose();
   }
 
@@ -212,7 +223,9 @@ class _FaceState extends State<_Face> {
       final low = box.maxHeight < 620;
       final lying = box.maxHeight < 440 && box.maxWidth > 520;
       final more = p.chapters.length > 1;
-      final next = more || !p.isPodcast ? const <Episode>[] : _next(app);
+      final next = more || !p.isPodcast
+          ? const <Episode>[]
+          : NextSliver.lineOf(app.podcasts, p);
       // The top of the list looks out, and tells that there is one.
       final peek = lying ? 0.0 : (low ? 34.0 : 44.0);
       _tall = box.maxHeight - peek;
@@ -274,9 +287,23 @@ class _FaceState extends State<_Face> {
                                 more
                                     ? '${p.chapterIndex + 1} of '
                                           '${p.chapters.length}'
-                                    : '${next.length}',
+                                    : box.maxWidth < 360
+                                    ? plural(next.length, 'episode')
+                                    : linesOf(app.podcasts, next),
                                 style: context.small.copyWith(color: c.dim),
                               ),
+                            if (next.isNotEmpty) ...[
+                              const SizedBox(width: 4),
+                              // Its dots end where the lines above do.
+                              Transform.translate(
+                                offset: const Offset(8, 0),
+                                child: MoreButton(
+                                  color: c.ink,
+                                  items: () =>
+                                      lineMenu(context, selection: _selection),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -301,12 +328,8 @@ class _FaceState extends State<_Face> {
               else if (next.isEmpty)
                 words('Episodes you add play after this one.')
               else ...[
-                SliverList.builder(
-                  itemCount: next.length,
-                  itemBuilder: (context, i) =>
-                      NextRow(p, c, next[i], side: side),
-                ),
-                const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
+                NextSliver(p, c, selection: _selection, side: side),
+                const SliverPadding(padding: EdgeInsets.only(bottom: 120)),
               ],
             ],
           ),
@@ -335,16 +358,17 @@ class _FaceState extends State<_Face> {
               ),
             ),
           ),
+          if (next.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: NextBar(_selection, next, c),
+            ),
         ],
       );
     },
   );
-
-  /// What waits behind what plays.
-  List<Episode> _next(Services app) => [
-    for (final e in app.podcasts.upNext)
-      if (!widget.player.isNow(e.id)) e,
-  ];
 
   Widget _first(BoxConstraints box, double side, VoidCallback? toChapters) =>
       _First(
@@ -493,24 +517,8 @@ class _Extras extends StatelessWidget {
           ),
         ];
       case PlayingEpisode(:final episode):
-        final starred = app.podcasts.state(episode.id).starred;
         final shares = _shares(context, player, episode);
         return [
-          _Tile(
-            c,
-            starred ? CupertinoIcons.star_fill : CupertinoIcons.star,
-            starred ? 'Starred' : 'Star',
-            (_) => app.podcasts.star(episode, !starred),
-            label: starred ? 'Remove Star' : null,
-            on: starred,
-          ),
-          _download(
-            app,
-            'episode:${episode.id}',
-            fetch: () => fetchEpisode(context, episode),
-            kept: () => showSheet<void>(context, (_) => AdSheet(episode)),
-            checks: app.podcasts.steps[episode.id] != null,
-          ),
           if (shares.isNotEmpty)
             _Tile(
               c,
@@ -520,6 +528,14 @@ class _Extras extends StatelessWidget {
                   ? shares.single.onTap()
                   : showMenuAt(context, shares),
             ),
+          // At the right, where the thumb is.
+          _download(
+            app,
+            'episode:${episode.id}',
+            fetch: () => fetchEpisode(context, episode),
+            kept: () => showSheet<void>(context, (_) => AdSheet(episode)),
+            checks: app.podcasts.steps[episode.id] != null,
+          ),
         ];
     }
   }
@@ -1150,14 +1166,8 @@ class _Title extends StatelessWidget {
           close,
         ];
       case PlayingEpisode(:final episode):
-        final starred = app.podcasts.state(episode.id).starred;
         return [
           if (all) ...[
-            MenuItem(
-              starred ? 'Remove Star' : 'Star',
-              () => app.podcasts.star(episode, !starred),
-              icon: starred ? CupertinoIcons.star_slash : CupertinoIcons.star,
-            ),
             if (!app.downloads.has('episode:${episode.id}'))
               MenuItem(
                 'Download to Skip Ads',
@@ -1420,7 +1430,7 @@ class _Tools extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = player, device = App.of(context).device;
+    final p = player;
     Widget tool(Widget child) => Expanded(child: Center(child: child));
     return SizedBox(
       height: 48,
@@ -1428,39 +1438,8 @@ class _Tools extends StatelessWidget {
         children: [
           tool(_SpeedTap(player: p, c: c)),
           tool(_SleepTap(player: p, c: c)),
-          if (device.listsOutputs)
-            tool(
-              Builder(
-                builder: (context) {
-                  void choose() {
-                    final box = context.findRenderObject()! as RenderBox;
-                    unawaited(
-                      device.chooseOutput(
-                        box.localToGlobal(box.size.center(Offset.zero)),
-                      ),
-                    );
-                  }
-
-                  const label = 'Speakers and headphones';
-                  return _onIos
-                      ? Tap(
-                          label: label,
-                          minSize: 44,
-                          onTap: choose,
-                          child: CustomPaint(
-                            size: const Size.square(24),
-                            painter: _AirPlay(c.ink),
-                          ),
-                        )
-                      : IconTap(
-                          CupertinoIcons.hifispeaker,
-                          label: label,
-                          color: c.ink,
-                          onTap: choose,
-                        );
-                },
-              ),
-            ),
+          if (p.now case PlayingEpisode(:final episode))
+            tool(_StarTap(episode, c)),
           if (list)
             tool(
               IconTap(
@@ -1478,41 +1457,22 @@ class _Tools extends StatelessWidget {
   }
 }
 
-/// AirPlay's sign for sound, which the icons here do not have.
-class _AirPlay extends CustomPainter {
-  const _AirPlay(this.ink);
-  final Color ink;
+class _StarTap extends StatelessWidget {
+  const _StarTap(this.episode, this.c);
+  final Episode episode;
+  final PlayerColors c;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, middle = Offset(w / 2, w * .47);
-    final line = Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = w * .07;
-    // Rings that are open at the bottom.
-    for (final r in [.43, .29, .15]) {
-      canvas.drawArc(
-        Rect.fromCircle(center: middle, radius: w * r),
-        math.pi * .76,
-        math.pi * 1.48,
-        false,
-        line,
-      );
-    }
-    canvas.drawPath(
-      Path()
-        ..moveTo(w * .5, w * .52)
-        ..lineTo(w * .74, w * .9)
-        ..lineTo(w * .26, w * .9)
-        ..close(),
-      Paint()..color = ink,
+  Widget build(BuildContext context) {
+    final pods = App.of(context).podcasts;
+    final on = pods.state(episode.id).starred;
+    return IconTap(
+      on ? CupertinoIcons.star_fill : CupertinoIcons.star,
+      label: on ? 'Remove Star' : 'Star',
+      color: c.ink,
+      onTap: () => pods.star(episode, !on),
     );
   }
-
-  @override
-  bool shouldRepaint(_AirPlay old) => old.ink != ink;
 }
 
 class _SleepTap extends StatelessWidget {

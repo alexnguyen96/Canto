@@ -214,6 +214,31 @@ void main() {
       expect(told, ['One 0']);
       expect(pods.badge(s), 4);
     });
+    test('go to either end of the line, and any may follow', () async {
+      final (app, _, _) = await _following({
+        'One': [1, 2, 3, 4],
+      });
+      final pods = app.podcasts;
+      final list = pods.pageNow(pods.shows.single.id)!.episodes;
+      List<int> line() => [for (final e in pods.upNext) list.indexOf(e)];
+      pods.setLine(list);
+      pods.toEnd([list[3], list[1]], top: true);
+      expect(line(), [1, 3, 0, 2], reason: 'in the order they had');
+      pods.nowPlaying = list[1].id;
+      pods.toEnd([list[2]], top: true);
+      expect(line(), [1, 2, 3, 0], reason: 'behind what plays');
+      pods.toEnd([list[1], list[2]], top: false);
+      expect(line(), [1, 3, 0, 2], reason: 'what plays stays');
+      expect(pods.nextAfter(list[1]), list[3]);
+      app.settings.shuffles = true;
+      final some = {
+        for (var i = 0; i < 200; i++) list.indexOf(pods.nextAfter(list[1])!),
+      };
+      expect(some, {3, 0, 2});
+      expect(line(), [1, 3, 0, 2], reason: 'the order stays');
+      pods.clearLine();
+      expect(pods.nextAfter(list[1]), isNull);
+    });
     test('come from the page when nothing changed', () async {
       final (app, net, _) = await _following({
         'One': [1],

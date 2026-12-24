@@ -98,12 +98,5 @@ class _NativeDevice extends Device {
   }
 
   @override
-  bool get listsOutputs => _phone;
-
-  @override
-  Future<void> chooseOutput([Offset? at]) =>
-      _call('outputs', at == null ? null : [at.dx, at.dy]);
-
-  @override
   Future<void> done() => _call('done');
 }

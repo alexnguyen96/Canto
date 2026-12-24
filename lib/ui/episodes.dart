@@ -29,6 +29,18 @@ String episodeLine(Podcasts pods, Episode e) {
   ].join(', ');
 }
 
+/// `Downloading, 40%`, or what is being done with its file or went wrong. Null
+/// when there is nothing to tell.
+String? fetching(Services app, Episode e) {
+  final key = 'episode:${e.id}', on = app.downloads.progress(key);
+  return app.podcasts.steps[e.id] ??
+      (on == null
+          ? app.downloads.problem(key)
+          : on == 0
+          ? 'Waiting to download'
+          : 'Downloading, ${(on * 100).round()}%');
+}
+
 /// `12 episodes, 5 hr 3 min left`.
 String linesOf(Podcasts pods, List<Episode> list) {
   final left = list.fold(0.0, (n, e) {
@@ -127,20 +139,34 @@ List<MenuItem> episodeMenu(
   final show = pods.show(e.show);
   final address = addressOf(pods, e);
   return [
-    MenuItem('Play Next', () {
-      pods.queue(e, 'next');
-      say(context, 'Plays next');
-    }, icon: CupertinoIcons.text_insert),
-    queued
-        ? MenuItem(
-            'Remove from Up Next',
-            () => pods.unqueue(e),
-            icon: CupertinoIcons.minus_circle,
-          )
-        : MenuItem('Play Last', () {
-            pods.queue(e, 'last');
-            say(context, 'Added to Up Next');
-          }, icon: CupertinoIcons.text_append),
+    if (app.player.isNow(e.id)) ...[
+      // It has the first place, and keeps it.
+    ] else if (queued) ...[
+      MenuItem(
+        'Move to Top',
+        () => pods.toEnd([e], top: true),
+        icon: CupertinoIcons.arrow_up_to_line,
+      ),
+      MenuItem(
+        'Move to Bottom',
+        () => pods.toEnd([e], top: false),
+        icon: CupertinoIcons.arrow_down_to_line,
+      ),
+      MenuItem(
+        'Remove from Up Next',
+        () => pods.unqueue(e),
+        icon: CupertinoIcons.minus_circle,
+      ),
+    ] else ...[
+      MenuItem('Play Next', () {
+        pods.queue(e, 'next');
+        say(context, 'Plays next');
+      }, icon: CupertinoIcons.text_insert),
+      MenuItem('Play Last', () {
+        pods.queue(e, 'last');
+        say(context, 'Added to Up Next');
+      }, icon: CupertinoIcons.text_append),
+    ],
     MenuItem(
       s.starred ? 'Remove Star' : 'Star',
       () => pods.star(e, !s.starred),
@@ -164,7 +190,7 @@ List<MenuItem> episodeMenu(
     if (show != null && show.id != PocketCasts.filesShow)
       MenuItem(
         'Go to Show',
-        () => Home.open(ShowScreen(show)),
+        () => Home.openOver(ShowScreen(show)),
         icon: CupertinoIcons.antenna_radiowaves_left_right,
         apart: true,
       ),
@@ -266,6 +292,7 @@ class SelectionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = App.of(context), pods = app.podcasts, c = context.colors;
     final some = selection.of(list);
+    final queued = some.isNotEmpty && some.every((e) => pods.isQueued(e.id));
     void act(VoidCallback what) {
       what();
       selection.stop();
@@ -324,16 +351,34 @@ class SelectionBar extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              button(
-                CupertinoIcons.text_insert,
-                'Play next',
-                () => pods.queueAll(some, 'next'),
-              ),
-              button(
-                CupertinoIcons.text_append,
-                'Play last',
-                () => pods.queueAll(some, 'last'),
-              ),
+              if (queued) ...[
+                button(
+                  CupertinoIcons.arrow_up_to_line,
+                  'Move to top',
+                  () => pods.toEnd(some, top: true),
+                ),
+                button(
+                  CupertinoIcons.arrow_down_to_line,
+                  'Move to bottom',
+                  () => pods.toEnd(some, top: false),
+                ),
+                button(
+                  CupertinoIcons.minus_circle,
+                  'Remove from Up Next',
+                  () => some.forEach(pods.unqueue),
+                ),
+              ] else ...[
+                button(
+                  CupertinoIcons.text_insert,
+                  'Play next',
+                  () => pods.queueAll(some, 'next'),
+                ),
+                button(
+                  CupertinoIcons.text_append,
+                  'Play last',
+                  () => pods.queueAll(some, 'last'),
+                ),
+              ],
               button(
                 CupertinoIcons.cloud_download,
                 'Download',
@@ -346,13 +391,14 @@ class SelectionBar extends StatelessWidget {
                   some.any((e) => !pods.state(e.id).played),
                 );
               }),
-              button(CupertinoIcons.archivebox, 'Archive', () {
-                archive(
-                  context,
-                  some,
-                  some.any((e) => !pods.state(e.id).archived),
-                );
-              }),
+              if (!queued)
+                button(CupertinoIcons.archivebox, 'Archive', () {
+                  archive(
+                    context,
+                    some,
+                    some.any((e) => !pods.state(e.id).archived),
+                  );
+                }),
               Builder(
                 builder: (context) => IconTap(
                   CupertinoIcons.ellipsis_circle,
@@ -384,7 +430,13 @@ class SelectionBar extends StatelessWidget {
         () => act(() => pods.starAll(some, star)),
         icon: star ? CupertinoIcons.star : CupertinoIcons.star_slash,
       ),
-      if (some.any((e) => pods.isQueued(e.id)))
+      if (some.every((e) => pods.isQueued(e.id)))
+        MenuItem(
+          'Archive',
+          () => act(() => archive(context, some, true)),
+          icon: CupertinoIcons.archivebox,
+        )
+      else if (some.any((e) => pods.isQueued(e.id)))
         MenuItem(
           'Remove from Up Next',
           () => act(() => some.forEach(pods.unqueue)),
@@ -484,11 +536,14 @@ class EpisodeTile extends StatelessWidget {
     final tile = Tap(
       onTap: picking
           ? () => selection!.toggle(e)
-          : () => push(context, EpisodePage(e, from: from)),
+          : () => handle != null && App.of(context).settings.tapPlays
+                ? unawaited(App.of(context).player.playEpisode(e))
+                : unawaited(push(context, EpisodePage(e, from: from))),
       onLongPress: picking ? null : () => showMenuAt(context, _menu(context)),
       child: _face(context, picking),
     );
     if (picking) return tile;
+    if (handle != null) return LineSwipe(e, child: tile);
     final queued = pods.isQueued(e.id);
     return Swipe(
       right: queued
@@ -537,18 +592,10 @@ class EpisodeTile extends StatelessWidget {
     final e = episode, s = pods.state(e.id), c = context.colors;
     final show = pods.show(e.show);
     final key = 'episode:${e.id}';
-    final on = app.downloads.progress(key);
-    final step = pods.steps[e.id];
     final report = pods.report(e.id);
     final line = under ?? episodeLine(pods, e);
     final spent = s.played || s.archived;
-    final state =
-        step ??
-        (on != null
-            ? on == 0
-                  ? 'Waiting to download'
-                  : 'Downloading, ${(on * 100).round()}%'
-            : app.downloads.problem(key) ?? (art ? line : report?.summary));
+    final state = fetching(app, e) ?? (art ? line : report?.summary);
     final signs = [
       if (s.starred) CupertinoIcons.star_fill,
       if (app.downloads.has(key)) CupertinoIcons.arrow_down_circle_fill,
@@ -639,6 +686,41 @@ class EpisodeTile extends StatelessWidget {
           ?handle,
         ],
       ),
+    );
+  }
+}
+
+/// A row of Up Next: to the right it goes to the top, or further to the bottom,
+/// and to the left out of the line.
+class LineSwipe extends StatelessWidget {
+  const LineSwipe(this.episode, {super.key, required this.child});
+  final Episode episode;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final pods = App.of(context).podcasts;
+    return Swipe(
+      right: [
+        SwipeAction(
+          CupertinoIcons.arrow_up_to_line,
+          'Move to top',
+          () => pods.toEnd([episode], top: true),
+        ),
+        SwipeAction(
+          CupertinoIcons.arrow_down_to_line,
+          'Move to bottom',
+          () => pods.toEnd([episode], top: false),
+        ),
+      ],
+      left: [
+        SwipeAction(
+          CupertinoIcons.minus_circle,
+          'Remove from Up Next',
+          () => pods.unqueue(episode),
+        ),
+      ],
+      child: child,
     );
   }
 }

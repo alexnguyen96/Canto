@@ -13,6 +13,7 @@ import '../podcasts/podcasts.dart';
 import 'eink.dart';
 import 'book_page.dart' show LongText;
 import 'episodes.dart';
+import 'home.dart';
 import 'show_settings.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -792,17 +793,88 @@ class _RateSheetState extends State<RateSheet> {
 }
 
 /// An episode with its notes.
-class EpisodePage extends StatefulWidget {
+class EpisodePage extends StatelessWidget {
   const EpisodePage(this.episode, {super.key, this.from});
   final Episode episode;
 
   /// The list to go on with, see Podcasts.listOf.
   final String? from;
+
   @override
-  State<EpisodePage> createState() => _EpisodePageState();
+  Widget build(BuildContext context) => CupertinoPageScaffold(
+    navigationBar: CupertinoNavigationBar(
+      previousPageTitle: 'Back',
+      automaticBackgroundVisibility: true,
+      transitionBetweenRoutes: false,
+      backgroundColor: context.colors.paper.withValues(alpha: .9),
+      border: null,
+      trailing: MoreButton(
+        round: true,
+        items: () => episodeMenu(context, episode),
+      ),
+    ),
+    child: Builder(
+      builder: (context) => _EpisodeBody(
+        episode,
+        from: from,
+        primary: onDesk ? true : null,
+        padding: EdgeInsets.fromLTRB(
+          20 + gutterOf(context, most: 800),
+          MediaQuery.paddingOf(context).top + 58,
+          20 + gutterOf(context, most: 800),
+          MediaQuery.paddingOf(context).bottom + 32,
+        ),
+      ),
+    ),
+  );
 }
 
-class _EpisodePageState extends State<EpisodePage> {
+/// The same on a sheet, for the lists inside the player.
+Future<void> showEpisode(BuildContext context, Episode e) => showSheet<void>(
+  context,
+  (context) => Column(
+    children: [
+      SheetBar(
+        'Episode',
+        leading: MoreButton(round: true, items: () => episodeMenu(context, e)),
+      ),
+      Expanded(
+        child: _EpisodeBody(
+          e,
+          onSheet: true,
+          padding: EdgeInsets.fromLTRB(
+            20,
+            8,
+            20,
+            MediaQuery.paddingOf(context).bottom + 32,
+          ),
+        ),
+      ),
+    ],
+  ),
+);
+
+/// What an episode is about, and what can be done with it.
+class _EpisodeBody extends StatefulWidget {
+  const _EpisodeBody(
+    this.episode, {
+    this.from,
+    this.onSheet = false,
+    this.primary,
+    required this.padding,
+  });
+  final Episode episode;
+  final String? from;
+
+  /// It lies on top of the player.
+  final bool onSheet;
+  final bool? primary;
+  final EdgeInsets padding;
+  @override
+  State<_EpisodeBody> createState() => _EpisodeBodyState();
+}
+
+class _EpisodeBodyState extends State<_EpisodeBody> {
   late Episode _e = widget.episode;
   bool _asked = false, _ready = false;
 
@@ -835,6 +907,7 @@ class _EpisodePageState extends State<EpisodePage> {
         final kept = app.downloads.has(key), on = app.downloads.progress(key);
         final report = pods.report(_e.id), step = pods.steps[_e.id];
         final notes = plain(_e.notes);
+        final skips = app.settings.findsAds || app.settings.findsSponsors;
         final facts = [
           episodeLine(pods, _e),
           if (_e.season > 0 && _e.number > 0)
@@ -843,205 +916,300 @@ class _EpisodePageState extends State<EpisodePage> {
             'Episode ${_e.number}',
           if (_e.size > 0) bytes(_e.size),
         ];
-        return CupertinoPageScaffold(
-          navigationBar: CupertinoNavigationBar(
-            previousPageTitle: 'Back',
-            automaticBackgroundVisibility: true,
-            transitionBetweenRoutes: false,
-            backgroundColor: c.paper.withValues(alpha: .9),
-            border: null,
-            trailing: MoreButton(
-              round: true,
-              items: () => episodeMenu(context, _e),
-            ),
-          ),
-          child: ListView(
-            primary: onDesk ? true : null,
-            padding: EdgeInsets.fromLTRB(
-              20 + gutterOf(context, most: 800),
-              MediaQuery.paddingOf(context).top + 58,
-              20 + gutterOf(context, most: 800),
-              MediaQuery.paddingOf(context).bottom + 32,
-            ),
-            children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 92,
-                    height: 92,
-                    child: CoverView(
-                      pods.art(show, _e),
-                      title: show?.title ?? _e.title,
-                      square: true,
-                      radius: 6,
-                    ),
+        return ListView(
+          primary: widget.primary,
+          padding: widget.padding,
+          children: [
+            Row(
+              children: [
+                SizedBox(
+                  width: 92,
+                  height: 92,
+                  child: CoverView(
+                    pods.art(show, _e),
+                    title: show?.title ?? _e.title,
+                    square: true,
+                    radius: 6,
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final f in facts) Text(f, style: context.note),
-                        if (show != null)
-                          Tap(
-                            onTap: () => push(context, ShowScreen(show)),
-                            child: Text(
-                              show.title,
-                              maxLines: 2,
-                              style: context.strong,
-                            ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final f in facts) Text(f, style: context.note),
+                      if (show != null)
+                        Tap(
+                          onTap: () => widget.onSheet
+                              ? Home.openOver(ShowScreen(show))
+                              : push(context, ShowScreen(show)),
+                          child: Text(
+                            show.title,
+                            maxLines: 2,
+                            style: context.strong,
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              Text(_e.title, style: context.headline.copyWith(fontSize: 25)),
-              const SizedBox(height: 18),
-              Row(
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Text(_e.title, style: context.headline.copyWith(fontSize: 25)),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: PillButton(
+                    now && p.playing
+                        ? 'Pause'
+                        : s.isPartly
+                        ? 'Continue'
+                        : 'Play',
+                    icon: now && p.playing
+                        ? CupertinoIcons.pause_fill
+                        : CupertinoIcons.play_fill,
+                    wide: true,
+                    onTap: () {
+                      if (now) return unawaited(p.toggle());
+                      // The player beneath is what to see next.
+                      if (widget.onSheet) Navigator.pop(context);
+                      unawaited(p.playEpisode(_e, from: widget.from));
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: PillButton(
+                    on != null
+                        ? step != null || on >= 1
+                              ? 'Checking'
+                              : '${(on * 100).round()}%'
+                        : kept
+                        ? 'Downloaded'
+                        : 'Download',
+                    icon: kept
+                        ? CupertinoIcons.checkmark
+                        : CupertinoIcons.cloud_download,
+                    sign: on == null
+                        ? null
+                        : FetchRing(
+                            on,
+                            busy: on >= 1 || step != null,
+                            size: 21,
+                          ),
+                    quiet: true,
+                    wide: true,
+                    onTap: on != null
+                        ? () => app.downloads.stop(key)
+                        : kept
+                        ? () => showSheet<void>(
+                            context,
+                            (_) => AdSheet(_e),
+                            height: .7,
+                          )
+                        : () => fetchEpisode(context, _e),
+                  ),
+                ),
+              ],
+            ),
+            if (!now) _InLine(_e),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  Expanded(
-                    child: PillButton(
-                      now && p.playing
-                          ? 'Pause'
-                          : s.isPartly
-                          ? 'Continue'
-                          : 'Play',
-                      icon: now && p.playing
-                          ? CupertinoIcons.pause_fill
-                          : CupertinoIcons.play_fill,
-                      wide: true,
-                      onTap: () => now
-                          ? p.toggle()
-                          : unawaited(p.playEpisode(_e, from: widget.from)),
-                    ),
+                  IconTap(
+                    s.starred ? CupertinoIcons.star_fill : CupertinoIcons.star,
+                    label: s.starred ? 'Remove star' : 'Star',
+                    size: 22,
+                    onTap: () => pods.star(_e, !s.starred),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: PillButton(
-                      on != null
-                          ? step != null || on >= 1
-                                ? 'Checking'
-                                : '${(on * 100).round()}%'
-                          : kept
-                          ? 'Downloaded'
-                          : 'Download',
-                      icon: kept
-                          ? CupertinoIcons.checkmark
-                          : CupertinoIcons.cloud_download,
-                      sign: on == null
-                          ? null
-                          : FetchRing(
-                              on,
-                              busy: on >= 1 || step != null,
-                              size: 21,
-                            ),
-                      quiet: true,
-                      wide: true,
-                      onTap: on != null
-                          ? () => app.downloads.stop(key)
-                          : kept
-                          ? () => showSheet<void>(
-                              context,
-                              (_) => AdSheet(_e),
-                              height: .7,
-                            )
-                          : () => fetchEpisode(context, _e),
-                    ),
+                  IconTap(
+                    s.played
+                        ? CupertinoIcons.checkmark_circle_fill
+                        : CupertinoIcons.checkmark_circle,
+                    label: s.played ? 'Mark as unplayed' : 'Mark as played',
+                    size: 22,
+                    onTap: () => markPlayed(context, [_e], !s.played),
                   ),
+                  IconTap(
+                    s.archived
+                        ? CupertinoIcons.archivebox_fill
+                        : CupertinoIcons.archivebox,
+                    label: s.archived ? 'Unarchive' : 'Archive',
+                    size: 22,
+                    onTap: () => archive(context, [_e], !s.archived),
+                  ),
+                  if (addressOf(pods, _e) case final address?)
+                    Builder(
+                      builder: (context) => IconTap(
+                        CupertinoIcons.share,
+                        label: 'Share',
+                        size: 22,
+                        onTap: () =>
+                            shareText(context, '${_e.title}\n$address'),
+                      ),
+                    ),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    IconTap(
-                      s.starred
-                          ? CupertinoIcons.star_fill
-                          : CupertinoIcons.star,
-                      label: s.starred ? 'Remove star' : 'Star',
-                      size: 22,
-                      onTap: () => pods.star(_e, !s.starred),
-                    ),
-                    IconTap(
-                      pods.isQueued(_e.id)
-                          ? CupertinoIcons.text_badge_minus
-                          : CupertinoIcons.text_append,
-                      label: pods.isQueued(_e.id)
-                          ? 'Remove from Up Next'
-                          : 'Add to Up Next',
-                      size: 22,
-                      onTap: () => pods.isQueued(_e.id)
-                          ? pods.unqueue(_e)
-                          : pods.queue(_e, 'last'),
-                    ),
-                    IconTap(
-                      s.played
-                          ? CupertinoIcons.checkmark_circle_fill
-                          : CupertinoIcons.checkmark_circle,
-                      label: s.played ? 'Mark as unplayed' : 'Mark as played',
-                      size: 22,
-                      onTap: () => markPlayed(context, [_e], !s.played),
-                    ),
-                    IconTap(
-                      s.archived
-                          ? CupertinoIcons.archivebox_fill
-                          : CupertinoIcons.archivebox,
-                      label: s.archived ? 'Unarchive' : 'Archive',
-                      size: 22,
-                      onTap: () => archive(context, [_e], !s.archived),
-                    ),
-                    if (addressOf(pods, _e) case final address?)
-                      Builder(
-                        builder: (context) => IconTap(
-                          CupertinoIcons.share,
-                          label: 'Share',
-                          size: 22,
-                          onTap: () =>
-                              shareText(context, '${_e.title}\n$address'),
+            ),
+            if (report != null || step != null || skips && !kept && on == null)
+              Tap(
+                onTap: () => report == null && step == null
+                    ? fetchEpisode(context, _e)
+                    : showSheet<void>(context, (_) => AdSheet(_e), height: .7),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    children: [
+                      Icon(CupertinoIcons.scissors, size: 17, color: c.dim),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          step ?? report?.summary ?? 'Download to Skip Ads',
+                          style: context.small.copyWith(color: c.dim),
                         ),
                       ),
-                  ],
-                ),
-              ),
-              if (report != null || step != null)
-                Tap(
-                  onTap: () =>
-                      showSheet<void>(context, (_) => AdSheet(_e), height: .7),
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Row(
-                      children: [
-                        Icon(CupertinoIcons.scissors, size: 17, color: c.dim),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            step ?? report!.summary,
-                            style: context.small.copyWith(color: c.dim),
-                          ),
-                        ),
-                        Icon(
-                          CupertinoIcons.chevron_right,
-                          size: 14,
-                          color: c.dim,
-                        ),
-                      ],
-                    ),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 14,
+                        color: c.dim,
+                      ),
+                    ],
                   ),
                 ),
-              const SizedBox(height: 22),
-              if (notes.isNotEmpty)
-                NotesText(notes, onTime: (t) => p.playEpisode(_e, at: t))
-              else if (!_ready)
-                const Spinner()
-              else
-                Text('This episode has no notes.', style: context.note),
-            ],
-          ),
+              ),
+            const SizedBox(height: 22),
+            if (notes.isNotEmpty)
+              NotesText(notes, onTime: (t) => p.playEpisode(_e, at: t))
+            else if (!_ready)
+              const Spinner()
+            else
+              Text('This episode has no notes.', style: context.note),
+          ],
         );
       },
+    );
+  }
+}
+
+/// Where an episode is in Up Next, and where it could be.
+class _InLine extends StatelessWidget {
+  const _InLine(this.episode);
+  final Episode episode;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = App.of(context), pods = app.podcasts, e = episode;
+    final line = [
+      for (final n in pods.upNext)
+        if (!app.player.isNow(n.id)) n.id,
+    ];
+    final at = line.indexOf(e.id);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              for (final (i, b)
+                  in (at < 0
+                          ? [
+                              _Place(
+                                CupertinoIcons.text_insert,
+                                'Play Next',
+                                () => pods.queue(e, 'next'),
+                              ),
+                              _Place(
+                                CupertinoIcons.text_append,
+                                'Play Last',
+                                () => pods.queue(e, 'last'),
+                              ),
+                            ]
+                          : [
+                              _Place(
+                                CupertinoIcons.arrow_up_to_line,
+                                'To Top',
+                                at == 0
+                                    ? null
+                                    : () => pods.toEnd([e], top: true),
+                              ),
+                              _Place(
+                                CupertinoIcons.arrow_down_to_line,
+                                'To Bottom',
+                                at == line.length - 1
+                                    ? null
+                                    : () => pods.toEnd([e], top: false),
+                              ),
+                              _Place(
+                                CupertinoIcons.minus_circle,
+                                'Remove',
+                                () => pods.unqueue(e),
+                                label: 'Remove from Up Next',
+                              ),
+                            ])
+                      .indexed) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(child: b),
+              ],
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              at < 0
+                  ? 'Not in Up Next'
+                  : 'Number ${at + 1} of ${line.length} in Up Next',
+              textAlign: TextAlign.center,
+              style: context.note,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A button with its name under the icon.
+class _Place extends StatelessWidget {
+  const _Place(this.icon, this.text, this.onTap, {this.label});
+  final IconData icon;
+  final String text;
+  final String? label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors, ink = onTap == null ? c.dim : c.ink;
+    return Tap(
+      label: label ?? text,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: Container(
+          height: 58,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: c.fill,
+            border: c.edge,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 20, color: ink),
+              const SizedBox(height: 4),
+              Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.note.copyWith(fontSize: 12, color: ink),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

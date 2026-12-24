@@ -1,5 +1,3 @@
-import 'dart:ui' show Offset;
-
 import 'package:flutter/foundation.dart';
 
 import 'device_io.dart' if (dart.library.js_interop) 'device_web.dart' as here;
@@ -50,12 +48,6 @@ class Device {
   /// Whether that slider is on the screen. An iPhone leaves out its own sign
   /// of the volume meanwhile.
   void showsVolume(bool on) {}
-
-  /// A button of ours lists the speakers and headphones.
-  bool get listsOutputs => false;
-
-  /// [at] is where the button is, which an iPad's list points to.
-  Future<void> chooseOutput([Offset? at]) async {}
 
   /// For the run without a screen: everything was looked at.
   Future<void> done() async {}

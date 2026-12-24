@@ -4,13 +4,14 @@ import 'package:canto/core/models.dart';
 import 'package:canto/data/downloads.dart';
 import 'package:canto/data/settings.dart';
 import 'package:canto/podcasts/models.dart';
+import 'package:canto/ui/episodes.dart';
 import 'package:canto/ui/library_page.dart';
 import 'package:canto/ui/player.dart';
 import 'package:canto/ui/player_sheets.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/reading_now.dart';
 import 'package:canto/ui/widgets.dart';
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show ThemeMode, ValueKey;
 import 'package:flutter_test/flutter_test.dart' hide Skip;
 
 import 'screens.dart';
@@ -129,7 +130,8 @@ void main() {
     unawaited(openPlayer(t.element(find.byType(ReadingNow))));
     await settle(t, 10);
     final star = find.bySemanticsLabel('Star');
-    expect(star.hitTestable(), findsNothing);
+    expect(star.hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('Share').hitTestable(), findsNothing);
     // The heading at the left edge, the count at the right one.
     final page = t.getRect(find.byType(PlayerScreen));
     expect(
@@ -162,7 +164,7 @@ void main() {
     await settle(t);
     await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
     await settle(t);
-    for (final name in ['Starred', 'Download', 'Share']) {
+    for (final name in ['Download', 'Share']) {
       expect(find.text(name).hitTestable(), findsOneWidget, reason: name);
     }
     await shoot(t, 'under-3-paper');
@@ -242,6 +244,129 @@ void main() {
     await t.tap(find.text('Go to Author'));
     await settle(t, 10);
     expect(find.byType(ShelfPage), findsOneWidget);
+    await end(t);
+  });
+
+  /// An episode without chapters plays, and the others wait behind it.
+  Future<List<Episode>> playFirst(WidgetTester t) async {
+    await visit(t);
+    for (final e in fresh.reversed) {
+      app.podcasts.queue(e, 'next');
+    }
+    await t.runAsync(() => app.player.playEpisode(fresh.first));
+    await settle(t);
+    final r = app.player.recording!;
+    app.player.recording = Recording(
+      tracks: r.tracks,
+      chapters: const [],
+      duration: r.duration,
+    );
+    await settle(t);
+    unawaited(openPlayer(t.element(find.byType(ReadingNow))));
+    await settle(t, 10);
+    await t.drag(find.byType(PlayerScreen), const Offset(0, -420));
+    await settle(t);
+    return app.podcasts.upNext.skip(1).toList();
+  }
+
+  testWidgets('the star is at hand, share and download beneath', (t) async {
+    await start(t);
+    await playFirst(t);
+    await t.drag(find.byType(PlayerScreen), const Offset(0, 160));
+    await settle(t);
+    await shoot(t, 'star-1-place');
+    final star = t.getRect(find.bySemanticsLabel('Star').hitTestable());
+    final share = t.getRect(find.bySemanticsLabel('Share').hitTestable());
+    final load = t.getRect(find.bySemanticsLabel('Download').hitTestable());
+    expect(star.bottom, lessThan(share.top));
+    expect(share.right, lessThan(load.left));
+    await t.tap(find.bySemanticsLabel('Star').hitTestable());
+    await settle(t);
+    expect(app.podcasts.state(app.podcasts.upNext.first.id).starred, isTrue);
+    await end(t);
+  });
+
+  testWidgets('Up Next in the player is put in order and picked from', (
+    t,
+  ) async {
+    await start(t);
+    final line = await playFirst(t), pods = app.podcasts;
+    List<String> ids(Iterable<Episode> list) => [for (final e in list) e.id];
+    List<String> now() => ids(pods.upNext.skip(1));
+    final row = find.byType(NextRow).hitTestable();
+    Finder rowOf(Episode e) => find.byKey(ValueKey(e.id)).hitTestable();
+    await shoot(t, 'line-1-rows');
+
+    // By its handle, one place down.
+    await t.timedDrag(
+      find.descendant(of: row.at(0), matching: find.byType(Handle)),
+      const Offset(0, 75),
+      const Duration(milliseconds: 500),
+    );
+    await settle(t);
+    expect(now().take(2), ids([line[1], line[0]]));
+
+    // A swipe to the right, to the top and further to the bottom.
+    await t.drag(rowOf(line[2]), const Offset(110, 0));
+    await settle(t);
+    expect(now().first, line[2].id);
+    expect(pods.upNext.first.id, app.player.now!.id);
+    await t.drag(rowOf(line[2]), const Offset(200, 0));
+    await settle(t);
+    expect(now().last, line[2].id);
+    await t.drag(rowOf(line[1]), const Offset(-110, 0));
+    await settle(t);
+    expect(now(), isNot(contains(line[1].id)));
+
+    // A tap shows what it is about, and what can be done with it.
+    await t.tap(rowOf(line[3]));
+    await settle(t, 10);
+    await shoot(t, 'line-2-card');
+    expect(app.player.isNow(line[3].id), isFalse);
+    expect(find.text('Download to Skip Ads'), findsOneWidget);
+    await t.tap(find.text('To Top'));
+    await settle(t);
+    expect(now().first, line[3].id);
+    expect(find.textContaining('Number 1 of'), findsOneWidget);
+    await t.tap(find.text('To Bottom'));
+    await settle(t);
+    expect(now().last, line[3].id);
+    await t.tap(find.bySemanticsLabel('Remove from Up Next').hitTestable());
+    await settle(t);
+    expect(now(), isNot(contains(line[3].id)));
+    await t.tap(find.text('Play Next'));
+    await settle(t);
+    expect(now().first, line[3].id);
+    await t.tap(find.bySemanticsLabel('Mark as played').hitTestable());
+    await settle(t);
+    expect(pods.state(line[3].id).played, isTrue);
+    expect(now(), isNot(contains(line[3].id)));
+    await shoot(t, 'line-3-played');
+    await t.tap(find.text('Done'));
+    await settle(t);
+
+    // Several at once.
+    await t.tap(find.bySemanticsLabel('More').hitTestable().last);
+    await settle(t);
+    await shoot(t, 'line-4-menu');
+    await t.tap(find.text('Select Episodes'));
+    await settle(t);
+    final some = [now()[1], now()[2]];
+    for (final id in some) {
+      await t.tap(find.byKey(ValueKey(id)).hitTestable());
+      await settle(t);
+    }
+    await shoot(t, 'line-5-picked');
+    await t.tap(find.bySemanticsLabel('Move to top'));
+    await settle(t);
+    expect(now().take(2), some);
+
+    // With the setting of Pocket Casts, a tap plays at once.
+    app.settings.tapPlays = true;
+    await t.tap(row.at(1));
+    await t.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+    await settle(t);
+    expect(app.player.isNow(some[1]), isTrue);
     await end(t);
   });
 }

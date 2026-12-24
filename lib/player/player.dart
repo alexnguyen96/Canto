@@ -831,10 +831,9 @@ class Player extends ChangeNotifier {
         await library.setFinished(book, true);
         unawaited(close());
       case PlayingEpisode(:final episode):
-        final line = podcasts.upNext;
         final from = _source;
         final next =
-            line.where((e) => e.id != episode.id).firstOrNull ??
+            podcasts.nextAfter(episode) ??
             (settings.autoplay && from != null
                 ? podcasts.after(episode, from)
                 : null);
@@ -854,7 +853,7 @@ class Player extends ChangeNotifier {
   /// Leaves this episode where it is and goes on with the next.
   Future<void> playNext() async {
     if (now case PlayingEpisode(:final episode)) {
-      final next = podcasts.upNext.where((e) => e.id != episode.id).firstOrNull;
+      final next = podcasts.nextAfter(episode);
       if (next == null) return;
       podcasts.unqueue(episode);
       await playEpisode(next);

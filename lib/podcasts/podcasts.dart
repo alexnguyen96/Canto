@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -1122,6 +1123,29 @@ class Podcasts extends ChangeNotifier {
     _changed();
     _tellLine(LineChange.all, line);
     unawaited(keepOffline());
+  }
+
+  /// Moves episodes to the top of the line, right behind what plays, or to its
+  /// end. They stay in the order they have.
+  void toEnd(List<Episode> some, {required bool top}) {
+    final line = upNext, ids = {for (final e in some) e.id};
+    final now = line.where((e) => e.id == nowPlaying);
+    final rest = line.where((e) => e.id != nowPlaying);
+    final moved = rest.where((e) => ids.contains(e.id));
+    final others = rest.where((e) => !ids.contains(e.id));
+    setLine([...now, if (top) ...moved, ...others, if (!top) ...moved]);
+  }
+
+  /// What plays after an episode: the next in line, or any of them.
+  Episode? nextAfter(Episode e) {
+    final line = [
+      for (final n in upNext)
+        if (n.id != e.id) n,
+    ];
+    if (line.isEmpty) return null;
+    return settings.shuffles
+        ? line[math.Random().nextInt(line.length)]
+        : line.first;
   }
 
   /// Moves an episode within Up Next.

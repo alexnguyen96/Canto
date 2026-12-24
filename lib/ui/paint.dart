@@ -32,6 +32,18 @@ class PlayerColors {
   Color get faint => ink.withValues(alpha: eink ? 1 : .16);
   bool get dark => ink.computeLuminance() > .5;
 
+  /// For what is drawn elsewhere too.
+  Palette get palette => Palette(
+    dark: dark,
+    paper: ground,
+    card: ground,
+    ink: ink,
+    dim: dim,
+    fill: Color.alphaBlend(ink.withValues(alpha: eink ? 0 : .12), ground),
+    hair: faint,
+    eink: eink,
+  );
+
   static PlayerColors of(PlayerLook look, Palette app, Color? cover) {
     const white = Color(0xffffffff), black = Color(0xff000000);
     switch (look) {

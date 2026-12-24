@@ -8,6 +8,7 @@ import '../player/player.dart';
 import '../podcasts/ads/sponsor.dart' show Cue;
 import '../podcasts/choices.dart';
 import '../podcasts/models.dart';
+import '../podcasts/podcasts.dart';
 import 'episode_lists.dart' show lineMenu;
 import 'episodes.dart';
 import 'paint.dart';
@@ -569,18 +570,27 @@ class _NotesState extends State<_Notes> {
   }
 }
 
-class _UpNext extends StatelessWidget {
+class _UpNext extends StatefulWidget {
   const _UpNext(this.player, this.c);
   final Player player;
   final PlayerColors c;
+  @override
+  State<_UpNext> createState() => _UpNextState();
+}
+
+class _UpNextState extends State<_UpNext> {
+  final _selection = Selection();
+
+  @override
+  void dispose() {
+    _selection.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final pods = App.of(context).podcasts;
-    final all = pods.upNext;
-    // What plays stands at the top of the line, unless it was taken out.
-    final before = all.isNotEmpty && player.isNow(all.first.id) ? 1 : 0;
-    final line = all.skip(before).toList();
+    final pods = App.of(context).podcasts, c = widget.c;
+    final line = NextSliver.lineOf(pods, widget.player);
     if (line.isEmpty) {
       return _Nothing(c, 'Episodes you add play after this one.');
     }
@@ -596,33 +606,95 @@ class _UpNext extends StatelessWidget {
                   style: context.note.copyWith(color: c.dim),
                 ),
               ),
-              MoreButton(color: c.ink, items: () => lineMenu(context)),
+              MoreButton(
+                color: c.ink,
+                items: () => lineMenu(context, selection: _selection),
+              ),
             ],
           ),
         ),
         Expanded(
           child: CustomScrollView(
             slivers: [
-              SliverReorderableList(
-                itemCount: line.length,
-                onReorderItem: (a, b) => pods.move(a + before, b + before),
-                proxyDecorator: (child, _, _) =>
-                    ColoredBox(color: c.ground, child: child),
-                itemBuilder: (context, i) => NextRow(
-                  player,
-                  c,
-                  line[i],
-                  key: ValueKey(line[i].id),
-                  at: i,
-                ),
-              ),
+              NextSliver(widget.player, c, selection: _selection),
               const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
             ],
           ),
         ),
+        NextBar(_selection, line, c),
       ],
     );
   }
+}
+
+/// What plays after this one, which can be put in order.
+class NextSliver extends StatelessWidget {
+  const NextSliver(
+    this.player,
+    this.c, {
+    super.key,
+    required this.selection,
+    this.side = 20,
+  });
+  final Player player;
+  final PlayerColors c;
+  final Selection selection;
+  final double side;
+
+  /// Up Next without what plays, which stands at its top.
+  static List<Episode> lineOf(Podcasts pods, Player player) => [
+    for (final e in pods.upNext)
+      if (!player.isNow(e.id)) e,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final app = App.of(context), pods = app.podcasts;
+    return ListenableBuilder(
+      listenable: Listenable.merge([pods, app.downloads, selection]),
+      builder: (context, _) {
+        final line = lineOf(pods, player);
+        final before = pods.upNext.length - line.length;
+        NextRow row(int i) => NextRow(
+          player,
+          c,
+          line[i],
+          key: ValueKey(line[i].id),
+          at: selection.on ? null : i,
+          selection: selection,
+          side: side,
+        );
+        return selection.on
+            ? SliverList.builder(
+                itemCount: line.length,
+                itemBuilder: (_, i) => row(i),
+              )
+            : SliverReorderableList(
+                itemCount: line.length,
+                onReorderItem: (a, b) => pods.move(a + before, b + before),
+                proxyDecorator: (child, _, _) =>
+                    ColoredBox(color: c.ground, child: child),
+                itemBuilder: (_, i) => row(i),
+              );
+      },
+    );
+  }
+}
+
+/// What can be done with the picked ones, in the player's colours.
+class NextBar extends StatelessWidget {
+  const NextBar(this.selection, this.line, this.c, {super.key});
+  final Selection selection;
+  final List<Episode> line;
+  final PlayerColors c;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: selection,
+    builder: (context, _) => selection.on
+        ? Tinted(c.palette, child: SelectionBar(selection, line))
+        : const SizedBox(width: double.infinity),
+  );
 }
 
 /// An episode that plays after this one.
@@ -632,33 +704,64 @@ class NextRow extends StatelessWidget {
     this.c,
     this.episode, {
     super.key,
-    this.at,
+    required this.at,
+    required this.selection,
     this.side = 20,
   });
   final Player player;
   final PlayerColors c;
   final Episode episode;
 
-  /// Its place in a list that can be put in order.
+  /// Its place in the line; null while episodes are picked.
   final int? at;
+  final Selection selection;
   final double side;
-  static const height = 60.5;
 
   @override
   Widget build(BuildContext context) {
-    final pods = App.of(context).podcasts,
-        e = episode,
-        show = pods.show(e.show);
-    return Tap(
-      onTap: () => player.playEpisode(e),
-      onLongPress: () => showMenuAt(context, episodeMenu(context, e)),
+    final app = App.of(context), pods = app.podcasts, e = episode;
+    final show = pods.show(e.show), picking = selection.on;
+    final signs = [
+      if (pods.state(e.id).starred) CupertinoIcons.star_fill,
+      if (pods.isDownloaded(e.id)) CupertinoIcons.arrow_down_circle_fill,
+    ];
+    void play() => unawaited(player.playEpisode(e));
+    void open() => unawaited(showEpisode(context, e));
+    final row = Tap(
+      onTap: () => picking
+          ? selection.toggle(e)
+          : app.settings.tapPlays
+          ? play()
+          : open(),
+      onLongPress: picking
+          ? null
+          : () => showMenuAt(context, [
+              MenuItem('Play Now', play, icon: CupertinoIcons.play),
+              MenuItem(
+                'Episode Details',
+                open,
+                icon: CupertinoIcons.info_circle,
+              ),
+              ...episodeMenu(context, e, selection: selection),
+            ]),
       child: Container(
-        padding: EdgeInsets.fromLTRB(side, 9, at == null ? side - 8 : 6, 9),
+        padding: EdgeInsets.fromLTRB(side, 9, picking ? side : side - 11, 9),
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: c.faint, width: .5)),
         ),
         child: Row(
           children: [
+            if (picking)
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Icon(
+                  selection.has(e)
+                      ? CupertinoIcons.checkmark_circle_fill
+                      : CupertinoIcons.circle,
+                  size: 23,
+                  color: selection.has(e) ? c.ink : c.dim,
+                ),
+              ),
             SizedBox(
               width: 42,
               height: 42,
@@ -680,26 +783,42 @@ class NextRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: context.small.copyWith(color: c.ink),
                   ),
-                  Text(
-                    episodeLine(pods, e),
-                    style: context.note.copyWith(color: c.dim),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          fetching(app, e) ?? episodeLine(pods, e),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.note.copyWith(color: c.dim),
+                        ),
+                      ),
+                      for (final icon in signs)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 5),
+                          child: Icon(icon, size: 12, color: c.dim),
+                        ),
+                    ],
                   ),
                 ],
               ),
             ),
-            IconTap(
-              CupertinoIcons.minus_circle,
-              label: 'Remove from Up Next',
-              size: 20,
-              room: 36,
-              color: c.dim,
-              onTap: () => pods.unqueue(e),
-            ),
+            // Where nothing can be swiped away.
+            if (!picking && (onDesk || c.eink))
+              IconTap(
+                CupertinoIcons.minus_circle,
+                label: 'Remove from Up Next',
+                size: 20,
+                room: 36,
+                color: c.dim,
+                onTap: () => pods.unqueue(e),
+              ),
             if (at case final i?) Handle(i, color: c.dim),
           ],
         ),
       ),
     );
+    return picking ? row : Tinted(c.palette, child: LineSwipe(e, child: row));
   }
 }
 

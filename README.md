@@ -17,7 +17,7 @@ under [AGPL-3.0-only](LICENSE).
 - **Player in one colour.** White, black, the colour of the cover, or whichever
   suits the light or dark appearance. A blurred cover is there too. Change it
   under **Settings, Player Colour**. Text stays easy to read on every cover. Scroll
-  up in the player for the chapters or Up Next, and for star, download and share.
+  up in the player for the chapters or Up Next, and to share or download.
   Tap the names to go to the episode, the podcast, the book or its author.
 - **Reading.** Pages that curl under your finger, as in Books. Two pages side by
   side on wide screens, scrolling if you prefer, a choice of fonts, highlights and
@@ -26,8 +26,10 @@ under [AGPL-3.0-only](LICENSE).
   back to, skips from 5 to 60 seconds, and controls on the lock screen and
   headphones.
 - **Podcasts.** Any RSS feed, shows from Audiobookshelf, or your Pocket Casts
-  account, with Up Next, transcripts and downloads. Ads and sponsors can be passed
-  over while playing; see [Podcasts](#podcasts).
+  account, with Up Next, transcripts and downloads. In the player, drag Up Next
+  into order, swipe an episode to the top, the bottom or away, or tap it for its
+  details. Ads and sponsors can be passed over while playing; see
+  [Podcasts](#podcasts).
 - **Offline.** Downloads read and play without a connection, and places are sent
   when it is back.
 - **Paper Mode.** Plain black on white without movement, for e-ink screens. Lists
