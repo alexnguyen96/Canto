@@ -5,7 +5,6 @@ import 'package:canto/app.dart';
 import 'package:canto/data/storage.dart';
 import 'package:canto/podcasts/choices.dart';
 import 'package:canto/podcasts/models.dart';
-import 'package:canto/podcasts/playlists.dart';
 import 'package:canto/podcasts/proto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -82,8 +81,6 @@ class FakePocketCasts {
         }
         return out.bytes;
       })
-      ..on('POST', '$api/user/playlist/list', (_, _) => Pb().bytes)
-      ..on('POST', '$api/user/bookmark/list', (_, _) => Pb().bytes)
       ..on('POST', '$api/user/sync/update', (r, _) {
         final m = read(r);
         since.add(m.number(2));
@@ -269,11 +266,9 @@ void main() {
     expect(pods.show(uuid(3))?.title, 'Unfollowed');
     // The first exchange starts where the server said it was.
     expect(pc.since.first, 5000);
-    // Canto's two playlists are new to the account.
-    expect(pc.of(3).map((p) => p.maybeText(3)), [
-      'New Releases',
-      'In Progress',
-    ]);
+    // The account's playlists and bookmarks are left alone.
+    expect(pc.of(3), isEmpty);
+    expect(pc.of(6), isEmpty);
   });
 
   test('changes go there once, and new ones come back', () async {
@@ -420,38 +415,24 @@ void main() {
     },
   );
 
-  test('folders and bookmarks wait for a subscription', () async {
+  test('folders wait for a subscription', () async {
     final (app, pc, _) = await signedIn((pc) => pc.paid = false);
     final pods = app.podcasts;
     pc.records.clear();
-    pods
-      ..saveFolder(Folder(id: uuid(901), name: 'Evenings'), [uuid(1)])
-      ..mark(pods.episode(uuid(11))!, 61, 'Here');
+    pods.saveFolder(Folder(id: uuid(901), name: 'Evenings'), [uuid(1)]);
     await pods.sync();
     expect(pc.of(5), isEmpty);
-    expect(pc.of(6), isEmpty);
     expect(pods.folders.single.name, 'Evenings');
     pc.paid = true;
     await pods.refresh();
     expect(pc.of(5).single.text(3), 'Evenings');
-    expect(pc.of(6).single.maybeText(6), 'Here');
-    expect(pc.of(6).single.maybeNumber(5), 61);
-    pods.deleteMark(pods.bookmarks.single);
-    pc.records.clear();
-    await pods.sync();
-    expect(pc.of(6).single.maybeFlag(8), true);
-    expect(pods.bookmarks, isEmpty);
   });
 
   test('everything is there again after a restart, offline', () async {
     final disk = MemoryStorage();
     final (app, _, net) = await signedIn((pc) => pc.line = [uuid(11)], disk);
     final pods = app.podcasts;
-    pods
-      ..savePlace(pods.episode(uuid(12))!, 77)
-      ..savePlaylist(
-        const Playlist(id: 'long', title: 'Long', byLength: true, longer: 20),
-      );
+    pods.savePlace(pods.episode(uuid(12))!, 77);
     net.offline = true;
     await app.flush();
     final next = servicesFor(net, disk: disk);
@@ -463,8 +444,7 @@ void main() {
     expect(next.podcasts.state(uuid(12)).seconds, 77);
     expect(next.podcasts.state(uuid(12)).dirty.keys, contains('place'));
     expect(next.podcasts.upNext.single.id, uuid(11));
-    final long = next.podcasts.playlist('long')!;
-    expect(next.podcasts.episodesOf(long).length, 5);
+    expect(next.podcasts.begun.single.id, uuid(12));
   });
 
   test('a wrong password says so', () async {

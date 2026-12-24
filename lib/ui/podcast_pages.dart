@@ -834,7 +834,7 @@ class _EpisodePageState extends State<EpisodePage> {
         final key = 'episode:${_e.id}';
         final kept = app.downloads.has(key), on = app.downloads.progress(key);
         final report = pods.report(_e.id), step = pods.steps[_e.id];
-        final notes = plain(_e.notes), marks = pods.bookmarksOf(_e.id);
+        final notes = plain(_e.notes);
         final facts = [
           episodeLine(pods, _e),
           if (_e.season > 0 && _e.number > 0)
@@ -1022,30 +1022,6 @@ class _EpisodePageState extends State<EpisodePage> {
                     ),
                   ),
                 ),
-              if (marks.isNotEmpty) ...[
-                const SizedBox(height: 22),
-                Text(
-                  'Bookmarks',
-                  style: context.section.copyWith(fontSize: 19),
-                ),
-                for (final m in marks)
-                  Tap(
-                    onTap: () => p.playEpisode(_e, at: m.seconds.toDouble()),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text(m.title, style: context.body)),
-                          const SizedBox(width: 12),
-                          Text(
-                            clock(m.seconds.toDouble()),
-                            style: context.note,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
               const SizedBox(height: 22),
               if (notes.isNotEmpty)
                 NotesText(notes, onTime: (t) => p.playEpisode(_e, at: t))

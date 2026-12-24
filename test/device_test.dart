@@ -184,7 +184,8 @@ void main() {
     expect(p.position.value, 100);
     app.settings.previousPress = Press.bookmark;
     await pressed.skipToPrevious();
-    expect(app.podcasts.bookmarks.single.seconds, 100);
+    // Only books have bookmarks.
+    expect(p.position.value, 100);
     app.settings.nextPress = Press.episode;
     await pressed.skipToNext();
     expect(p.now?.title, 'One 2');

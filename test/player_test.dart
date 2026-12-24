@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:canto/core/models.dart';
 import 'package:canto/data/settings.dart';
 import 'package:canto/podcasts/models.dart';
+import 'package:canto/ui/library_page.dart';
 import 'package:canto/ui/player.dart';
 import 'package:canto/ui/player_sheets.dart';
+import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/reading_now.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart' hide Skip;
@@ -100,7 +103,6 @@ void main() {
     await t.tap(find.text('Done'));
     await settle(t);
 
-    app.podcasts.mark(e, 75, 'Where the lamp speaks');
     unawaited(openContents(t.element(find.byType(PlayerScreen)), app.player));
     await settle(t);
     expect(find.text('Bookmarks'), findsNothing);
@@ -110,6 +112,88 @@ void main() {
       await shoot(t, 'night-5-${tab.toLowerCase().replaceAll(' ', '')}');
     }
     expect(find.textContaining('Tonight'), findsOneWidget);
+    await end(t);
+  });
+
+  testWidgets('the names lead on, and the rest lies beneath', (t) async {
+    await start(t);
+    await visit(t);
+    for (final e in fresh.reversed) {
+      app.podcasts.queue(e, 'next');
+    }
+    final e = fresh.first;
+    await t.runAsync(() => app.player.playEpisode(e));
+    await settle(t);
+    unawaited(openPlayer(t.element(find.byType(ReadingNow))));
+    await settle(t, 10);
+    final star = find.bySemanticsLabel('Star');
+    expect(star.hitTestable(), findsNothing);
+    expect(find.text('1 of 3', findRichText: true), findsNothing);
+    await t.tap(find.bySemanticsLabel('More').last);
+    await settle(t);
+    await shoot(t, 'under-1-menu');
+    for (final gone in ['Go to', 'Star', 'Download', 'Share', 'ookmark']) {
+      expect(find.textContaining(gone), findsNothing, reason: gone);
+    }
+    await t.tapAt(const Offset(20, 60));
+    await settle(t);
+
+    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
+    await settle(t);
+    await shoot(t, 'under-2-chapters');
+    await t.tap(star.hitTestable());
+    await settle(t);
+    expect(app.podcasts.state(e.id).starred, isTrue);
+    expect(find.bySemanticsLabel('Remove Star'), findsOneWidget);
+    expect(find.bySemanticsLabel('Download').hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('Share').hitTestable(), findsOneWidget);
+    await shoot(t, 'under-3-starred');
+
+    // Without chapters, what plays next.
+    final r = app.player.recording!;
+    app.player.recording = Recording(
+      tracks: r.tracks,
+      chapters: const [],
+      duration: r.duration,
+    );
+    app.podcasts.star(e, true);
+    await settle(t);
+    expect(find.byType(NextRow).hitTestable(), findsWidgets);
+    await shoot(t, 'under-4-next');
+    await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
+    await settle(t, 10);
+    await shoot(t, 'under-5-rest');
+
+    await t.tap(find.text(app.podcasts.show(e.show)!.title).last);
+    await settle(t);
+    await shoot(t, 'under-6-names');
+    expect(find.text('Go to Episode'), findsOneWidget);
+    await t.tap(find.text('Go to Podcast'));
+    await settle(t, 10);
+    expect(find.byType(PlayerScreen), findsNothing);
+    expect(find.byType(ShowScreen), findsOneWidget);
+
+    await t.runAsync(() => app.player.playBook(bookOf('li1')));
+    await settle(t);
+    unawaited(openPlayer(t.element(find.byType(ShowScreen))));
+    await settle(t, 10);
+    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
+    await settle(t);
+    await shoot(t, 'under-7-book');
+    await t.tap(find.bySemanticsLabel('Add Bookmark').hitTestable());
+    await settle(t);
+    expect(
+      app.library.marks(bookOf('li1').id).where((m) => m.isAudio),
+      hasLength(2),
+    );
+    await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
+    await settle(t, 10);
+    await t.tap(find.text('Jane Austen').hitTestable().last);
+    await settle(t);
+    await shoot(t, 'under-8-book-names');
+    await t.tap(find.text('Go to Author'));
+    await settle(t, 10);
+    expect(find.byType(ShelfPage), findsOneWidget);
     await end(t);
   });
 }

@@ -4,9 +4,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../app.dart';
 import '../core/text.dart';
-import '../podcasts/choices.dart';
 import '../podcasts/models.dart';
-import '../podcasts/playlists.dart';
 import 'episodes.dart';
 import 'files_page.dart';
 import 'podcasts_page.dart';
@@ -109,25 +107,6 @@ List<MenuItem> lineMenu(BuildContext context, {Selection? selection}) {
       icon: CupertinoIcons.cloud_download,
       apart: true,
     ),
-    MenuItem('Save as Playlist…', () async {
-      final name = await ask(
-        context,
-        'Save as Playlist',
-        text: 'Up Next, ${day(DateTime.now())}',
-        hint: 'Name',
-      );
-      if (name == null) return;
-      final p = Playlist(
-        id: newId(),
-        title: name.isEmpty ? 'Up Next' : name,
-        byHand: true,
-        order: ListOrder.own,
-      );
-      pods
-        ..savePlaylist(p)
-        ..addTo(pods.playlist(p.id)!, list);
-      if (context.mounted) say(context, 'Saved');
-    }, icon: CupertinoIcons.music_note_list),
     MenuItem(
       'Clear Up Next…',
       () async {
@@ -147,7 +126,7 @@ List<MenuItem> lineMenu(BuildContext context, {Selection? selection}) {
   ];
 }
 
-/// Everything about episodes that is not a playlist.
+/// The episodes someone did something with.
 class YourEpisodes extends StatelessWidget {
   const YourEpisodes({super.key});
 
@@ -172,12 +151,6 @@ class YourEpisodes extends StatelessWidget {
                 CupertinoIcons.star,
                 () => push(context, const StarredPage()),
                 count: pods.starred.length,
-              ),
-              NavRow(
-                'Bookmarks',
-                CupertinoIcons.bookmark,
-                () => push(context, const BookmarksPage()),
-                count: pods.bookmarks.length,
               ),
               NavRow(
                 'History',
@@ -297,6 +270,94 @@ class _PlainState extends State<_Plain> {
     );
   }
 }
+
+/// What the followed shows brought in the last two weeks.
+class NewReleases extends StatelessWidget {
+  const NewReleases({super.key});
+
+  @override
+  Widget build(BuildContext context) => _all(
+    context,
+    'New Releases',
+    'fresh',
+    () => App.of(context).podcasts.fresh,
+    'New episodes of the shows you follow are here for two weeks.',
+  );
+}
+
+/// What was begun.
+class InProgress extends StatelessWidget {
+  const InProgress({super.key});
+
+  @override
+  Widget build(BuildContext context) => _all(
+    context,
+    'In Progress',
+    'begun',
+    () => App.of(context).podcasts.begun,
+    'Episodes you began to hear are here until their end.',
+  );
+}
+
+Widget _all(
+  BuildContext context,
+  String title,
+  String from,
+  List<Episode> Function() list,
+  String empty,
+) => _Plain(
+  title: title,
+  from: from,
+  list: list,
+  empty: empty,
+  above: () {
+    final all = list();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+      child: all.isEmpty
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  linesOf(App.of(context).podcasts, all),
+                  style: context.note,
+                ),
+                const SizedBox(height: 14),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: PillButton(
+                    'Play All',
+                    icon: CupertinoIcons.play_fill,
+                    wide: true,
+                    onTap: () => playAll(context, all, from: from),
+                  ),
+                ),
+              ],
+            ),
+    );
+  },
+  menu: (list) => [
+    if (list.isNotEmpty) ...[
+      MenuItem(
+        'Download All',
+        () => downloadEpisodes(context, list),
+        icon: CupertinoIcons.cloud_download,
+      ),
+      MenuItem('Archive All', () async {
+        if (await confirm(
+              context,
+              'Archive ${plural(list.length, 'episode')}?',
+              'They leave this list and their downloads go.',
+              'Archive',
+            ) &&
+            context.mounted) {
+          archive(context, list, true);
+        }
+      }, icon: CupertinoIcons.archivebox),
+    ],
+  ],
+);
 
 class StarredPage extends StatelessWidget {
   const StarredPage({super.key});
@@ -440,195 +501,4 @@ class DownloadsPage extends StatelessWidget {
       },
     );
   }
-}
-
-/// Places in episodes, from everywhere.
-class BookmarksPage extends StatefulWidget {
-  const BookmarksPage({super.key});
-  @override
-  State<BookmarksPage> createState() => _BookmarksPageState();
-}
-
-class _BookmarksPageState extends State<BookmarksPage> {
-  final _text = TextEditingController();
-  bool _byShow = false;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final app = App.of(context), pods = app.podcasts;
-    return ListenableBuilder(
-      listenable: Listenable.merge([pods, _text]),
-      builder: (context, _) {
-        final all = pods.bookmarks, q = _text.text.trim();
-        String show(Bookmark b) => pods.show(b.show)?.title ?? '';
-        final list = [
-          for (final b in all)
-            if (q.isEmpty ||
-                matches(
-                  q,
-                  '${b.title} ${pods.episode(b.episode)?.title} ${show(b)}',
-                ))
-              b,
-        ];
-        if (_byShow) {
-          list.sort((a, b) {
-            final n = sortTitle(show(a)).compareTo(sortTitle(show(b)));
-            return n != 0 ? n : b.created.compareTo(a.created);
-          });
-        }
-        return LargePage(
-          title: 'Bookmarks',
-          trailing: all.length < 2
-              ? null
-              : MoreButton(
-                  round: true,
-                  items: () => [
-                    MenuItem(
-                      'Newest First',
-                      () => setState(() => _byShow = false),
-                      checked: !_byShow,
-                    ),
-                    MenuItem(
-                      'By Show',
-                      () => setState(() => _byShow = true),
-                      checked: _byShow,
-                    ),
-                  ],
-                ),
-          slivers: [
-            if (all.length > 10)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
-                  child: SearchField(_text, 'Search Bookmarks'),
-                ),
-              ),
-            if (list.isEmpty)
-              const SliverToBoxAdapter(
-                child: Empty(
-                  'Nothing here',
-                  'Add bookmarks in the player while an episode plays.',
-                ),
-              ),
-            SliverList.builder(
-              itemCount: list.length,
-              itemBuilder: (context, i) => _MarkRow(list[i]),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _MarkRow extends StatelessWidget {
-  const _MarkRow(this.mark);
-  final Bookmark mark;
-
-  @override
-  Widget build(BuildContext context) {
-    final app = App.of(context), pods = app.podcasts, c = context.colors;
-    final e = pods.episode(mark.episode), show = pods.show(mark.show);
-    void play() => e == null
-        ? say(context, 'This episode is no longer known here.')
-        : unawaited(app.player.playEpisode(e, at: mark.seconds.toDouble()));
-    return Builder(
-      builder: (context) => Tap(
-        onTap: play,
-        onLongPress: () =>
-            showMenuAt(context, markMenu(context, mark, onPlay: play)),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: c.hair, width: .5)),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 48,
-                height: 48,
-                child: CoverView(
-                  pods.art(show, e),
-                  title: show?.title ?? '',
-                  square: true,
-                  shadow: false,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      mark.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.strong.copyWith(fontSize: 15.5),
-                    ),
-                    Text(
-                      e?.title ?? show?.title ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.note,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                clock(mark.seconds.toDouble()),
-                style: context.note.copyWith(
-                  color: c.ink,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-List<MenuItem> markMenu(
-  BuildContext context,
-  Bookmark mark, {
-  VoidCallback? onPlay,
-}) {
-  final pods = App.of(context).podcasts, e = pods.episode(mark.episode);
-  final address = e == null
-      ? null
-      : addressOf(pods, e, mark.seconds.toDouble());
-  return [
-    if (onPlay != null)
-      MenuItem('Play from Here', onPlay, icon: CupertinoIcons.play),
-    MenuItem('Rename…', () async {
-      final t = await ask(
-        context,
-        'Rename Bookmark',
-        text: mark.title,
-        hint: 'Name',
-      );
-      if (t != null && t.isNotEmpty) pods.renameMark(mark, t);
-    }, icon: CupertinoIcons.pencil),
-    if (address != null)
-      MenuItem(
-        'Share…',
-        () => shareText(context, '${mark.title}\n${e!.title}\n$address'),
-        icon: CupertinoIcons.share,
-      ),
-    MenuItem(
-      'Delete',
-      () => pods.deleteMark(mark),
-      icon: CupertinoIcons.trash,
-      destructive: true,
-      apart: true,
-    ),
-  ];
 }

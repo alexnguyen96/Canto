@@ -35,11 +35,14 @@ class Browser {
       AudioService.recentRootId => _episodes(_pods.upNext.take(1)),
       'line' => _episodes(_pods.upNext),
       'podcasts' => [
-        for (final p in _pods.playlists)
+        for (final (id, title, list) in [
+          ('fresh', 'New Releases', _pods.fresh),
+          ('begun', 'In Progress', _pods.begun),
+        ])
           MediaItem(
-            id: 'playlist:${p.id}',
-            title: p.title,
-            displaySubtitle: plural(_pods.episodesOf(p).length, 'episode'),
+            id: '$id:',
+            title: title,
+            displaySubtitle: plural(list.length, 'episode'),
             playable: false,
           ),
         for (final s in _pods.shows)

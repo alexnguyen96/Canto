@@ -258,62 +258,6 @@ class Folder {
   };
 }
 
-/// A place in an episode worth finding again.
-class Bookmark {
-  const Bookmark({
-    required this.id,
-    required this.show,
-    required this.episode,
-    required this.seconds,
-    required this.title,
-    required this.created,
-    this.gone = false,
-    this.dirty = 0,
-  });
-  factory Bookmark.fromJson(Json j) => Bookmark(
-    id: j['id'] as String,
-    show: j['s'] as String,
-    episode: j['e'] as String,
-    seconds: j['at'] as int,
-    title: j['t'] as String,
-    created: j['c'] as int,
-    gone: j['x'] as bool? ?? false,
-    dirty: j['d'] as int? ?? 0,
-  );
-  final String id;
-  final String show;
-  final String episode;
-  final int seconds;
-  final String title;
-
-  /// In milliseconds.
-  final int created;
-  final bool gone;
-  final int dirty;
-
-  Bookmark copyWith({String? title, bool? gone, int? dirty}) => Bookmark(
-    id: id,
-    show: show,
-    episode: episode,
-    seconds: seconds,
-    title: title ?? this.title,
-    created: created,
-    gone: gone ?? this.gone,
-    dirty: dirty ?? this.dirty,
-  );
-
-  Json toJson() => {
-    'id': id,
-    's': show,
-    'e': episode,
-    'at': seconds,
-    't': title,
-    'c': created,
-    if (gone) 'x': true,
-    if (dirty > 0) 'd': dirty,
-  };
-}
-
 /// The parts of an episode that can be passed over. All but the first are
 /// SponsorBlock's, and mean what they mean there.
 enum Piece {

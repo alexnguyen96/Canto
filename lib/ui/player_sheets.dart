@@ -608,7 +608,13 @@ class _UpNext extends StatelessWidget {
                 onReorderItem: (a, b) => pods.move(a + before, b + before),
                 proxyDecorator: (child, _, _) =>
                     ColoredBox(color: c.ground, child: child),
-                itemBuilder: (context, i) => _row(context, line[i], i),
+                itemBuilder: (context, i) => NextRow(
+                  player,
+                  c,
+                  line[i],
+                  key: ValueKey(line[i].id),
+                  at: i,
+                ),
               ),
               const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
             ],
@@ -617,15 +623,37 @@ class _UpNext extends StatelessWidget {
       ],
     );
   }
+}
 
-  Widget _row(BuildContext context, Episode e, int i) {
-    final pods = App.of(context).podcasts, show = pods.show(e.show);
+/// An episode that plays after this one.
+class NextRow extends StatelessWidget {
+  const NextRow(
+    this.player,
+    this.c,
+    this.episode, {
+    super.key,
+    this.at,
+    this.side = 20,
+  });
+  final Player player;
+  final PlayerColors c;
+  final Episode episode;
+
+  /// Its place in a list that can be put in order.
+  final int? at;
+  final double side;
+  static const height = 60.5;
+
+  @override
+  Widget build(BuildContext context) {
+    final pods = App.of(context).podcasts,
+        e = episode,
+        show = pods.show(e.show);
     return Tap(
-      key: ValueKey(e.id),
       onTap: () => player.playEpisode(e),
       onLongPress: () => showMenuAt(context, episodeMenu(context, e)),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 9, 6, 9),
+        padding: EdgeInsets.fromLTRB(side, 9, at == null ? side - 8 : 6, 9),
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: c.faint, width: .5)),
         ),
@@ -667,7 +695,7 @@ class _UpNext extends StatelessWidget {
               color: c.dim,
               onTap: () => pods.unqueue(e),
             ),
-            Handle(i, color: c.dim),
+            if (at case final i?) Handle(i, color: c.dim),
           ],
         ),
       ),

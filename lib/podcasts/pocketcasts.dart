@@ -9,7 +9,6 @@ import '../servers/api.dart';
 import 'choices.dart';
 import 'feed.dart';
 import 'models.dart';
-import 'playlists.dart';
 import 'proto.dart';
 
 /// A sign-in on another device: the user types [code] at [address].
@@ -84,12 +83,10 @@ class News {
   final int at;
   final shows = <(String, bool, Map<Pref, Object>)>[];
   final episodes = <EpisodeNews>[];
-  final playlists = <Playlist>[];
   final folders = <Folder>[];
-  final bookmarks = <Bookmark>[];
 }
 
-/// A line of Up Next or of a playlist, before its show is known.
+/// A line of Up Next, before its show is known.
 class Named {
   const Named(this.id, this.show, this.title, this.url, this.published);
   final String id;
@@ -179,8 +176,8 @@ class PocketCasts {
     caseSensitive: false,
   );
 
-  /// Up Next and playlists keep whatever they are sent, and an entry without a
-  /// proper id breaks reading them back.
+  /// Up Next keeps whatever it is sent, and an entry without a proper id breaks
+  /// reading it back.
   static bool knows(Episode e) =>
       _uuid.hasMatch(e.id) && _uuid.hasMatch(e.show) && e.url.isNotEmpty;
 
@@ -393,95 +390,6 @@ class PocketCasts {
     for (final n in list.split(',')) ?int.tryParse(n),
   };
 
-  Future<List<Playlist>> playlists() async {
-    final r = await _ask('/user/playlist/list', Pb()..text(2, _scope));
-    return [
-      for (final p in r?.messages(1) ?? const <PbIn>[])
-        // The same as below, with other numbers.
-        _playlist(p, const {
-          'title': 3, 'medium': 4, 'notDownloaded': 5, 'downloaded': 6, //
-          'played': 8, 'partly': 9, 'unplayed': 10, 'starred': 11,
-          'byHand': 12, 'position': 13, 'order': 14, 'icon': 15, 'all': 16,
-          'hours': 17, 'shows': 18, 'original': 20,
-        }, plain: true),
-    ];
-  }
-
-  static const _synced = {
-    'title': 3, 'all': 4, 'shows': 5, 'medium': 7, 'notDownloaded': 8, //
-    'downloaded': 9, 'played': 11, 'partly': 12, 'unplayed': 13, 'starred': 14,
-    'byHand': 15, 'position': 16, 'order': 17, 'icon': 18, 'hours': 19,
-    'original': 20,
-  };
-
-  static Playlist _playlist(PbIn p, Map<String, int> at, {bool plain = false}) {
-    bool on(String k) => p.maybeFlag(at[k]!) ?? false;
-    int n(String k) => p.maybeNumber(at[k]!) ?? 0;
-    String words(String k) =>
-        plain ? p.text(at[k]!) : p.maybeText(at[k]!) ?? '';
-    final original = p.text(at['original']!);
-    return Playlist(
-      id: original.isEmpty ? p.text(1) : original,
-      title: words('title'),
-      byHand: on('byHand'),
-      icon: n('icon'),
-      position: n('position'),
-      order: pick(ListOrder.values, n('order'), ListOrder.newest),
-      shows: on('all')
-          ? const []
-          : [
-              for (final s in words('shows').split(','))
-                if (s.isNotEmpty) s,
-            ],
-      unplayed: on('unplayed'),
-      partly: on('partly'),
-      played: on('played'),
-      downloaded: on('downloaded'),
-      notDownloaded: on('notDownloaded'),
-      starred: on('starred'),
-      medium: pick(Medium.values, n('medium'), Medium.all),
-      hours: n('hours'),
-      byLength: p.maybeFlag(21) ?? false,
-      longer: p.maybeNumber(22) ?? 0,
-      shorter: p.maybeNumber(23) ?? 0,
-      archived: p.maybeFlag(26) ?? false,
-      entries: _entries(p),
-      gone: p.maybeFlag(2) ?? false,
-    );
-  }
-
-  static List<Entry> _entries(PbIn p) {
-    final all = {
-      for (final e in p.messages(25))
-        e.text(1): Entry(
-          Named(
-            e.text(1),
-            e.text(2),
-            e.maybeText(5) ?? '',
-            e.maybeText(6) ?? '',
-            e.time(4) ?? 0,
-          ).episode,
-          e.maybeNumber(3) ?? 0,
-        ),
-    };
-    return [for (final id in p.texts(24)) ?all.remove(id), ...all.values];
-  }
-
-  Future<List<Bookmark>> bookmarks() async {
-    final r = await _ask('/user/bookmark/list', Pb());
-    return [
-      for (final b in r?.messages(1) ?? const <PbIn>[])
-        Bookmark(
-          id: b.text(1),
-          show: b.text(2),
-          episode: b.text(3),
-          seconds: b.number(5),
-          title: b.text(6),
-          created: b.time(7) ?? 0,
-        ),
-    ];
-  }
-
   // Changes, both ways
 
   /// Tells the server what [records] say and hears what is new since [since].
@@ -524,8 +432,6 @@ class PocketCasts {
             without: e.has(14) ? _numbers(e.text(13)) : null,
           ),
         );
-      } else if (record.message(3) case final p?) {
-        news.playlists.add(_playlist(p, _synced));
       } else if (record.message(5) case final f?) {
         news.folders.add(
           Folder(
@@ -538,19 +444,8 @@ class PocketCasts {
             gone: f.flag(2),
           ),
         );
-      } else if (record.message(6) case final b?) {
-        news.bookmarks.add(
-          Bookmark(
-            id: b.text(1),
-            show: b.text(2),
-            episode: b.text(3),
-            created: b.time(4) ?? 0,
-            seconds: b.maybeNumber(5) ?? 0,
-            title: b.maybeText(6) ?? '',
-            gone: b.maybeFlag(8) ?? false,
-          ),
-        );
       }
+      // Playlists and bookmarks stay as they are on the account.
     }
     return news;
   }
@@ -624,50 +519,6 @@ class PocketCasts {
     return Pb()..message(2, m);
   }
 
-  static Pb playlistRecord(Playlist p) {
-    final m = Pb()
-      ..text(1, p.id)
-      ..value(2, p.gone)
-      ..value(3, p.title)
-      ..value(4, p.shows.isEmpty)
-      ..value(5, p.shows.join(','))
-      ..value(7, p.medium.index)
-      ..value(8, p.notDownloaded)
-      ..value(9, p.downloaded)
-      ..value(10, p.downloaded)
-      ..value(11, p.played)
-      ..value(12, p.partly)
-      ..value(13, p.unplayed)
-      ..value(14, p.starred)
-      ..value(15, p.byHand)
-      ..value(16, p.position)
-      ..value(17, p.order.index)
-      ..value(18, p.icon)
-      ..value(19, p.hours)
-      ..text(20, p.id)
-      ..value(21, p.byLength)
-      ..value(22, p.longer)
-      ..value(23, p.shorter);
-    for (final e in p.entries) {
-      m.text(24, e.episode.id);
-    }
-    for (final Entry(:episode, :added) in p.entries) {
-      if (!knows(episode)) continue;
-      m.message(
-        25,
-        Pb()
-          ..text(1, episode.id)
-          ..text(2, episode.show)
-          ..value(3, added)
-          ..time(4, episode.published.millisecondsSinceEpoch)
-          ..value(5, episode.title)
-          ..value(6, episode.url),
-      );
-    }
-    m.value(26, p.archived);
-    return Pb()..message(3, m);
-  }
-
   static Pb folderRecord(Folder f) => Pb()
     ..message(
       5,
@@ -679,21 +530,6 @@ class PocketCasts {
         ..number(5, f.position)
         ..number(6, f.order.index)
         ..time(7, f.added),
-    );
-
-  static Pb bookmarkRecord(Bookmark b) => Pb()
-    ..message(
-      6,
-      Pb()
-        ..text(1, b.id)
-        ..text(2, b.show)
-        ..text(3, b.episode)
-        ..time(4, b.created)
-        ..value(5, b.seconds)
-        ..value(6, b.title)
-        ..value(7, b.dirty)
-        ..value(8, b.gone)
-        ..value(9, b.gone ? b.dirty : null),
     );
 
   /// Tells of changes to Up Next and returns it whole with its new stamp, or

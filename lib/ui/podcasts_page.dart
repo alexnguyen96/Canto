@@ -12,14 +12,13 @@ import '../podcasts/models.dart';
 import 'eink.dart';
 import 'discover_page.dart';
 import 'episode_lists.dart';
-import 'episodes.dart' show Handle;
-import 'playlist_pages.dart';
+import 'folder_pages.dart';
 import 'podcast_pages.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The line, the playlists, and the shows that are followed.
+/// The line, what is new, and the shows that are followed.
 class PodcastsPage extends StatelessWidget {
   const PodcastsPage({super.key});
 
@@ -69,26 +68,18 @@ class PodcastsPage extends StatelessWidget {
                     () => push(context, const UpNextPage()),
                     count: pods.upNext.length,
                   ),
-                  for (final p in pods.playlists)
-                    NavRow(
-                      p.title,
-                      pictureOf(p),
-                      () => push(context, PlaylistPage(p.id)),
-                      count: pods.episodesOf(p).length,
-                      onLongPress: (context) => showMenuAt(context, [
-                        MenuItem(
-                          'Edit…',
-                          () => editPlaylist(context, p),
-                          icon: CupertinoIcons.slider_horizontal_3,
-                        ),
-                        if (pods.playlists.length > 1)
-                          MenuItem(
-                            'Put in Order…',
-                            () => arrangePlaylists(context),
-                            icon: CupertinoIcons.line_horizontal_3,
-                          ),
-                      ]),
-                    ),
+                  NavRow(
+                    'New Releases',
+                    CupertinoIcons.sparkles,
+                    () => push(context, const NewReleases()),
+                    count: pods.fresh.length,
+                  ),
+                  NavRow(
+                    'In Progress',
+                    CupertinoIcons.play_circle,
+                    () => push(context, const InProgress()),
+                    count: pods.begun.length,
+                  ),
                   NavRow(
                     'Your Episodes',
                     CupertinoIcons.tray_full,
@@ -164,11 +155,6 @@ class PodcastsPage extends StatelessWidget {
   List<MenuItem> _menu(BuildContext context) {
     final pods = App.of(context).podcasts;
     return [
-      MenuItem(
-        'New Playlist…',
-        () => editPlaylist(context),
-        icon: CupertinoIcons.music_note_list,
-      ),
       if (pods.shows.isNotEmpty)
         MenuItem(
           'New Folder…',
@@ -235,50 +221,39 @@ class PodcastsPage extends StatelessWidget {
 
 /// A row that leads to a list.
 class NavRow extends StatelessWidget {
-  const NavRow(
-    this.title,
-    this.icon,
-    this.onTap, {
-    super.key,
-    this.count,
-    this.onLongPress,
-  });
+  const NavRow(this.title, this.icon, this.onTap, {super.key, this.count});
   final String title;
   final IconData icon;
   final int? count;
   final VoidCallback onTap;
-  final void Function(BuildContext)? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Builder(
-      builder: (context) => Tap(
-        onTap: onTap,
-        onLongPress: onLongPress == null ? null : () => onLongPress!(context),
-        child: Padding(
-          padding: const EdgeInsets.only(left: 20),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(0, 12, 20, 12),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: c.hair, width: .5)),
-            ),
-            child: Row(
-              children: [
-                SizedBox(width: 34, child: Icon(icon, size: 21, color: c.ink)),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.body,
-                  ),
+    return Tap(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 20),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(0, 12, 20, 12),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: c.hair, width: .5)),
+          ),
+          child: Row(
+            children: [
+              SizedBox(width: 34, child: Icon(icon, size: 21, color: c.ink)),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.body,
                 ),
-                if (count != null) Text('$count', style: context.note),
-                const SizedBox(width: 8),
-                Icon(CupertinoIcons.chevron_right, size: 15, color: c.dim),
-              ],
-            ),
+              ),
+              if (count != null) Text('$count', style: context.note),
+              const SizedBox(width: 8),
+              Icon(CupertinoIcons.chevron_right, size: 15, color: c.dim),
+            ],
           ),
         ),
       ),
@@ -489,43 +464,3 @@ class _FolderRow extends StatelessWidget {
     );
   }
 }
-
-Future<void> arrangePlaylists(BuildContext context) =>
-    showSheet<void>(context, (context) {
-      final pods = App.of(context).podcasts;
-      return ListenableBuilder(
-        listenable: pods,
-        builder: (context, _) {
-          final list = pods.playlists;
-          return SheetPage(
-            'Put in Order',
-            const [],
-            root: true,
-            slivers: [
-              SliverReorderableList(
-                itemCount: list.length,
-                onReorderItem: pods.movePlaylist,
-                proxyDecorator: (child, _, _) =>
-                    ColoredBox(color: context.colors.card, child: child),
-                itemBuilder: (context, i) => Padding(
-                  key: ValueKey(list[i].id),
-                  padding: const EdgeInsets.fromLTRB(20, 4, 8, 4),
-                  child: Row(
-                    children: [
-                      Icon(
-                        pictureOf(list[i]),
-                        size: 21,
-                        color: context.colors.ink,
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(child: Text(list[i].title, style: context.body)),
-                      Handle(i),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      );
-    }, height: .6);

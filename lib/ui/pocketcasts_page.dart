@@ -27,10 +27,10 @@ class PocketCastsPage extends StatelessWidget {
           if (pods.problem != null) Problem(pods.problem!),
           Group(
             footer:
-                'Shows, folders, playlists, Up Next, places, stars, bookmarks, '
-                'history and settings for shows go both ways. Folders and '
-                'bookmarks need Pocket Casts Plus to travel; here they work '
-                'for everyone.',
+                'Shows, folders, Up Next, places, stars, history and settings '
+                'for shows go both ways. Folders need Pocket Casts Plus to '
+                'travel; here they work for everyone. Your playlists and '
+                'bookmarks there stay as they are.',
             children: [
               GroupRow('Account', value: pods.account),
               GroupRow('Plan', value: pods.membership.label),

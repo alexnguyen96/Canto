@@ -2,10 +2,10 @@ import 'dart:typed_data';
 
 import 'package:canto/app.dart';
 import 'package:canto/podcasts/ads/mp3.dart';
+import 'package:canto/podcasts/archive_rules.dart';
 import 'package:canto/podcasts/choices.dart';
 import 'package:canto/podcasts/effects.dart';
 import 'package:canto/podcasts/models.dart';
-import 'package:canto/podcasts/playlists.dart';
 import 'package:canto/player/player.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,13 +23,6 @@ Episode _e(String id, {int days = 0, double minutes = 30, String mime = ''}) =>
       duration: minutes * 60,
       mime: mime,
     );
-
-bool _takes(
-  Playlist p,
-  Episode e, [
-  EpisodeState s = const EpisodeState(),
-  bool downloaded = false,
-]) => p.takes(e, s, isDownloaded: downloaded, now: _now);
 
 /// A feed whose episodes are so many days old.
 String _feed(String name, List<int> days) {
@@ -100,51 +93,29 @@ int _gain(Uint8List file, int frame, int part) {
 }
 
 void main() {
-  group('playlist rules', () {
-    const played = EpisodeState(played: true);
-    const partly = EpisodeState(seconds: 90);
-    test('played or not', () {
-      const p = Playlist(id: '', title: '', unplayed: true, partly: true);
-      expect(_takes(p, _e('a')), true);
-      expect(_takes(p, _e('a'), partly), true);
-      expect(_takes(p, _e('a'), played), false);
-      expect(_takes(p.copyWith(played: true), _e('a'), played), true);
-      expect(_takes(const Playlist(id: '', title: ''), _e('a'), played), true);
+  test('new releases, and what was begun', () async {
+    final (app, _, _) = await _following({
+      'One': [1, 5, 20],
+      'Two': [2, 13, 15],
     });
-    test('what was put away stays out unless wanted', () {
-      const s = EpisodeState(archived: true);
-      expect(_takes(const Playlist(id: '', title: ''), _e('a'), s), false);
-      expect(
-        _takes(const Playlist(id: '', title: '', archived: true), _e('a'), s),
-        true,
-      );
-    });
-    test('age, length, kind, downloads and stars', () {
-      const p = Playlist(id: '', title: '');
-      expect(_takes(p.copyWith(hours: 72), _e('a', days: 2)), true);
-      expect(_takes(p.copyWith(hours: 72), _e('a', days: 4)), false);
-      final len = p.copyWith(byLength: true, longer: 20, shorter: 40);
-      expect(_takes(len, _e('a', minutes: 19.9)), false);
-      expect(_takes(len, _e('a', minutes: 40.9)), true);
-      expect(_takes(len, _e('a', minutes: 41)), false);
-      final video = p.copyWith(medium: Medium.video);
-      expect(_takes(video, _e('a', mime: 'video/mp4')), true);
-      expect(_takes(video, _e('a', mime: 'audio/mpeg')), false);
-      final down = p.copyWith(downloaded: true);
-      expect(_takes(down, _e('a')), false);
-      expect(_takes(down, _e('a'), const EpisodeState(), true), true);
-      expect(_takes(p.copyWith(starred: true), _e('a')), false);
-    });
-    test('say what they do', () {
-      expect(
-        Playlist.starters.first.about((_) => ''),
-        'Unplayed or in progress, last 2 weeks',
-      );
-      expect(
-        const Playlist(id: '', title: '').about((_) => ''),
-        'Every episode',
-      );
-    });
+    final pods = app.podcasts;
+    List<String> names(List<Episode> l) => [for (final e in l) e.title];
+    expect(names(pods.fresh), ['One 1', 'Two 2', 'One 5', 'Two 13']);
+    expect(pods.begun, isEmpty);
+    final all = {
+      for (final s in pods.shows)
+        for (final e in pods.shown(s.id)) e.title: e,
+    };
+    pods
+      ..savePlace(all['One 20']!, 60)
+      ..savePlace(all['Two 2']!, 60)
+      ..setPlayed(all['One 1']!, true)
+      ..archive([all['One 5']!], true);
+    expect(names(pods.fresh), ['Two 2', 'Two 13']);
+    expect(names(pods.begun), ['Two 2', 'One 20']);
+    expect(names(pods.listOf('begun')), names(pods.begun));
+    // What an earlier version was playing from.
+    expect(pods.listOf('playlist:1234'), isEmpty);
   });
 
   group('putting away', () {

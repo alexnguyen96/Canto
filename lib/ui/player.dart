@@ -13,10 +13,12 @@ import '../data/settings.dart';
 import '../device/device.dart';
 import '../player/player.dart';
 import '../player/video.dart';
+import '../podcasts/models.dart' show Episode;
 import 'eink.dart';
 import 'book_edit.dart';
 import 'book_page.dart';
 import 'home.dart';
+import 'library_page.dart' show ShelfPage;
 import 'paint.dart';
 import 'player_sheets.dart';
 import 'episodes.dart';
@@ -94,9 +96,9 @@ class PlayerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = App.of(context).player;
+    final app = App.of(context), p = app.player;
     return ListenableBuilder(
-      listenable: p,
+      listenable: Listenable.merge([p, app.podcasts]),
       builder: (context, _) {
         final now = p.now;
         if (now == null) {
@@ -140,8 +142,8 @@ class PlayerScreen extends StatelessWidget {
   }
 }
 
-/// What is seen first, and beneath it the chapters: they come up with the
-/// finger, as Up Next once did in Music.
+/// What is seen first, and beneath it the chapters, or what plays next: they come
+/// up with the finger, as Up Next once did in Music.
 class _Face extends StatefulWidget {
   const _Face({
     required this.player,
@@ -203,16 +205,24 @@ class _FaceState extends State<_Face> {
       final p = widget.player, c = widget.c;
       final side = box.maxWidth > 480 ? 48.0 : 28.0;
       if (widget.beside) return _first(box, side, null);
+      final app = App.of(context);
       final low = box.maxHeight < 620;
       final lying = box.maxHeight < 440 && box.maxWidth > 520;
       final more = p.chapters.length > 1;
+      final next = more || !p.isPodcast ? const <Episode>[] : _next(app);
       // The top of the list looks out, and tells that there is one.
-      final peek = !more || lying ? 0.0 : (low ? 34.0 : 44.0);
+      final peek = lying ? 0.0 : (low ? 34.0 : 44.0);
       _tall = box.maxHeight - peek;
       final origin = switch (widget.now) {
-        PlayingBook(:final book) => App.of(context).library.origin(book),
+        PlayingBook(:final book) => app.library.origin(book),
         _ => '',
       };
+      Widget words(String text) => SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(side, 18, side, 40),
+          child: Text(text, style: context.note.copyWith(color: c.dim)),
+        ),
+      );
       return Stack(
         children: [
           CustomScrollView(
@@ -228,85 +238,118 @@ class _FaceState extends State<_Face> {
                   ),
                 ),
               ),
-              if (more) ...[
-                SliverToBoxAdapter(
-                  child: Tap(
-                    label: 'Chapters',
-                    onTap: _toChapters,
-                    child: Container(
-                      height: 44,
-                      padding: EdgeInsets.fromLTRB(side, 4, side, 0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Chapters',
-                              style: context.strong.copyWith(
-                                fontSize: 20,
-                                color: c.ink,
+              SliverToBoxAdapter(
+                child: Container(
+                  height: 52,
+                  padding: EdgeInsets.fromLTRB(side, 4, side, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Tap(
+                            onTap: _toChapters,
+                            child: Text.rich(
+                              TextSpan(
+                                text: more
+                                    ? 'Chapters'
+                                    : p.isPodcast
+                                    ? 'Up Next'
+                                    : 'This Audiobook',
+                                style: context.strong.copyWith(
+                                  fontSize: 20,
+                                  color: c.ink,
+                                ),
+                                children: [
+                                  if (more || next.isNotEmpty)
+                                    TextSpan(
+                                      text: more
+                                          ? '  ${p.chapterIndex + 1} of '
+                                                '${p.chapters.length}'
+                                          : '  ${next.length}',
+                                      style: context.note.copyWith(
+                                        color: c.dim,
+                                      ),
+                                    ),
+                                ],
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          Text(
-                            '${p.chapterIndex + 1} of ${p.chapters.length}',
-                            style: context.note.copyWith(color: c.dim),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      _Risen(
+                        _scroll!,
+                        still: c.eink,
+                        child: _Extras(player: p, now: widget.now, c: c),
+                      ),
+                    ],
                   ),
                 ),
+              ),
+              if (more) ...[
                 SliverFixedExtentList.builder(
                   itemExtent: ChapterRow.height,
                   itemCount: p.chapters.length,
                   itemBuilder: (context, i) => ChapterRow(p, c, i, side: side),
                 ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(side, 18, side, 40),
-                    child: Text(
-                      [
-                        '${p.chapters.length} chapters, ${span(p.duration)}',
-                        if (origin.isNotEmpty) 'From $origin',
-                      ].join('\n'),
-                      style: context.note.copyWith(color: c.dim),
-                    ),
-                  ),
+                words(
+                  [
+                    '${p.chapters.length} chapters, ${span(p.duration)}',
+                    if (origin.isNotEmpty) 'From $origin',
+                  ].join('\n'),
                 ),
+              ] else if (!p.isPodcast)
+                words('${span(p.duration)}\nFrom $origin')
+              else if (next.isEmpty)
+                words('Episodes you add play after this one.')
+              else ...[
+                SliverList.builder(
+                  itemCount: next.length,
+                  itemBuilder: (context, i) =>
+                      NextRow(p, c, next[i], side: side),
+                ),
+                const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
               ],
             ],
           ),
-          if (more)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: ListenableBuilder(
-                listenable: _scroll!,
-                builder: (context, child) {
-                  final on =
-                      _scroll!.hasClients && _scroll!.offset > _tall * .55;
-                  return IgnorePointer(
-                    ignoring: !on,
-                    child: AnimatedOpacity(
-                      opacity: on ? 1 : 0,
-                      duration: Duration(milliseconds: c.eink ? 0 : 180),
-                      child: child,
-                    ),
-                  );
-                },
-                child: _Top(
-                  player: p,
-                  now: widget.now,
-                  c: c,
-                  onTap: () => _go(0),
-                ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: ListenableBuilder(
+              listenable: _scroll!,
+              builder: (context, child) {
+                final on = _scroll!.hasClients && _scroll!.offset > _tall * .55;
+                return IgnorePointer(
+                  ignoring: !on,
+                  child: AnimatedOpacity(
+                    opacity: on ? 1 : 0,
+                    duration: Duration(milliseconds: c.eink ? 0 : 180),
+                    child: child,
+                  ),
+                );
+              },
+              child: _Top(
+                player: p,
+                now: widget.now,
+                c: c,
+                onTap: () => _go(0),
               ),
             ),
+          ),
         ],
       );
     },
   );
+
+  /// What waits behind what plays.
+  List<Episode> _next(Services app) => [
+    for (final e in app.podcasts.upNext)
+      if (!widget.player.isNow(e.id)) e,
+  ];
 
   Widget _first(BoxConstraints box, double side, VoidCallback? toChapters) =>
       _First(
@@ -318,6 +361,209 @@ class _FaceState extends State<_Face> {
         beside: widget.beside,
         toChapters: toChapters,
       );
+}
+
+/// Comes into sight as the list is pulled up. Before, it would only be more to
+/// look at.
+class _Risen extends StatelessWidget {
+  const _Risen(this.scroll, {required this.child, required this.still});
+  final ScrollController scroll;
+  final Widget child;
+  final bool still;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: scroll,
+    builder: (context, child) {
+      final far = scroll.hasClients ? scroll.offset : 0.0;
+      final on = still ? (far > 4 ? 1.0 : 0.0) : (far / 40).clamp(0.0, 1.0);
+      return IgnorePointer(
+        ignoring: on < .3,
+        child: Opacity(opacity: on, alwaysIncludeSemantics: true, child: child),
+      );
+    },
+    child: child,
+  );
+}
+
+/// What is done to an episode or a book now and then, at the right of the
+/// heading, where Music had Shuffle and Repeat.
+class _Extras extends StatelessWidget {
+  const _Extras({required this.player, required this.now, required this.c});
+  final Player player;
+  final Playing now;
+  final PlayerColors c;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = App.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([app.podcasts, app.downloads]),
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final t in _tiles(context, app))
+            Padding(padding: const EdgeInsets.only(left: 8), child: t),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _tiles(BuildContext context, Services app) {
+    switch (now) {
+      case PlayingBook(:final book):
+        return [
+          _Tile(
+            c,
+            CupertinoIcons.bookmark,
+            'Add Bookmark',
+            (_) => _bookmark(context, player),
+          ),
+          _download(
+            app,
+            'audio:${book.id}',
+            fetch: () => app.library.fetchAudio(book),
+            kept: () async {
+              if (await confirm(
+                context,
+                'Remove the download?',
+                'The audiobook goes on playing from the server.',
+                'Remove',
+              )) {
+                await app.library.removeDownloads(book);
+              }
+            },
+          ),
+        ];
+      case PlayingEpisode(:final episode):
+        final starred = app.podcasts.state(episode.id).starred;
+        final shares = _shares(context, player, episode);
+        return [
+          _Tile(
+            c,
+            starred ? CupertinoIcons.star_fill : CupertinoIcons.star,
+            starred ? 'Remove Star' : 'Star',
+            (_) => app.podcasts.star(episode, !starred),
+            on: starred,
+          ),
+          _download(
+            app,
+            'episode:${episode.id}',
+            fetch: () => fetchEpisode(context, episode),
+            kept: () => showSheet<void>(context, (_) => AdSheet(episode)),
+          ),
+          if (shares.isNotEmpty)
+            _Tile(
+              c,
+              CupertinoIcons.share,
+              'Share',
+              (context) => shares.length == 1
+                  ? shares.single.onTap()
+                  : showMenuAt(context, shares),
+            ),
+        ];
+    }
+  }
+
+  Widget _download(
+    Services app,
+    String key, {
+    required VoidCallback fetch,
+    required VoidCallback kept,
+  }) {
+    final done = app.downloads.has(key), at = app.downloads.progress(key);
+    return at != null
+        ? _Tile(
+            c,
+            null,
+            'Stop the download',
+            (_) => app.downloads.stop(key),
+            text: '${(at * 100).round()}%',
+          )
+        : _Tile(
+            c,
+            done ? CupertinoIcons.checkmark : CupertinoIcons.cloud_download,
+            done ? 'Downloaded' : 'Download',
+            (_) => done ? kept() : fetch(),
+            on: done,
+          );
+  }
+}
+
+/// A button on a small plate, which is filled while it is on.
+class _Tile extends StatelessWidget {
+  const _Tile(
+    this.c,
+    this.icon,
+    this.label,
+    this.onTap, {
+    this.on = false,
+    this.text = '',
+  });
+  final PlayerColors c;
+  final IconData? icon;
+  final String label;
+  final void Function(BuildContext) onTap;
+  final bool on;
+
+  /// Instead of the icon.
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = on ? c.ground : c.ink;
+    return Builder(
+      builder: (context) => Tap(
+        label: label,
+        onTap: () {
+          unawaited(HapticFeedback.selectionClick());
+          onTap(context);
+        },
+        child: Container(
+          width: 46,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on
+                ? c.ink
+                : c.eink
+                ? null
+                : c.ink.withValues(alpha: .1),
+            border: c.eink ? Border.all(color: c.ink) : null,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: icon == null
+              ? Text(text, style: context.note.copyWith(color: ink))
+              : Icon(icon, size: 21, color: ink),
+        ),
+      ),
+    );
+  }
+}
+
+void _bookmark(BuildContext context, Player p) {
+  unawaited(p.addBookmark());
+  say(context, 'Bookmark at ${clock(p.position.value)}');
+}
+
+/// The episode, and the place it is at.
+List<MenuItem> _shares(BuildContext context, Player p, Episode e) {
+  final pods = App.of(context).podcasts, at = p.position.value;
+  final address = addressOf(pods, e), here = addressOf(pods, e, at);
+  return [
+    if (address != null)
+      MenuItem(
+        'Share Episode…',
+        () => shareText(context, '${e.title}\n$address'),
+        icon: CupertinoIcons.share,
+      ),
+    if (here != null && here != address)
+      MenuItem(
+        'Share from ${clock(at)}…',
+        () => shareText(context, '${e.title}\n$here'),
+        icon: CupertinoIcons.clock,
+      ),
+  ];
 }
 
 /// What plays, small above the chapters.
@@ -463,7 +709,7 @@ class _First extends StatelessWidget {
       ],
     );
     final controls = [
-      _Title(player: p, now: now, c: c),
+      _Title(player: p, now: now, c: c, all: beside || lying),
       SizedBox(height: low ? 4 : 12),
       _Scrubber(player: p, c: c, onChapter: toChapters),
       SizedBox(height: low ? 2 : 14),
@@ -633,36 +879,52 @@ class _FullVideoState extends State<_FullVideo> {
 }
 
 class _Title extends StatelessWidget {
-  const _Title({required this.player, required this.now, required this.c});
+  const _Title({
+    required this.player,
+    required this.now,
+    required this.c,
+    this.all = false,
+  });
   final Player player;
   final Playing now;
   final PlayerColors c;
+
+  /// Nothing lies beneath, so the menu has what would be there.
+  final bool all;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              now.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: context.strong.copyWith(
-                fontSize: 20,
-                height: 1.2,
-                color: c.ink,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Builder(
+            builder: (context) => Tap(
+              onTap: () => showMenuAt(context, _places(context)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    now.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.strong.copyWith(
+                      fontSize: 20,
+                      height: 1.2,
+                      color: c.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    player.problem ?? now.author,
+                    maxLines: player.problem == null ? 1 : 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.body.copyWith(color: c.dim),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              player.problem ?? now.author,
-              maxLines: player.problem == null ? 1 : 3,
-              overflow: TextOverflow.ellipsis,
-              style: context.body.copyWith(color: c.dim),
-            ),
-          ],
+          ),
         ),
       ),
       const SizedBox(width: 12),
@@ -670,13 +932,54 @@ class _Title extends StatelessWidget {
     ],
   );
 
-  List<MenuItem> _more(BuildContext context) {
-    final app = App.of(context), p = player;
+  /// Where the names lead.
+  List<MenuItem> _places(BuildContext context) {
     void leaveFor(Widget page) {
       Navigator.pop(context);
       Home.open(page);
     }
 
+    switch (now) {
+      case PlayingBook(:final book):
+        return [
+          MenuItem(
+            'Go to Audiobook',
+            () => leaveFor(BookPage(book)),
+            icon: CupertinoIcons.book,
+            about: App.of(context).library.origin(book),
+          ),
+          if (book.authors.firstOrNull case final author?)
+            MenuItem(
+              'Go to Author',
+              () => leaveFor(ShelfPage.of1(Facet.authors, author)),
+              icon: CupertinoIcons.person,
+            ),
+          if (book.series.isNotEmpty)
+            MenuItem(
+              'Go to Series',
+              () => leaveFor(ShelfPage.of1(Facet.series, book.series)),
+              icon: CupertinoIcons.square_stack_3d_up,
+            ),
+        ];
+      case PlayingEpisode(:final show, :final episode):
+        return [
+          MenuItem(
+            'Go to Episode',
+            () => leaveFor(EpisodePage(episode)),
+            icon: CupertinoIcons.doc_text,
+          ),
+          if (show != null)
+            MenuItem(
+              'Go to Podcast',
+              () => leaveFor(ShowScreen(show)),
+              icon: CupertinoIcons.dot_radiowaves_left_right,
+            ),
+        ];
+    }
+  }
+
+  List<MenuItem> _more(BuildContext context) {
+    final app = App.of(context), p = player;
     final look = MenuItem(
       'Player Colour…',
       () => showSheet<void>(context, (_) => const LookSheet(), height: .5),
@@ -686,28 +989,25 @@ class _Title extends StatelessWidget {
     final close = MenuItem('Stop Playing', p.close, icon: CupertinoIcons.xmark);
     switch (now) {
       case PlayingBook(:final book):
-        final kept = app.downloads.has('audio:${book.id}');
         return [
-          MenuItem(
-            'Go to Book',
-            () => leaveFor(BookPage(book)),
-            icon: CupertinoIcons.book,
-            about: app.library.origin(book),
-          ),
-          MenuItem('Add Bookmark', () {
-            unawaited(p.addBookmark());
-            say(context, 'Bookmark at ${clock(p.position.value)}');
-          }, icon: CupertinoIcons.bookmark),
-          if (!kept)
+          if (all) ...[
             MenuItem(
-              'Download',
-              () => app.library.fetchAudio(book),
-              icon: CupertinoIcons.cloud_download,
+              'Add Bookmark',
+              () => _bookmark(context, p),
+              icon: CupertinoIcons.bookmark,
             ),
+            if (!app.downloads.has('audio:${book.id}'))
+              MenuItem(
+                'Download',
+                () => app.library.fetchAudio(book),
+                icon: CupertinoIcons.cloud_download,
+              ),
+          ],
           MenuItem(
             'Mark as Finished',
             p.markPlayed,
             icon: CupertinoIcons.checkmark_circle,
+            apart: all,
           ),
           MenuItem(
             'Status…',
@@ -736,77 +1036,41 @@ class _Title extends StatelessWidget {
           look,
           close,
         ];
-      case PlayingEpisode(:final show, :final episode):
+      case PlayingEpisode(:final episode):
         final starred = app.podcasts.state(episode.id).starred;
-        final kept = app.downloads.has('episode:${episode.id}');
         return [
-          MenuItem(
-            'Go to Episode',
-            () => leaveFor(EpisodePage(episode)),
-            icon: CupertinoIcons.doc_text,
-          ),
-          if (show != null)
+          if (all) ...[
             MenuItem(
-              'Go to Podcast',
-              () => leaveFor(ShowScreen(show)),
-              icon: CupertinoIcons.dot_radiowaves_left_right,
+              starred ? 'Remove Star' : 'Star',
+              () => app.podcasts.star(episode, !starred),
+              icon: starred ? CupertinoIcons.star_slash : CupertinoIcons.star,
             ),
-          MenuItem(
-            starred ? 'Remove Star' : 'Star',
-            () => app.podcasts.star(episode, !starred),
-            icon: starred ? CupertinoIcons.star_slash : CupertinoIcons.star,
-            apart: true,
-          ),
-          MenuItem(
-            'Add Bookmark',
-            () => markHere(context, p),
-            icon: CupertinoIcons.bookmark,
-          ),
-          MenuItem(
-            'Add to Playlist…',
-            () => addToPlaylist(context, [episode]),
-            icon: CupertinoIcons.text_badge_plus,
-          ),
-          if (addressOf(app.podcasts, episode) case final address?) ...[
-            MenuItem(
-              'Share Episode…',
-              () => shareText(context, '${episode.title}\n$address'),
-              icon: CupertinoIcons.share,
-            ),
-            if (addressOf(app.podcasts, episode, p.position.value)
-                case final here? when here != address)
+            if (!app.downloads.has('episode:${episode.id}'))
               MenuItem(
-                'Share from ${clock(p.position.value)}…',
-                () => shareText(context, '${episode.title}\n$here'),
-                icon: CupertinoIcons.clock,
+                'Download to Skip Ads',
+                () => fetchEpisode(context, episode),
+                icon: CupertinoIcons.cloud_download,
               ),
+            ..._shares(context, p, episode),
           ],
-          if (!kept)
-            MenuItem(
-              'Download to Skip Ads',
-              () => fetchEpisode(context, episode),
-              icon: CupertinoIcons.cloud_download,
-              apart: true,
-            ),
-          if (app.podcasts.report(episode.id) != null ||
-              app.podcasts.streamed.containsKey(episode.id))
-            MenuItem(
-              'Ads and Sponsors…',
-              () => showSheet<void>(context, (_) => AdSheet(episode)),
-              icon: CupertinoIcons.scissors,
-              apart: kept,
-            ),
           MenuItem(
             'Mark as Played',
             p.markPlayed,
             icon: CupertinoIcons.checkmark_circle,
-            apart: kept,
+            apart: all,
           ),
           MenuItem(
             'Archive',
             () => archive(context, [episode], true),
             icon: CupertinoIcons.archivebox,
           ),
+          if (app.podcasts.report(episode.id) != null ||
+              app.podcasts.streamed.containsKey(episode.id))
+            MenuItem(
+              'Ads and Sponsors…',
+              () => showSheet<void>(context, (_) => AdSheet(episode)),
+              icon: CupertinoIcons.scissors,
+            ),
           look,
           close,
         ];
@@ -1087,9 +1351,7 @@ class _Tools extends StatelessWidget {
           if (list)
             tool(
               IconTap(
-                p.isPodcast
-                    ? CupertinoIcons.list_bullet
-                    : CupertinoIcons.bookmark,
+                CupertinoIcons.list_bullet,
                 label: p.isPodcast
                     ? 'Up next, notes and transcript'
                     : 'Bookmarks',

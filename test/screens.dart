@@ -96,8 +96,7 @@ Future<void> end(WidgetTester t) async {
   await t.pump(const Duration(minutes: 5));
 }
 
-List<Episode> get fresh =>
-    app.podcasts.episodesOf(app.podcasts.playlists.first);
+List<Episode> get fresh => app.podcasts.fresh;
 
 Book bookOf(String id) => app.library.books.firstWhere((b) => b.remote == id);
 

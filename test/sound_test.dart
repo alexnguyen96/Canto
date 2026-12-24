@@ -254,8 +254,7 @@ void main() {
       final show = (await app.podcasts.directory.search('night')).first;
       await app.podcasts.follow(show);
       await app.podcasts.refresh();
-      e = app.podcasts
-          .episodesOf(app.podcasts.playlists.first)
+      e = app.podcasts.fresh
           .firstWhere((e) => e.duration == 1470)
           .copyWith(notes: 'https://youtu.be/$_video');
     }

@@ -27,7 +27,7 @@ class Keys {
     ('⇧ ↑ ↓', 'Louder or quieter'),
     ('M', 'Sound off or on'),
     ('[ ]', 'Slower or faster'),
-    ('B', 'Bookmark what plays'),
+    ('B', 'Bookmark in an audiobook'),
     ('N', 'Up next and chapters'),
     ('P', 'Open the player'),
     ('/', 'Search'),
@@ -88,7 +88,7 @@ class Keys {
           return _do(() => _louder(p, -.1));
         case LogicalKeyboardKey.keyM when !again:
           return _do(p.mute);
-        case LogicalKeyboardKey.keyB when !again && !over:
+        case LogicalKeyboardKey.keyB when !again && !over && !p.isPodcast:
           return _do(() => markHere(context, p));
         case LogicalKeyboardKey.keyN when !again && !over:
           return _do(() => openContents(context, p));

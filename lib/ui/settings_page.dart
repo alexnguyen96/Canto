@@ -553,9 +553,7 @@ class _KeepingPage extends StatelessWidget {
         ),
         Group(
           title: 'Automatic Downloads',
-          footer:
-              'Shows and playlists can keep episodes offline too; see their '
-              'settings.',
+          footer: 'Shows can keep episodes offline too; see their settings.',
           children: [
             Pick(
               'From Up Next',

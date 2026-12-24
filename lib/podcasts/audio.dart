@@ -284,15 +284,9 @@ extension EpisodeSound on Podcasts {
 
   Future<void> removeDownload(Episode e) => downloads.remove('episode:${e.id}');
 
-  /// Fetches what the settings and the playlists say to have offline.
+  /// Fetches what the settings say to have offline.
   Future<void> keepOffline() async {
-    final wanted = {
-      for (final e in upNext.take(settings.keepUpNext)) e.id: e,
-      for (final p in playlists)
-        if (p.download > 0)
-          for (final e in episodesOf(p).take(p.download)) e.id: e,
-    };
-    for (final e in wanted.values) {
+    for (final e in upNext.take(settings.keepUpNext).toList()) {
       await _downloadIfFree(e);
     }
   }

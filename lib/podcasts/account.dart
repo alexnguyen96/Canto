@@ -76,8 +76,7 @@ extension PocketAccount on Podcasts {
       (_newFollows.isNotEmpty ||
           _lineChanges.isNotEmpty ||
           _historyChanges.isNotEmpty ||
-          _untold.isNotEmpty ||
-          _playlists.any((p) => p.dirty > 0));
+          _untold.isNotEmpty);
 
   /// Syncs, and returns each show's newest episode.
   Future<Map<String, String>> _syncAll() async {
@@ -98,11 +97,6 @@ extension PocketAccount on Podcasts {
     _touched();
     final at = await pocketCasts.lastSyncAt();
     final (followed, folders) = await pocketCasts.shows();
-    final playlists = await pocketCasts.playlists();
-    final marks = await pocketCasts.bookmarks().catchError(
-      (Object _) => const <Bookmark>[],
-      test: (e) => e is ServerException && !e.isOffline && !e.isSignedOut,
-    );
     // What only this device has goes there with the first exchange.
     final there = {for (final f in followed) f.show.id};
     final now = _ms();
@@ -126,19 +120,6 @@ extension PocketAccount on Podcasts {
           if (!folders.any((x) => x.id == f.id)) f.copyWith(dirty: now),
       ];
     }
-    final known = {for (final p in playlists) p.id};
-    _playlists = [
-      for (final p in playlists)
-        if (!p.gone) p,
-      for (final p in _playlists)
-        if (!known.contains(p.id)) p.copyWith(dirty: now),
-    ];
-    final marked = {for (final b in marks) b.id};
-    _bookmarks = [
-      ...marks,
-      for (final b in _bookmarks)
-        if (!marked.contains(b.id)) b.copyWith(dirty: now),
-    ];
     _changed();
 
     // Where the account is in every show.
@@ -232,14 +213,9 @@ extension PocketAccount on Podcasts {
           PocketCasts.showRecord(id, prefs(id), follows: follows(id)),
         for (final (e, s) in batch)
           PocketCasts.episodeRecord(e.id, e.show, s, e.duration.round()),
-        for (final p in _playlists)
-          if (p.dirty > 0) PocketCasts.playlistRecord(p),
         if (paid)
           for (final f in _folders)
             if (f.dirty > 0) PocketCasts.folderRecord(f),
-        if (paid)
-          for (final b in _bookmarks)
-            if (b.dirty > 0) PocketCasts.bookmarkRecord(b),
       ], country: settings.region);
 
       // Told. What changed meanwhile keeps its mark.
@@ -259,18 +235,10 @@ extension PocketAccount on Podcasts {
           ),
         );
       }
-      _playlists = [
-        for (final p in _playlists)
-          if (p.dirty > cut) p else if (!p.gone) p.copyWith(dirty: 0),
-      ];
       if (paid) {
         _folders = [
           for (final f in _folders)
             if (f.dirty > cut) f else if (!f.gone) f.copyWith(dirty: 0),
-        ];
-        _bookmarks = [
-          for (final b in _bookmarks)
-            if (b.dirty > cut) b else if (!b.gone) b.copyWith(dirty: 0),
         ];
       }
       await _take(news);
@@ -322,25 +290,6 @@ extension PocketAccount on Podcasts {
       ];
       for (final f in by.values) {
         if (!f.gone && _folders.every((x) => x.id != f.id)) _folders.add(f);
-      }
-    }
-    for (final p in news.playlists) {
-      final at = _playlists.indexWhere((x) => x.id == p.id);
-      if (at < 0) {
-        if (!p.gone) _playlists.add(p);
-      } else if (_playlists[at].dirty == 0) {
-        final keep = _playlists[at].download;
-        p.gone
-            ? _playlists.removeAt(at)
-            : _playlists[at] = p.copyWith(download: keep);
-      }
-    }
-    for (final b in news.bookmarks) {
-      final at = _bookmarks.indexWhere((x) => x.id == b.id);
-      if (at < 0) {
-        if (!b.gone) _bookmarks.add(b);
-      } else if (_bookmarks[at].dirty == 0) {
-        b.gone ? _bookmarks.removeAt(at) : _bookmarks[at] = b;
       }
     }
   }

@@ -900,6 +900,7 @@ class Player extends ChangeNotifier {
   /// Marks what is playing as heard and moves on.
   Future<void> markPlayed() => _finish();
 
+  /// In a book. Podcasts have none.
   Future<void> addBookmark({String? title, double? at}) async {
     final seconds = at ?? position.value;
     if (now case PlayingBook(:final book)) {
@@ -914,8 +915,6 @@ class Player extends ChangeNotifier {
           created: DateTime.now(),
         ),
       );
-    } else if (now case PlayingEpisode(:final episode)) {
-      podcasts.mark(episode, seconds, title ?? chapter?.title ?? 'Bookmark');
     }
   }
 

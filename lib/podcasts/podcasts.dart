@@ -18,12 +18,12 @@ import '../servers/audiobookshelf.dart';
 import '../servers/server.dart';
 import 'ads/check.dart';
 import 'ads/sponsor.dart';
+import 'archive_rules.dart';
 import 'choices.dart';
 import 'directory.dart';
 import 'effects.dart';
 import 'feed.dart';
 import 'models.dart';
-import 'playlists.dart';
 import 'pocketcasts.dart';
 
 part 'account.dart';
@@ -80,8 +80,6 @@ class Podcasts extends ChangeNotifier {
   Map<String, Show> _followed = {};
   final _prefs = <String, ShowPrefs>{};
   List<Folder> _folders = [];
-  List<Playlist> _playlists = [...Playlist.starters];
-  List<Bookmark> _bookmarks = [];
 
   final _states = <String, EpisodeState>{};
   List<String> _upNext = [];
@@ -144,15 +142,10 @@ class Podcasts extends ChangeNotifier {
         if (e.value.starred || e.value.isPartly) e.key,
       for (final k in [...downloads.keys, ...downloads.unfinished])
         if (k.startsWith('episode:')) k.substring(8),
-      for (final b in _bookmarks) b.episode,
     };
     // The pages of followed shows are kept by themselves.
     final pool = [for (final id in named) ?_known[id]];
-    final used = {
-      for (final e in pool) e.show,
-      for (final p in _playlists)
-        for (final e in p.entries) e.episode.show,
-    };
+    final used = {for (final e in pool) e.show};
     _others.removeWhere((id, _) => !used.contains(id));
     return {
       'shows': _shows,
@@ -162,8 +155,6 @@ class Podcasts extends ChangeNotifier {
           if (_followed.containsKey(e.key)) e.key: e.value,
       },
       'folders': _folders,
-      'playlists': _playlists,
-      'bookmarks': _bookmarks,
       'upNext': _upNext,
       'pool': pool,
       'account': account,
@@ -192,10 +183,6 @@ class Podcasts extends ChangeNotifier {
         (k, v) => _prefs[k] = ShowPrefs.fromJson(v as Json),
       );
       _folders = list('folders', Folder.fromJson);
-      if (j['playlists'] != null) {
-        _playlists = list('playlists', Playlist.fromJson);
-      }
-      _bookmarks = list('bookmarks', Bookmark.fromJson);
       _upNext = (j['upNext'] as List).cast<String>();
       for (final e in list('pool', Episode.fromJson)) {
         _known[e.id] = e;
@@ -369,111 +356,30 @@ class Podcasts extends ChangeNotifier {
     ])..sort((a, b) => b.published.compareTo(a.published)),
   );
 
-  // Playlists
-
-  List<Playlist> get playlists => [
-    for (final p in _playlists)
-      if (!p.gone) p,
-  ]..sort((a, b) => a.position.compareTo(b.position));
-  Playlist? playlist(String id) =>
-      _playlists.where((p) => p.id == id && !p.gone).firstOrNull;
-
-  List<Episode> episodesOf(Playlist p) => _cached('playlist:${p.id}', () {
-    return pickedBy(p);
+  /// Out within the last two weeks and not heard to the end, newest first.
+  List<Episode> get fresh => _cached('fresh', () {
+    final since = DateTime.now().subtract(const Duration(days: 14));
+    return _pick((e, s) => !s.played && e.published.isAfter(since));
   });
 
-  /// What a playlist's rules pick, also while it is still being made.
-  List<Episode> pickedBy(Playlist p) {
-    if (p.byHand) {
-      final list = [
-        for (final e in p.entries)
-          if (p.archived || !state(e.episode.id).archived)
-            _known[e.episode.id] ?? e.episode,
-      ];
-      return p.order == ListOrder.own ? list : (list..sort(p.compare));
-    }
-    final now = DateTime.now();
-    return [
-      for (final s in _shows)
-        if (p.shows.isEmpty || p.shows.contains(s.id))
-          for (final e in _pages[s.id]?.episodes ?? const <Episode>[])
-            if (p.takes(
-              e,
-              state(e.id),
-              isDownloaded:
-                  p.downloaded != p.notDownloaded && isDownloaded(e.id),
-              now: now,
-            ))
-              e,
-    ]..sort(p.compare);
-  }
+  /// Begun and not finished, newest first.
+  List<Episode> get begun =>
+      _cached('begun', () => _pick((_, s) => s.isPartly));
 
-  /// Keeps a playlist as given, whether it is new or changed.
-  void savePlaylist(Playlist p) {
-    final next = p.copyWith(dirty: _ms());
-    final at = _playlists.indexWhere((x) => x.id == p.id);
-    _playlists = at < 0
-        ? [..._playlists, next.copyWith(position: playlists.length)]
-        : [..._playlists.take(at), next, ..._playlists.skip(at + 1)];
-    _changed();
-    syncSoon();
-  }
+  /// Of the followed shows, without what was put away.
+  List<Episode> _pick(bool Function(Episode, EpisodeState) fits) => [
+    for (final s in _shows)
+      for (final e in _pages[s.id]?.episodes ?? const <Episode>[])
+        if (state(e.id) case final at when !at.archived && fits(e, at)) e,
+  ]..sort((a, b) => b.published.compareTo(a.published));
 
-  void deletePlaylist(Playlist p) => savePlaylist(p.copyWith(gone: true));
-
-  void movePlaylist(int from, int to) {
-    final list = playlists;
-    list.insert(to, list.removeAt(from));
-    for (final (i, p) in list.indexed) {
-      if (p.position != i) savePlaylist(p.copyWith(position: i));
-    }
-  }
-
-  void addTo(Playlist p, Iterable<Episode> episodes) {
-    final there = {for (final e in p.entries) e.episode.id};
-    episodes.forEach(_remember);
-    savePlaylist(
-      p.copyWith(
-        entries: [
-          ...p.entries,
-          for (final e in episodes)
-            if (there.add(e.id)) Entry(_bare(e), _ms()),
-        ],
-      ),
-    );
-  }
-
-  void removeFrom(Playlist p, Episode e) => savePlaylist(
-    p.copyWith(
-      entries: [
-        for (final x in p.entries)
-          if (x.episode.id != e.id) x,
-      ],
-    ),
-  );
-
-  void moveWithin(Playlist p, int from, int to) {
-    final shown = episodesOf(p);
-    final ids = [for (final e in shown) e.id];
-    ids.insert(to, ids.removeAt(from));
-    final by = {for (final e in p.entries) e.episode.id: e};
-    savePlaylist(
-      p.copyWith(
-        order: ListOrder.own,
-        entries: [for (final id in ids) ?by.remove(id), ...by.values],
-      ),
-    );
-  }
-
-  /// The list named by a key such as `playlist:…`, for playing on from it.
+  /// The list named by a key such as `show:…`, for playing on from it.
   List<Episode> listOf(String key) {
     final [kind, ...rest] = key.split(':');
     final id = rest.join(':');
     return switch (kind) {
-      'playlist' => switch (playlist(id)) {
-        final p? => episodesOf(p),
-        null => const [],
-      },
+      'fresh' => fresh,
+      'begun' => begun,
       'show' => shown(id),
       'starred' => starred,
       'downloads' => downloaded,
@@ -1411,50 +1317,6 @@ class Podcasts extends ChangeNotifier {
       );
     }
     if (out.isNotEmpty) archive(out, true);
-  }
-
-  // Bookmarks
-
-  List<Bookmark> get bookmarks => [
-    for (final b in _bookmarks)
-      if (!b.gone) b,
-  ]..sort((a, b) => b.created.compareTo(a.created));
-
-  List<Bookmark> bookmarksOf(String episode) => [
-    for (final b in _bookmarks)
-      if (!b.gone && b.episode == episode) b,
-  ]..sort((a, b) => a.seconds.compareTo(b.seconds));
-
-  Bookmark mark(Episode e, double seconds, String title) {
-    _remember(e);
-    final b = Bookmark(
-      id: newId(),
-      show: e.show,
-      episode: e.id,
-      seconds: seconds.round(),
-      title: title,
-      created: _ms(),
-      dirty: _ms(),
-    );
-    _bookmarks.add(b);
-    _changed();
-    syncSoon();
-    return b;
-  }
-
-  void renameMark(Bookmark b, String title) =>
-      _replaceMark(b.copyWith(title: title, dirty: _ms()));
-  void deleteMark(Bookmark b) =>
-      _replaceMark(b.copyWith(gone: true, dirty: _ms()));
-
-  void _replaceMark(Bookmark b) {
-    _bookmarks = [
-      for (final x in _bookmarks)
-        if (x.id != b.id) x,
-      b,
-    ];
-    _changed();
-    syncSoon();
   }
 
   // The account, see account.dart

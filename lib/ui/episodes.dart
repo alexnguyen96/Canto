@@ -6,7 +6,6 @@ import 'package:share_plus/share_plus.dart';
 import '../app.dart';
 import '../core/text.dart';
 import '../podcasts/models.dart';
-import '../podcasts/playlists.dart';
 import '../podcasts/pocketcasts.dart';
 import '../podcasts/podcasts.dart';
 import 'eink.dart';
@@ -92,37 +91,28 @@ Future<void> downloadEpisodes(BuildContext context, List<Episode> list) async {
   }
 }
 
-/// Lets the user pick a playlist made by hand, or make one.
-void addToPlaylist(BuildContext context, List<Episode> list) {
-  final pods = App.of(context).podcasts;
-  void add(Playlist p) {
-    pods.addTo(p, list);
-    say(context, 'Added to ${p.title}');
+/// Plays a list from its start, with the rest behind in Up Next.
+Future<void> playAll(
+  BuildContext context,
+  List<Episode> list, {
+  String? from,
+}) async {
+  if (list.isEmpty) return;
+  final app = App.of(context), pods = app.podcasts;
+  final line = pods.upNext;
+  if (line.length > 1 &&
+      !await confirm(
+        context,
+        'Replace Up Next?',
+        '${plural(line.length, 'episode')} in it make way for '
+            '${plural(list.length, 'episode')}.',
+        'Replace',
+      )) {
+    return;
   }
-
-  unawaited(
-    showMenuAt(context, [
-      for (final p in pods.playlists)
-        if (p.byHand) MenuItem(p.title, () => add(p)),
-      MenuItem(
-        'New Playlist…',
-        () async {
-          final name = await ask(context, 'New Playlist', hint: 'Name');
-          if (name == null || name.isEmpty || !context.mounted) return;
-          final p = Playlist(
-            id: newId(),
-            title: name,
-            byHand: true,
-            order: ListOrder.own,
-          );
-          pods.savePlaylist(p);
-          add(pods.playlist(p.id)!);
-        },
-        icon: CupertinoIcons.plus,
-        apart: true,
-      ),
-    ]),
-  );
+  final some = list.take(200).toList();
+  pods.setLine(some);
+  await app.player.playEpisode(some.first, from: from);
 }
 
 List<MenuItem> episodeMenu(
@@ -151,11 +141,6 @@ List<MenuItem> episodeMenu(
             pods.queue(e, 'last');
             say(context, 'Added to Up Next');
           }, icon: CupertinoIcons.text_append),
-    MenuItem(
-      'Add to Playlist…',
-      () => addToPlaylist(context, [e]),
-      icon: CupertinoIcons.text_badge_plus,
-    ),
     MenuItem(
       s.starred ? 'Remove Star' : 'Star',
       () => pods.star(e, !s.starred),
@@ -273,12 +258,9 @@ class Selection extends ChangeNotifier {
 
 /// What can be done with the picked ones, at the bottom of the page.
 class SelectionBar extends StatelessWidget {
-  const SelectionBar(this.selection, this.list, {super.key, this.playlist});
+  const SelectionBar(this.selection, this.list, {super.key});
   final Selection selection;
   final List<Episode> list;
-
-  /// The one made by hand that is shown, to take episodes out of it.
-  final Playlist? playlist;
 
   @override
   Widget build(BuildContext context) {
@@ -402,27 +384,6 @@ class SelectionBar extends StatelessWidget {
         () => act(() => pods.starAll(some, star)),
         icon: star ? CupertinoIcons.star : CupertinoIcons.star_slash,
       ),
-      MenuItem(
-        'Add to Playlist…',
-        () => addToPlaylist(context, some),
-        icon: CupertinoIcons.text_badge_plus,
-      ),
-      if (playlist case final p?)
-        MenuItem(
-          'Remove from Playlist',
-          () => act(() {
-            final gone = {for (final e in some) e.id};
-            pods.savePlaylist(
-              p.copyWith(
-                entries: [
-                  for (final x in p.entries)
-                    if (!gone.contains(x.episode.id)) x,
-                ],
-              ),
-            );
-          }),
-          icon: CupertinoIcons.minus_circle,
-        ),
       if (some.any((e) => pods.isQueued(e.id)))
         MenuItem(
           'Remove from Up Next',

@@ -12,7 +12,6 @@ import 'discover_page.dart';
 import 'episode_lists.dart';
 import 'library_page.dart';
 import 'player.dart';
-import 'playlist_pages.dart';
 import 'podcasts_page.dart';
 import 'reading_now.dart';
 import 'search_page.dart';
@@ -500,7 +499,6 @@ class _Sidebar extends StatelessWidget {
       VoidCallback onTap,
       bool on, {
       int? count,
-      List<MenuItem> Function()? menu,
     }) => Builder(
       builder: (context) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
@@ -508,9 +506,6 @@ class _Sidebar extends StatelessWidget {
           selected: on,
           child: Tap(
             onTap: onTap,
-            onLongPress: menu == null
-                ? null
-                : () => showMenuAt(context, menu()),
             child: Container(
               height: onDesk ? 34 : 38,
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -542,10 +537,10 @@ class _Sidebar extends StatelessWidget {
       ),
     );
     Widget head(
-      String title,
-      String label,
-      void Function(BuildContext) onNew,
-    ) => Padding(
+      String title, [
+      String? label,
+      void Function(BuildContext)? onNew,
+    ]) => Padding(
       padding: const EdgeInsets.fromLTRB(22, 18, 14, 4),
       child: Row(
         children: [
@@ -555,16 +550,19 @@ class _Sidebar extends StatelessWidget {
               style: context.note.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
-          Builder(
-            builder: (context) => IconTap(
-              CupertinoIcons.plus,
-              label: label,
-              size: 16,
-              room: 28,
-              color: c.dim,
-              onTap: () => onNew(context),
+          if (onNew == null)
+            const SizedBox(height: 28)
+          else
+            Builder(
+              builder: (context) => IconTap(
+                CupertinoIcons.plus,
+                label: label!,
+                size: 16,
+                room: 28,
+                color: c.dim,
+                onTap: () => onNew(context),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -575,14 +573,12 @@ class _Sidebar extends StatelessWidget {
       IconData icon,
       Widget page, {
       int? count,
-      List<MenuItem> Function()? menu,
     }) => row(
       title,
       icon,
       () => onPage(tab, name, page),
       this.tab == tab && top == name,
       count: count,
-      menu: menu,
     );
     return Container(
       width: width + MediaQuery.paddingOf(context).left,
@@ -604,11 +600,7 @@ class _Sidebar extends StatelessWidget {
                         () => onTab(i),
                         i == tab && top == null,
                       ),
-                    head(
-                      'Podcasts',
-                      'New playlist',
-                      (_) => editPlaylist(context),
-                    ),
+                    head('Podcasts'),
                     page(
                       3,
                       'next',
@@ -617,27 +609,22 @@ class _Sidebar extends StatelessWidget {
                       const UpNextPage(),
                       count: pods.upNext.length,
                     ),
-                    for (final p in pods.playlists)
-                      page(
-                        3,
-                        'playlist:${p.id}',
-                        p.title,
-                        pictureOf(p),
-                        PlaylistPage(p.id),
-                        menu: () => [
-                          MenuItem(
-                            'Edit…',
-                            () => editPlaylist(context, p),
-                            icon: CupertinoIcons.slider_horizontal_3,
-                          ),
-                          if (pods.playlists.length > 1)
-                            MenuItem(
-                              'Put in Order…',
-                              () => arrangePlaylists(context),
-                              icon: CupertinoIcons.line_horizontal_3,
-                            ),
-                        ],
-                      ),
+                    page(
+                      3,
+                      'fresh',
+                      'New Releases',
+                      CupertinoIcons.sparkles,
+                      const NewReleases(),
+                      count: pods.fresh.length,
+                    ),
+                    page(
+                      3,
+                      'begun',
+                      'In Progress',
+                      CupertinoIcons.play_circle,
+                      const InProgress(),
+                      count: pods.begun.length,
+                    ),
                     page(
                       3,
                       'yours',

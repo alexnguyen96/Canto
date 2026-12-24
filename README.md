@@ -17,7 +17,8 @@ under [AGPL-3.0-only](LICENSE).
 - **Player in one colour.** White, black, the colour of the cover, or whichever
   suits the light or dark appearance. A blurred cover is there too. Change it
   under **Settings, Player Colour**. Text stays easy to read on every cover. Scroll
-  up in the player for the chapters.
+  up in the player for the chapters or Up Next, and for star, download and share.
+  Tap the names to go to the episode, the podcast, the book or its author.
 - **Reading.** Pages that curl under your finger, as in Books. Two pages side by
   side on wide screens, scrolling if you prefer, a choice of fonts, highlights and
   notes, bookmarks and search. Opens EPUB, PDF and CBZ, also from your device.
@@ -198,10 +199,11 @@ own YouTube or Spotify key, which stays on the device.
 
 **Pocket Casts.** Canto can take the place of the Pocket Casts app. Sign in under
 **Settings, Pocket Casts**, with a password or, for Google and Apple accounts, with
-a browser. From then on your shows, folders, playlists, Up Next, places, stars,
-archive, bookmarks, history, files and the settings of each show are kept the same
-on both sides. Folders and bookmarks travel with Pocket Casts Plus only; in Canto
-they work without it. Without an account everything stays on the device.
+a browser. From then on your shows, folders, Up Next, places, stars, archive,
+history, files and the settings of each show are kept the same on both sides.
+Folders travel with Pocket Casts Plus only; in Canto they work without it. Canto has
+no playlists or bookmarks for podcasts, and leaves those in your account alone.
+Without an account everything stays on the device.
 
 Pocket Casts offers no official interface for other apps, so this can stop working.
 

@@ -6,7 +6,6 @@ import 'package:canto/ui/library_page.dart';
 import 'package:canto/ui/player.dart';
 import 'package:canto/ui/eink.dart';
 import 'package:canto/ui/episode_lists.dart';
-import 'package:canto/ui/playlist_pages.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/search_page.dart';
 import 'package:canto/ui/settings_page.dart';
@@ -66,7 +65,7 @@ void main() {
           await t.tap(find.text('New Releases').first);
           await settle(t);
           expect(find.byType(UpNextPage), findsNothing);
-          expect(find.byType(PlaylistPage), findsOneWidget);
+          expect(find.byType(NewReleases), findsOneWidget);
           await t.tap(find.text('Rainy days').first);
           await settle(t);
           expect(find.byType(ShelfPage), findsOneWidget);

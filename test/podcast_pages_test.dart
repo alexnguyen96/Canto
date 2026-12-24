@@ -1,7 +1,7 @@
 import 'package:canto/podcasts/choices.dart';
 import 'package:canto/ui/episode_lists.dart';
 import 'package:canto/ui/episodes.dart';
-import 'package:canto/ui/playlist_pages.dart';
+import 'package:canto/ui/folder_pages.dart';
 import 'package:canto/ui/podcast_pages.dart';
 import 'package:canto/ui/podcasts_page.dart';
 import 'package:flutter_test/flutter_test.dart' hide Skip;
@@ -22,8 +22,7 @@ void main() {
         )
         ..queueAll(fresh, 'last')
         ..star(fresh[1], true)
-        ..setPlayed(fresh[2], true)
-        ..mark(fresh[3], 754, 'A letter worth hearing twice');
+        ..setPlayed(fresh[2], true);
       await visit(t, const PodcastsPage());
       expect(find.text('New Releases'), findsOneWidget);
       await shoot(t, 'pod-$label-1-home');
@@ -31,21 +30,18 @@ void main() {
       await visit(t, const FolderPage('f1'));
       expect(find.text('Evenings'), findsWidgets);
       await shoot(t, 'pod-$label-2-folder');
-      await visit(t, PlaylistPage(pods.playlists.first.id));
-      await shoot(t, 'pod-$label-3-playlist');
-      await t.tap(find.text('Edit'));
-      await settle(t);
-      expect(find.textContaining('right now'), findsNothing);
-      await shoot(t, 'pod-$label-4-edit');
-      await t.tap(find.text('Save'));
-      await settle(t);
+      await visit(t, const NewReleases());
+      expect(find.text('Play All'), findsOneWidget);
+      await shoot(t, 'pod-$label-3-new');
+      await visit(t, const InProgress());
+      expect(find.text('Nothing here'), findsOneWidget);
       await visit(t, const UpNextPage());
       await shoot(t, 'pod-$label-5-upnext');
       await visit(t, const YourEpisodes());
       await shoot(t, 'pod-$label-6-yours');
-      await visit(t, const BookmarksPage());
-      expect(find.text('12:34'), findsOneWidget);
-      await shoot(t, 'pod-$label-7-bookmarks');
+      // Podcasts have neither.
+      expect(find.textContaining('ookmark'), findsNothing);
+      expect(find.textContaining('laylist'), findsNothing);
       await visit(t, const DownloadsPage());
       expect(find.text('Nothing here'), findsOneWidget);
       await visit(t, const HistoryPage());
@@ -67,7 +63,7 @@ void main() {
   testWidgets('swiping and picking episodes', (t) async {
     await start(t);
     final pods = app.podcasts, list = [...fresh];
-    await visit(t, PlaylistPage(pods.playlists.first.id));
+    await visit(t, const NewReleases());
     final tile = find.byType(EpisodeTile);
     // A short way to the right puts it next, further puts it last.
     await t.drag(tile.at(0), const Offset(100, 0));
@@ -79,7 +75,7 @@ void main() {
     await t.drag(tile.at(2), const Offset(-100, 0));
     await settle(t);
     expect(pods.state(list[2].id).archived, isTrue);
-    expect(pods.episodesOf(pods.playlists.first), hasLength(list.length - 1));
+    expect(pods.fresh, hasLength(list.length - 1));
 
     await t.tap(find.bySemanticsLabel('More'));
     await settle(t);

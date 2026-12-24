@@ -39,7 +39,7 @@ enum Press {
   skip('Skip'),
   chapter('Chapter'),
   episode('Next Episode'),
-  bookmark('Add a Bookmark'),
+  bookmark('Bookmark in Books'),
   none('Nothing');
 
   const Press(this.label);
