@@ -263,6 +263,11 @@ class Selection extends ChangeNotifier {
     notifyListeners();
   }
 
+  void add(Iterable<Episode> some) {
+    _ids.addAll([for (final e in some) e.id]);
+    notifyListeners();
+  }
+
   /// All of [list], or none when all were picked.
   void all(List<Episode> list) {
     final ids = {for (final e in list) e.id};

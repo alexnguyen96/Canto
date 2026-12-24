@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../core/text.dart';
@@ -629,17 +630,10 @@ class _UpNextState extends State<_UpNext> {
 
 /// What plays after this one, which can be put in order.
 class NextSliver extends StatelessWidget {
-  const NextSliver(
-    this.player,
-    this.c, {
-    super.key,
-    required this.selection,
-    this.side = 20,
-  });
+  const NextSliver(this.player, this.c, {super.key, required this.selection});
   final Player player;
   final PlayerColors c;
   final Selection selection;
-  final double side;
 
   /// Up Next without what plays, which stands at its top.
   static List<Episode> lineOf(Podcasts pods, Player player) => [
@@ -655,26 +649,22 @@ class NextSliver extends StatelessWidget {
       builder: (context, _) {
         final line = lineOf(pods, player);
         final before = pods.upNext.length - line.length;
-        NextRow row(int i) => NextRow(
+        NextRow row(BuildContext _, int i) => NextRow(
           player,
           c,
-          line[i],
+          line,
+          i,
           key: ValueKey(line[i].id),
-          at: selection.on ? null : i,
           selection: selection,
-          side: side,
         );
         return selection.on
-            ? SliverList.builder(
-                itemCount: line.length,
-                itemBuilder: (_, i) => row(i),
-              )
+            ? SliverList.builder(itemCount: line.length, itemBuilder: row)
             : SliverReorderableList(
                 itemCount: line.length,
                 onReorderItem: (a, b) => pods.move(a + before, b + before),
                 proxyDecorator: (child, _, _) =>
                     ColoredBox(color: c.ground, child: child),
-                itemBuilder: (_, i) => row(i),
+                itemBuilder: row,
               );
       },
     );
@@ -697,128 +687,157 @@ class NextBar extends StatelessWidget {
   );
 }
 
-/// An episode that plays after this one.
+/// An episode that plays after this one. A tap shows what it is about and holding
+/// it plays it, or the other way round.
 class NextRow extends StatelessWidget {
   const NextRow(
     this.player,
     this.c,
-    this.episode, {
+    this.line,
+    this.at, {
     super.key,
-    required this.at,
     required this.selection,
-    this.side = 20,
   });
   final Player player;
   final PlayerColors c;
-  final Episode episode;
 
-  /// Its place in the line; null while episodes are picked.
-  final int? at;
+  /// The line, and the place in it.
+  final List<Episode> line;
+  final int at;
   final Selection selection;
-  final double side;
 
   @override
   Widget build(BuildContext context) {
-    final app = App.of(context), pods = app.podcasts, e = episode;
-    final show = pods.show(e.show), picking = selection.on;
+    final app = App.of(context), e = line[at], taps = app.settings;
+    void play() => unawaited(player.playEpisode(e));
+    void open() => unawaited(showEpisode(context, e));
+    List<MenuItem> around() => [
+      if (at > 0)
+        MenuItem(
+          'Select All Above',
+          () => selection.add(line.take(at + 1)),
+          icon: CupertinoIcons.arrow_up_to_line,
+        ),
+      if (at < line.length - 1)
+        MenuItem(
+          'Select All Below',
+          () => selection.add(line.skip(at)),
+          icon: CupertinoIcons.arrow_down_to_line,
+        ),
+    ];
+    if (selection.on) {
+      return Tap(
+        onTap: () => selection.toggle(e),
+        onLongPress: () => showMenuAt(context, around()),
+        child: _face(context, app, e),
+      );
+    }
+    return Tinted(
+      c.palette,
+      child: LineSwipe(
+        e,
+        child: Tap(
+          onTap: () => taps.tapPlays ? play() : open(),
+          // The other button of a mouse is for menus.
+          onLongPress: onDesk
+              ? () => showMenuAt(context, [
+                  MenuItem('Play Now', play, icon: CupertinoIcons.play),
+                  MenuItem(
+                    'Episode Details',
+                    open,
+                    icon: CupertinoIcons.info_circle,
+                  ),
+                  ...episodeMenu(context, e, selection: selection),
+                ])
+              : () {
+                  unawaited(HapticFeedback.mediumImpact());
+                  taps.tapPlays ? open() : play();
+                },
+          child: _face(context, app, e),
+        ),
+      ),
+    );
+  }
+
+  Widget _face(BuildContext context, Services app, Episode e) {
+    final pods = app.podcasts, show = pods.show(e.show), picking = selection.on;
     final signs = [
       if (pods.state(e.id).starred) CupertinoIcons.star_fill,
       if (pods.isDownloaded(e.id)) CupertinoIcons.arrow_down_circle_fill,
     ];
-    void play() => unawaited(player.playEpisode(e));
-    void open() => unawaited(showEpisode(context, e));
-    final row = Tap(
-      onTap: () => picking
-          ? selection.toggle(e)
-          : app.settings.tapPlays
-          ? play()
-          : open(),
-      onLongPress: picking
-          ? null
-          : () => showMenuAt(context, [
-              MenuItem('Play Now', play, icon: CupertinoIcons.play),
-              MenuItem(
-                'Episode Details',
-                open,
-                icon: CupertinoIcons.info_circle,
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 9, picking ? 20 : 9, 9),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.faint, width: .5)),
+      ),
+      child: Row(
+        children: [
+          if (picking)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Icon(
+                selection.has(e)
+                    ? CupertinoIcons.checkmark_circle_fill
+                    : CupertinoIcons.circle,
+                size: 23,
+                color: selection.has(e) ? c.ink : c.dim,
               ),
-              ...episodeMenu(context, e, selection: selection),
-            ]),
-      child: Container(
-        padding: EdgeInsets.fromLTRB(side, 9, picking ? side : side - 11, 9),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: c.faint, width: .5)),
-        ),
-        child: Row(
-          children: [
-            if (picking)
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Icon(
-                  selection.has(e)
-                      ? CupertinoIcons.checkmark_circle_fill
-                      : CupertinoIcons.circle,
-                  size: 23,
-                  color: selection.has(e) ? c.ink : c.dim,
+            ),
+          SizedBox(
+            width: 42,
+            height: 42,
+            child: CoverView(
+              pods.art(show, e),
+              title: show?.title ?? e.title,
+              square: true,
+              shadow: false,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  e.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.small.copyWith(color: c.ink),
                 ),
-              ),
-            SizedBox(
-              width: 42,
-              height: 42,
-              child: CoverView(
-                pods.art(show, e),
-                title: show?.title ?? e.title,
-                square: true,
-                shadow: false,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    e.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.small.copyWith(color: c.ink),
-                  ),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          fetching(app, e) ?? episodeLine(pods, e),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.note.copyWith(color: c.dim),
-                        ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        fetching(app, e) ?? episodeLine(pods, e),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.note.copyWith(color: c.dim),
                       ),
-                      for (final icon in signs)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 5),
-                          child: Icon(icon, size: 12, color: c.dim),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                    for (final icon in signs)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 5),
+                        child: Icon(icon, size: 12, color: c.dim),
+                      ),
+                  ],
+                ),
+              ],
             ),
-            // Where nothing can be swiped away.
-            if (!picking && (onDesk || c.eink))
-              IconTap(
-                CupertinoIcons.minus_circle,
-                label: 'Remove from Up Next',
-                size: 20,
-                room: 36,
-                color: c.dim,
-                onTap: () => pods.unqueue(e),
-              ),
-            if (at case final i?) Handle(i, color: c.dim),
-          ],
-        ),
+          ),
+          // For a mouse, and for e-ink, where a swipe is hard to see.
+          if (!picking && (onDesk || c.eink))
+            IconTap(
+              CupertinoIcons.minus_circle,
+              label: 'Remove from Up Next',
+              size: 20,
+              room: 36,
+              color: c.dim,
+              onTap: () => pods.unqueue(e),
+            ),
+          if (!picking) Handle(at, color: c.dim),
+        ],
       ),
     );
-    return picking ? row : Tinted(c.palette, child: LineSwipe(e, child: row));
   }
 }
 

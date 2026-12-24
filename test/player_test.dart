@@ -199,7 +199,7 @@ void main() {
     expect(find.bySemanticsLabel('Downloaded').hitTestable(), findsOneWidget);
     await shoot(t, 'under-3-downloaded');
 
-    // Without chapters, what plays next.
+    // Without chapters only the buttons come up. What plays next has its own list.
     final r = app.player.recording!;
     app.player.recording = Recording(
       tracks: r.tracks,
@@ -207,12 +207,25 @@ void main() {
       duration: r.duration,
     );
     app.podcasts.star(e, true);
-    await settle(t);
-    expect(find.byType(NextRow).hitTestable(), findsWidgets);
-    await shoot(t, 'under-4-next');
     await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
     await settle(t, 10);
-    await shoot(t, 'under-5-rest');
+    final share = find.bySemanticsLabel('Share').hitTestable();
+    expect(share, findsNothing);
+    await shoot(t, 'under-4-plain');
+    await t.drag(find.byType(PlayerScreen), const Offset(0, -60));
+    await settle(t, 10);
+    expect(share, findsOneWidget);
+    expect(find.bySemanticsLabel('More buttons').hitTestable(), findsNothing);
+    expect(find.text('Up Next'), findsNothing);
+    expect(find.byType(NextRow), findsNothing);
+    await shoot(t, 'under-5-pulled');
+    await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
+    await settle(t, 10);
+    await t.tap(find.bySemanticsLabel('More buttons'));
+    await settle(t, 10);
+    expect(share, findsOneWidget);
+    await t.drag(find.byType(PlayerScreen), const Offset(0, 260));
+    await settle(t, 10);
 
     await t.tap(find.text(app.podcasts.show(e.show)!.title).last);
     await settle(t);
@@ -247,7 +260,7 @@ void main() {
     await end(t);
   });
 
-  /// An episode without chapters plays, and the others wait behind it.
+  /// An episode plays, and the others wait behind it.
   Future<List<Episode>> playFirst(WidgetTester t) async {
     await visit(t);
     for (final e in fresh.reversed) {
@@ -255,24 +268,15 @@ void main() {
     }
     await t.runAsync(() => app.player.playEpisode(fresh.first));
     await settle(t);
-    final r = app.player.recording!;
-    app.player.recording = Recording(
-      tracks: r.tracks,
-      chapters: const [],
-      duration: r.duration,
-    );
-    await settle(t);
     unawaited(openPlayer(t.element(find.byType(ReadingNow))));
     await settle(t, 10);
-    await t.drag(find.byType(PlayerScreen), const Offset(0, -420));
-    await settle(t);
     return app.podcasts.upNext.skip(1).toList();
   }
 
   testWidgets('the star is at hand, share and download beneath', (t) async {
     await start(t);
     await playFirst(t);
-    await t.drag(find.byType(PlayerScreen), const Offset(0, 160));
+    await t.drag(find.byType(PlayerScreen), const Offset(0, -260));
     await settle(t);
     await shoot(t, 'star-1-place');
     final star = t.getRect(find.bySemanticsLabel('Star').hitTestable());
@@ -295,6 +299,9 @@ void main() {
     List<String> now() => ids(pods.upNext.skip(1));
     final row = find.byType(NextRow).hitTestable();
     Finder rowOf(Episode e) => find.byKey(ValueKey(e.id)).hitTestable();
+    expect(row, findsNothing);
+    await t.tap(find.bySemanticsLabel('Up next, notes and transcript'));
+    await settle(t, 10);
     await shoot(t, 'line-1-rows');
 
     // By its handle, one place down.
@@ -357,16 +364,30 @@ void main() {
       await settle(t);
     }
     await shoot(t, 'line-5-picked');
+    await t.longPress(find.byKey(ValueKey(some.last)).hitTestable());
+    await settle(t);
+    await t.tap(find.text('Select All Below'));
+    await settle(t);
+    expect(find.text('${now().length - 1} selected'), findsOneWidget);
+    for (final id in now().skip(3)) {
+      await t.tap(find.byKey(ValueKey(id)).hitTestable());
+      await settle(t);
+    }
     await t.tap(find.bySemanticsLabel('Move to top'));
     await settle(t);
     expect(now().take(2), some);
 
-    // With the setting of Pocket Casts, a tap plays at once.
-    app.settings.tapPlays = true;
-    await t.tap(row.at(1));
+    // Holding one plays it, or a tap with the setting of Pocket Casts.
+    await t.longPress(rowOf(pods.upNext[2]));
     await t.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
     await settle(t);
     expect(app.player.isNow(some[1]), isTrue);
+    app.settings.tapPlays = true;
+    final last = pods.upNext[2];
+    await t.tap(rowOf(last));
+    await t.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+    await settle(t);
+    expect(app.player.isNow(last.id), isTrue);
     await end(t);
   });
 }

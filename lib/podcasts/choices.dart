@@ -13,7 +13,8 @@ enum EpisodeOrder {
   const EpisodeOrder(this.label);
   final String label;
 
-  static const shown = [newest, oldest, shortest, longest, titleUp, titleDown];
+  /// What can be chosen here. Pocket Casts has more, and they are kept.
+  static const shown = [newest, oldest, titleUp, titleDown];
 }
 
 enum Grouping {

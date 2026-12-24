@@ -30,6 +30,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _licences();
   if (kIsWeb) unawaited(BrowserContextMenu.disableContextMenu());
+  if (kIsWeb) _staysUpright();
   if (!await claimStorage()) return runApp(const _OtherTab());
   if (kIsWeb) {
     const secrets = KeychainSecrets(), name = 'server-password';
@@ -67,6 +68,17 @@ Future<void> main() async {
   unawaited(services.finishDownloads());
   // The Mac and the web are open for days.
   Timer.periodic(const Duration(minutes: 30), (_) => services.refresh());
+}
+
+/// A phone does not turn. The apps have it in their projects; a browser can be
+/// asked, and does it for an app that was put on the home screen.
+void _staysUpright() {
+  final view = WidgetsBinding.instance.platformDispatcher.views.first;
+  if ((view.physicalSize / view.devicePixelRatio).shortestSide >= 600) return;
+  unawaited(
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp])
+        .then((_) {}, onError: (Object _) {}),
+  );
 }
 
 Services _services(AudioEngine engine) => Services(

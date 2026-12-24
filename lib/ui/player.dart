@@ -20,7 +20,6 @@ import 'home.dart';
 import 'library_page.dart' show ShelfPage;
 import 'paint.dart';
 import 'player_sheets.dart';
-import 'episode_lists.dart' show lineMenu;
 import 'episodes.dart';
 import 'podcast_pages.dart';
 import 'theme.dart';
@@ -140,8 +139,8 @@ class PlayerScreen extends StatelessWidget {
   }
 }
 
-/// What is seen first, and beneath it the chapters, or what plays next: they come
-/// up with the finger, as Up Next once did in Music.
+/// What is seen first. Beneath it are a few buttons and the chapters: they come up
+/// with the finger, as Up Next once did in Music.
 class _Face extends StatefulWidget {
   const _Face({
     required this.player,
@@ -161,7 +160,6 @@ class _Face extends StatefulWidget {
 }
 
 class _FaceState extends State<_Face> {
-  final _selection = Selection();
   SheetScroll? _scroll;
   double _tall = 0;
 
@@ -172,20 +170,8 @@ class _FaceState extends State<_Face> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    // What is picked from should be in sight.
-    _selection.addListener(() {
-      if (_selection.on && _scroll!.offset < _tall - _Top.height) {
-        _go(_tall - _Top.height);
-      }
-    });
-  }
-
-  @override
   void dispose() {
     _scroll?.dispose();
-    _selection.dispose();
     super.dispose();
   }
 
@@ -203,6 +189,15 @@ class _FaceState extends State<_Face> {
           );
   }
 
+  /// The row beneath the player is either open or shut.
+  void _settle() {
+    final at = _scroll!.offset;
+    if (at < 1 || at > _Extras.height - 1) return;
+    scheduleMicrotask(() {
+      if (mounted) _go(at > _Extras.height / 2 ? _Extras.height : 0);
+    });
+  }
+
   /// To the chapter that plays, with a few before it.
   void _toChapters() {
     final before = widget.player.chapterIndex - 2;
@@ -218,120 +213,108 @@ class _FaceState extends State<_Face> {
     builder: (context, box) {
       final p = widget.player, c = widget.c;
       final side = box.maxWidth > 480 ? 48.0 : 28.0;
-      if (widget.beside) return _first(box, side, null);
+      final more = p.chapters.length > 1;
+      final lying = box.maxHeight < 440 && box.maxWidth > 520;
+      if (widget.beside || lying && !more) return _first(box, side, null);
       final app = App.of(context);
       final low = box.maxHeight < 620;
-      final lying = box.maxHeight < 440 && box.maxWidth > 520;
-      final more = p.chapters.length > 1;
-      final next = more || !p.isPodcast
-          ? const <Episode>[]
-          : NextSliver.lineOf(app.podcasts, p);
       // The top of the list looks out, and tells that there is one.
-      final peek = lying ? 0.0 : (low ? 34.0 : 44.0);
+      final peek = lying
+          ? 0.0
+          : more
+          ? (low ? 34.0 : 44.0)
+          : (low ? 18.0 : 26.0);
       _tall = box.maxHeight - peek;
       final origin = switch (widget.now) {
         PlayingBook(:final book) => app.library.origin(book),
         _ => '',
       };
-      Widget words(String text) => SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(side, 18, side, 40),
-          child: Text(text, style: context.note.copyWith(color: c.dim)),
-        ),
-      );
       return Stack(
         children: [
-          CustomScrollView(
-            controller: _scroll,
-            slivers: [
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: _tall,
-                  child: _first(
-                    box.copyWith(maxHeight: _tall),
-                    side,
-                    more ? _toChapters : null,
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: side),
-                  child: _Unfolding(
-                    _scroll!,
-                    still: c.eink,
-                    row: _Extras(player: p, now: widget.now, c: c),
-                    child: Tap(
-                      onTap: _toChapters,
-                      child: SizedBox(
-                        height: 52,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                more
-                                    ? 'Chapters'
-                                    : p.isPodcast
-                                    ? 'Up Next'
-                                    : 'This Audiobook',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: context.strong.copyWith(
-                                  fontSize: 20,
-                                  color: c.ink,
-                                ),
-                              ),
-                            ),
-                            if (more || next.isNotEmpty)
-                              Text(
-                                more
-                                    ? '${p.chapterIndex + 1} of '
-                                          '${p.chapters.length}'
-                                    : box.maxWidth < 360
-                                    ? plural(next.length, 'episode')
-                                    : linesOf(app.podcasts, next),
-                                style: context.small.copyWith(color: c.dim),
-                              ),
-                            if (next.isNotEmpty) ...[
-                              const SizedBox(width: 4),
-                              // Its dots end where the lines above do.
-                              Transform.translate(
-                                offset: const Offset(8, 0),
-                                child: MoreButton(
-                                  color: c.ink,
-                                  items: () =>
-                                      lineMenu(context, selection: _selection),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
+          NotificationListener<ScrollEndNotification>(
+            onNotification: (_) {
+              _settle();
+              return false;
+            },
+            child: CustomScrollView(
+              controller: _scroll,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: _tall,
+                    child: _first(
+                      box.copyWith(maxHeight: _tall),
+                      side,
+                      more ? _toChapters : null,
                     ),
                   ),
                 ),
-              ),
-              if (more) ...[
-                SliverFixedExtentList.builder(
-                  itemExtent: ChapterRow.height,
-                  itemCount: p.chapters.length,
-                  itemBuilder: (context, i) => ChapterRow(p, c, i, side: side),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: side),
+                    child: _Unfolding(
+                      _scroll!,
+                      still: c.eink,
+                      row: _Extras(player: p, now: widget.now, c: c),
+                      child: more
+                          ? Tap(
+                              onTap: _toChapters,
+                              child: SizedBox(
+                                height: 52,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Chapters',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: context.strong.copyWith(
+                                          fontSize: 20,
+                                          color: c.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${p.chapterIndex + 1} of ${p.chapters.length}',
+                                      style: context.small.copyWith(
+                                        color: c.dim,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : _More(
+                              _scroll!,
+                              peek,
+                              c,
+                              onTap: () => _go(_Extras.height),
+                            ),
+                    ),
+                  ),
                 ),
-                words(
-                  [
-                    '${p.chapters.length} chapters, ${span(p.duration)}',
-                    if (origin.isNotEmpty) 'From $origin',
-                  ].join('\n'),
-                ),
-              ] else if (!p.isPodcast)
-                words('${span(p.duration)}\nFrom $origin')
-              else if (next.isEmpty)
-                words('Episodes you add play after this one.')
-              else ...[
-                NextSliver(p, c, selection: _selection, side: side),
-                const SliverPadding(padding: EdgeInsets.only(bottom: 120)),
+                if (more) ...[
+                  SliverFixedExtentList.builder(
+                    itemExtent: ChapterRow.height,
+                    itemCount: p.chapters.length,
+                    itemBuilder: (context, i) =>
+                        ChapterRow(p, c, i, side: side),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(side, 18, side, 40),
+                      child: Text(
+                        [
+                          '${p.chapters.length} chapters, ${span(p.duration)}',
+                          if (origin.isNotEmpty) 'From $origin',
+                        ].join('\n'),
+                        style: context.note.copyWith(color: c.dim),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
           Positioned(
             left: 0,
@@ -358,13 +341,6 @@ class _FaceState extends State<_Face> {
               ),
             ),
           ),
-          if (next.isNotEmpty)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: NextBar(_selection, next, c),
-            ),
         ],
       );
     },
@@ -424,6 +400,42 @@ class _Unfolding extends StatelessWidget {
         ],
       );
     },
+  );
+}
+
+/// Tells that there is something beneath, when no chapters look out.
+class _More extends StatelessWidget {
+  const _More(this.scroll, this.height, this.c, {required this.onTap});
+  final ScrollController scroll;
+  final double height;
+  final PlayerColors c;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: scroll,
+    builder: (context, child) {
+      final far = scroll.hasClients ? scroll.offset : 0.0;
+      final shut = 1 - (far / _Extras.height * 2).clamp(0.0, 1.0);
+      return IgnorePointer(
+        ignoring: shut == 0,
+        child: Opacity(opacity: shut, child: child),
+      );
+    },
+    child: SizedBox(
+      height: height,
+      child: Tap(
+        label: 'More buttons',
+        onTap: onTap,
+        child: Center(
+          child: Icon(
+            CupertinoIcons.chevron_compact_up,
+            size: 22,
+            color: c.dim,
+          ),
+        ),
+      ),
+    ),
   );
 }
 
@@ -1168,7 +1180,14 @@ class _Title extends StatelessWidget {
       case PlayingEpisode(:final episode):
         return [
           if (all) ...[
-            if (!app.downloads.has('episode:${episode.id}'))
+            if (app.downloads.progress('episode:${episode.id}') != null)
+              MenuItem(
+                'Stop the Download',
+                () => app.downloads.stop('episode:${episode.id}'),
+                icon: CupertinoIcons.stop_circle,
+                about: fetching(app, episode),
+              )
+            else if (!app.downloads.has('episode:${episode.id}'))
               MenuItem(
                 'Download to Skip Ads',
                 () => fetchEpisode(context, episode),
