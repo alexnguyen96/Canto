@@ -406,6 +406,24 @@ class SelectionBar extends StatelessWidget {
                       }),
                     ),
                     QuietIcon(
+                      LucideIcons.copy,
+                      label: 'Copy as text',
+                      onPressed: run(() async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final text = TaskActions.asText(
+                          store,
+                          ids,
+                          all?.call() ?? const [],
+                        );
+                        await Clipboard.setData(ClipboardData(text: text));
+                        toastOn(
+                          messenger,
+                          'Copied ${plural(ids.length, 'task')}',
+                        );
+                        return true;
+                      }),
+                    ),
+                    QuietIcon(
                       LucideIcons.trash2,
                       label: 'Delete',
                       color: ids.isEmpty ? null : c.danger,
@@ -432,7 +450,8 @@ class SelectionBar extends StatelessWidget {
                         return true;
                       }),
                     ),
-                  ],
+                    // On the narrowest phones the buttons share the width.
+                  ].map((button) => Flexible(child: button)).toList(),
                 ),
               ],
             ),

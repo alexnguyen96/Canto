@@ -97,7 +97,8 @@ down while it is folded, with a spoken label.
 A button in the bar of Today and of every project starts picking tasks, with
 none picked yet. The bulk actions at the bottom stay disabled until one is, and
 closing a sheet without a choice keeps the tasks selected. Sub-tasks go along
-with a selected parent.
+with a selected parent, except when copying: that takes the titles of exactly the
+selected tasks, one on each line, in the order of the list.
 
 ### Marks of services
 

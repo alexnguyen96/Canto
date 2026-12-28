@@ -19,7 +19,8 @@ because their bundle IDs differ: `dev.cadence.cadence` is this one.
 
 - **Tasks:** projects, sub-projects, sections, sub-tasks, labels, filters,
   priorities, deadlines, durations, reminders, comments, files, sharing, list,
-  board and calendar layouts, bulk edits, undo and CSV templates.
+  board and calendar layouts, bulk edits, copying several tasks as text, undo and
+  CSV templates.
 - **Quick Add:** Todoist's typed syntax, understood on the device.
 - **Calendar:** month, week, three-day, day and list views, with drag to
   reschedule tasks and to change the length of events, reminders on events, and

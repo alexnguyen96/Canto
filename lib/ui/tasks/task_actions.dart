@@ -94,6 +94,21 @@ abstract final class TaskActions {
     return true;
   }
 
+  /// The titles of the tasks [ids], one on each line, in the order of [listed].
+  static String asText(
+    AppStore store,
+    Iterable<String> ids,
+    Iterable<String> listed,
+  ) {
+    final picked = {for (final id in ids) ?store.task(id)?.id};
+    final breaks = RegExp(r'\s*[\r\n]\s*');
+    return [
+      // Those that are not in the list any more come last.
+      for (final id in {...listed.where(picked.contains), ...picked})
+        plain(store.task(id)!.title).replaceAll(breaks, ' ').trim(),
+    ].join('\n');
+  }
+
   static Future<void> focus(BuildContext context, Task task) async {
     final focus = context.app.focus;
     final messenger = ScaffoldMessenger.of(context);
