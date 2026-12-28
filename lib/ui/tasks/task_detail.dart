@@ -7,8 +7,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/models.dart';
+import '../../core/notion_file.dart';
 import '../../core/quick_add.dart';
 import '../../data/store.dart';
+import '../../integrations/calendar_hub.dart';
 import '../../services/notifier.dart';
 import '../common/app_scope.dart';
 import '../common/format.dart';
@@ -146,8 +148,10 @@ class _TaskDetailState extends State<TaskDetail> {
   Future<void> _attach() async {
     final messenger = ScaffoldMessenger.of(context);
     final api = _store.api;
-    if (api == null) {
-      toastOn(messenger, 'Files need a Todoist account');
+    final notion = context.app.notion;
+    final toNotion = notion.keepsFiles;
+    if (api == null && !toNotion) {
+      toastOn(messenger, 'Files need a Todoist account or Notion');
       return;
     }
     if (_store.isVaultOn &&
@@ -155,8 +159,8 @@ class _TaskDetailState extends State<TaskDetail> {
           context,
           title: 'Files are not locked',
           body:
-              'Your key locks text. A file you attach is stored in Todoist as '
-              'it is, with its name.',
+              'Your key locks text. A file you attach is stored in '
+              '${toNotion ? 'Notion' : 'Todoist'} as it is, with its name.',
           action: 'Choose a file',
           danger: false,
         )) {
@@ -166,19 +170,27 @@ class _TaskDetailState extends State<TaskDetail> {
     if (file == null || !mounted) return;
     setState(() => _uploading = true);
     try {
-      final attachment = await api.upload(
-        'uploads',
-        await file.readAsBytes(),
-        file.name,
-      );
-      _store.addComment(
-        taskId: widget.id,
-        content: _comment.text.trim(),
-        attachment: attachment,
-      );
-      _comment.clear();
+      final bytes = await file.readAsBytes();
+      if (toNotion) {
+        final kept = await notion.addFile(widget.id, bytes, file.name);
+        _store.addComment(
+          taskId: widget.id,
+          content: kept.after(_comment.text),
+        );
+      } else {
+        final attachment = await api!.upload('uploads', bytes, file.name);
+        _store.addComment(
+          taskId: widget.id,
+          content: _comment.text.trim(),
+          attachment: attachment,
+        );
+      }
+      if (mounted) _comment.clear();
     } catch (e) {
-      toastOn(messenger, 'The file could not be uploaded: $e');
+      toastOn(
+        messenger,
+        'The file could not be uploaded: ${CalendarHub.describe(e)}',
+      );
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -871,29 +883,45 @@ class CommentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.store;
+    final notion = context.app.notion;
     final file = comment.attachment;
     final url = file?['file_url'] as String?;
+    final kept = comment.notionFile;
     final at = comment.postedAt;
     return InkWell(
       onLongPress: () => showActions(context, 'Comment', [
         SheetAction('Copy', LucideIcons.copy, () {
-          Clipboard.setData(ClipboardData(text: comment.content));
+          Clipboard.setData(ClipboardData(text: comment.text));
         }),
         SheetAction('Edit', LucideIcons.pencil, () async {
           final text = await askText(
             context,
             title: 'Edit',
             second: 'comment',
-            value: comment.content,
+            value: comment.text,
             maxLines: 5,
           );
-          if (text != null) store.updateComment(comment, text);
+          if (text != null) {
+            store.updateComment(comment, kept?.after(text) ?? text);
+          }
         }),
+        if (kept != null)
+          SheetAction(
+            'Show the file in Notion',
+            LucideIcons.externalLink,
+            () => openLink(context, '${kept.address}'),
+          ),
         SheetAction(
           'Delete',
           LucideIcons.trash2,
-          () => store.deleteComment(comment),
+          () {
+            store.deleteComment(comment);
+            // Like in Todoist, the file goes with its comment. Notion keeps it
+            // in its trash for a while.
+            if (kept != null) notion.removeFile(kept).ignore();
+          },
           danger: true,
+          detail: kept == null ? null : 'Also deletes the file in Notion',
         ),
       ]),
       child: Padding(
@@ -906,11 +934,11 @@ class CommentTile extends StatelessWidget {
               '${friendlyDay(dateOnly(at), store.today)} ${context.time(at)}',
               style: context.type.labelMedium,
             ),
-            if (comment.content.isNotEmpty)
+            if (comment.text.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: SelectableText(
-                  plain(comment.content),
+                  plain(comment.text),
                   style: context.type.bodyMedium,
                 ),
               ),
@@ -920,9 +948,34 @@ class CommentTile extends StatelessWidget {
                 icon: LucideIcons.paperclip,
                 onPressed: url == null ? null : () => openLink(context, url),
               ),
+            if (kept != null)
+              PlusAction(
+                kept.name,
+                icon: LucideIcons.paperclip,
+                onPressed: () => _open(context, kept),
+              ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Asks Notion for a link that works for an hour, and opens it.
+Future<void> _open(BuildContext context, NotionFile file) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final address = await context.app.notion.addressOf(file);
+    if (!context.mounted) return;
+    if (address == null) {
+      toastOn(messenger, 'This file was deleted in Notion');
+    } else {
+      await openLink(context, '$address');
+    }
+  } catch (e) {
+    toastOn(
+      messenger,
+      'The file could not be opened: ${CalendarHub.describe(e)}',
     );
   }
 }

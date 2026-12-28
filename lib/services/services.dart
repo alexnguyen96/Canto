@@ -7,6 +7,7 @@ import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import '../core/device.dart';
 import '../core/draft.dart';
 import '../core/models.dart';
+import '../core/notion_file.dart';
 import '../core/vault.dart';
 import '../data/storage.dart';
 import '../data/store.dart';
@@ -19,6 +20,7 @@ import '../integrations/calendar_hub.dart';
 import '../integrations/event_store.dart';
 import '../integrations/integration_exception.dart';
 import '../integrations/notion.dart';
+import '../integrations/notion_files.dart';
 import '../integrations/task_bridge.dart';
 import 'app_lock.dart';
 import 'demo.dart';
@@ -459,6 +461,47 @@ class NotionLink extends ChangeNotifier {
     final keys = events.lent.toSet();
     NotionBridge.forgetEvents(store, keys);
     events.giveBack(keys);
+  }
+
+  /// Whether new files go to Notion. Without Todoist there is no other place.
+  bool get keepsFiles =>
+      isActive && (store.api == null || NotionFiles.isChosen(store));
+
+  void setKeepsFiles(bool on) {
+    NotionFiles.choose(store, on);
+    notifyListeners();
+  }
+
+  /// Puts a file on the page of a task, which it may get only now.
+  Future<NotionFile> addFile(String task, List<int> bytes, String name) async {
+    final files = NotionFiles(store, _api!);
+    if (files.pageOf(task) == null) {
+      await sync();
+      // One that was under way already goes on by itself.
+      while (_busy && files.pageOf(task) == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+    final page = files.pageOf(task);
+    if (page == null) {
+      throw IntegrationException(
+        error ?? 'This task has no row in Notion, so it cannot hold a file',
+      );
+    }
+    return files.add(page, bytes, name);
+  }
+
+  /// Null when the file was deleted in Notion. Without a token here, or in a
+  /// browser, Notion itself shows it.
+  Future<Uri?> addressOf(NotionFile file) async {
+    final api = _api;
+    if (api == null || Device.isWeb) return file.address;
+    return NotionFiles(store, api).addressOf(file);
+  }
+
+  Future<void> removeFile(NotionFile file) async {
+    final api = _api;
+    if (api != null) await NotionFiles(store, api).remove(file);
   }
 
   /// Ends a run that is under way.

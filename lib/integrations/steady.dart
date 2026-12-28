@@ -11,11 +11,11 @@ bool connectionLost(Object error) =>
     RegExp('SocketException|during handshake').hasMatch('$error');
 
 /// Sends [request] and reads the whole answer.
-Future<http.Response> answerTo(http.Client client, http.BaseRequest request) =>
-    client
-        .send(request)
-        .then(http.Response.fromStream)
-        .timeout(const Duration(seconds: 25));
+Future<http.Response> answerTo(
+  http.Client client,
+  http.BaseRequest request, [
+  Duration limit = const Duration(seconds: 25),
+]) => client.send(request).then(http.Response.fromStream).timeout(limit);
 
 /// Runs [request] a second time when it met a dead connection. Only for
 /// requests that may reach the service twice, such as reading.

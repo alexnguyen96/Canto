@@ -23,6 +23,11 @@ class FakeNotion {
   final refused = <String>{};
   int fullReads = 0;
 
+  /// Files sent so far, in the parts they came in, and the blocks they are in.
+  final uploads = <String, List<int>>{};
+  final blocks = <String, Map<String, dynamic>>{};
+  int fileLimit = 50 << 20;
+
   late final client = MockClient((request) async {
     if (cuts == 0) return _answer(request);
     cuts--;
@@ -32,6 +37,9 @@ class FakeNotion {
 
   Future<http.Response> _answer(http.Request request) async {
     final path = request.url.path;
+    if (_ofFiles(request) case (final status, final reply)) {
+      return http.Response.bytes(utf8.encode(jsonEncode(reply)), status);
+    }
     final body = request.body.isEmpty
         ? <String, dynamic>{}
         : (jsonDecode(request.body) as Map).cast<String, dynamic>();
@@ -84,6 +92,69 @@ class FakeNotion {
       reply = pages[id]!;
     }
     return http.Response.bytes(utf8.encode(jsonEncode(reply)), 200);
+  }
+
+  /// Answers what has to do with files.
+  (int, Object)? _ofFiles(http.Request request) {
+    final path = request.url.pathSegments.skip(1).toList();
+    switch (path) {
+      case ['users', 'me']:
+        return (
+          200,
+          {
+            'bot': {
+              'workspace_limits': {'max_file_upload_size_in_bytes': fileLimit},
+            },
+          },
+        );
+      case ['file_uploads']:
+        final body = jsonDecode(request.body) as Map;
+        if ('${body['filename']}'.endsWith('.psd')) {
+          return (400, {'message': 'Extension psd is not supported'});
+        }
+        final id = 'upload${uploads.length}';
+        uploads[id] = [];
+        return (200, {'id': id, 'status': 'pending'});
+      case ['file_uploads', final id, 'send']:
+        final type = request.headers['content-type']!;
+        if (!type.startsWith('multipart/form-data; boundary=')) {
+          return (400, {'message': 'Not a form'});
+        }
+        uploads[id]!.add(request.bodyBytes.length);
+        return (200, {'id': id, 'status': 'uploaded'});
+      case ['file_uploads', final id, 'complete']:
+        return (200, {'id': id, 'status': 'uploaded'});
+      case ['blocks', final page, 'children']:
+        if (pages[page] == null) {
+          return (404, {'message': 'Could not find block'});
+        }
+        final child =
+            ((jsonDecode(request.body) as Map)['children'] as List).single
+                as Map;
+        final kind = child['type'] as String;
+        final sent = ((child[kind] as Map)['file_upload'] as Map)['id'];
+        final id = '${blocks.length}'.padLeft(32, 'b');
+        blocks[id] = {
+          'id': id,
+          'type': kind,
+          kind: {
+            'type': 'file',
+            'file': {'url': 'https://files.example/$sent'},
+          },
+        };
+        return (
+          200,
+          {
+            'results': [blocks[id]],
+          },
+        );
+      case ['blocks', final id]:
+        final block = blocks[id];
+        if (block == null) return (404, {'message': 'Could not find block'});
+        if (request.method == 'DELETE') block['in_trash'] = true;
+        return (200, block);
+    }
+    return null;
   }
 
   static Map<String, dynamic> _read(Map properties) => {

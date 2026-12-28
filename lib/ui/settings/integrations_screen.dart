@@ -701,6 +701,17 @@ class _NotionCardState extends State<_NotionCard> {
             ),
           ] else ...[
             ..._eventLines(context),
+            SwitchLine(
+              title: 'Keep files in Notion',
+              subtitle: store.api == null
+                  ? 'Files you attach to a task go on its page in Notion'
+                  : 'Files you attach to a task go on its page in Notion '
+                        'instead of to Todoist. Those you attached before stay '
+                        'where they are',
+              value: notion.keepsFiles,
+              // Without Todoist they have no other place.
+              onChanged: store.api == null ? null : notion.setKeepsFiles,
+            ),
             Wrap(
               spacing: 16,
               children: [

@@ -5,6 +5,8 @@
 /// separate `local` map and are merged on read.
 library;
 
+import 'notion_file.dart';
+
 typedef Json = Map<String, dynamic>;
 
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -256,6 +258,12 @@ class Comment {
       DateTime.tryParse(raw['posted_at'] as String? ?? '')?.toLocal() ??
       DateTime.now();
   Json? get attachment => (raw['file_attachment'] as Map?)?.cast();
+
+  /// A file kept in Notion instead of Todoist.
+  NotionFile? get notionFile => NotionFile.split(content).$2;
+
+  /// What was typed, without the link to [notionFile].
+  String get text => NotionFile.split(content).$1;
 }
 
 class Reminder {

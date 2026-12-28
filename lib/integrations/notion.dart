@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
@@ -58,7 +59,12 @@ class NotionApi {
   ]) async {
     for (var attempt = 0; ; attempt++) {
       try {
-        return await _ask(method, path, body);
+        return await _ask(() {
+          final request = http.Request(method, _address(path))
+            ..headers['Content-Type'] = 'application/json';
+          if (body != null) request.body = jsonEncode(body);
+          return request;
+        });
       } catch (e) {
         if (once || attempt >= 3 || !_isPassing(e)) rethrow;
         if (e is TimeoutException) attempt++;
@@ -67,18 +73,21 @@ class NotionApi {
     }
   }
 
-  Future<Json> _ask(String method, String path, Json? body) async {
+  static Uri _address(String path) => Uri.https('api.notion.com', '/v1/$path');
+
+  /// [make] is called for every attempt, since a request can be sent once.
+  Future<Json> _ask(
+    http.BaseRequest Function() make, [
+    Duration limit = const Duration(seconds: 25),
+  ]) async {
     for (var attempt = 0; ; attempt++) {
       await _turn();
-      final request =
-          http.Request(method, Uri.https('api.notion.com', '/v1/$path'))
-            ..headers.addAll({
-              'Authorization': 'Bearer $_token',
-              'Notion-Version': '2025-09-03',
-              'Content-Type': 'application/json',
-            });
-      if (body != null) request.body = jsonEncode(body);
-      final response = await answerTo(_client, request);
+      final request = make()
+        ..headers.addAll({
+          'Authorization': 'Bearer $_token',
+          'Notion-Version': '2025-09-03',
+        });
+      final response = await answerTo(_client, request, limit);
       final status = response.statusCode;
       if (status == 429 && attempt < 4) {
         final wait = int.tryParse(response.headers['retry-after'] ?? '') ?? 2;
@@ -134,6 +143,54 @@ class NotionApi {
       final pages = found['results'] as List;
       if (pages.isNotEmpty) return (pages.first as Map)['id'] as String;
     }
+  }
+
+  /// The largest file the workspace takes, in bytes.
+  Future<int?> fileLimit() async {
+    final me = await call('GET', 'users/me');
+    final limits = (me['bot'] as Map?)?['workspace_limits'] as Map?;
+    return (limits?['max_file_upload_size_in_bytes'] as num?)?.toInt();
+  }
+
+  /// Larger files go in parts.
+  static const _whole = 20 << 20;
+  static const _part = 10 << 20;
+
+  /// Sends a file and returns its ID. Notion drops it again unless it is put on
+  /// a page within an hour, so after a broken connection it starts over.
+  Future<String> upload(List<int> bytes, String name) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await _upload(bytes, name);
+      } catch (e) {
+        if (attempt >= 2 || !_isPassing(e)) rethrow;
+        await _rest(attempt);
+      }
+    }
+  }
+
+  Future<String> _upload(List<int> bytes, String name) async {
+    final parts = bytes.length <= _whole ? 1 : (bytes.length / _part).ceil();
+    final made = await call('POST', 'file_uploads', {
+      'filename': name,
+      if (parts > 1) ...{'mode': 'multi_part', 'number_of_parts': parts},
+    });
+    final id = made['id'] as String;
+    for (var i = 0; i < parts; i++) {
+      final piece = parts == 1
+          ? bytes
+          : bytes.sublist(i * _part, min((i + 1) * _part, bytes.length));
+      await _ask(
+        () => http.MultipartRequest('POST', _address('file_uploads/$id/send'))
+          ..fields.addAll({if (parts > 1) 'part_number': '${i + 1}'})
+          ..files.add(
+            http.MultipartFile.fromBytes('file', piece, filename: name),
+          ),
+        const Duration(minutes: 3),
+      );
+    }
+    if (parts > 1) await call('POST', 'file_uploads/$id/complete', {});
+    return id;
   }
 
   Future<List<NotionSource>> sources() async {
