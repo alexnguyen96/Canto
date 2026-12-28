@@ -102,9 +102,7 @@ class _ClosedSecretsState extends State<_ClosedSecrets> {
   @override
   Widget build(BuildContext context) {
     final small = context.type.bodySmall;
-    final mac = Device.isMac;
     final wide = Wide.of(context);
-    final declined = _problem?.isDeclined ?? true;
     final signedIn = context.store.isSignedIn;
     final cause = switch (_problem?.cause) {
       PlatformException(:final message?) => message,
@@ -112,7 +110,7 @@ class _ClosedSecretsState extends State<_ClosedSecrets> {
     };
     return SheetBody(
       title: 'No access to',
-      second: mac ? 'your keychain' : 'your sign-ins',
+      second: 'your sign-ins',
       footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -133,14 +131,12 @@ class _ClosedSecretsState extends State<_ClosedSecrets> {
       ),
       children: [
         Text(
-          mac
-              ? 'Your sign-ins and your privacy key are in the keychain of this '
-                    'Mac, never in a file. ${declined ? 'macOS asked whether Canto may read them, and that was declined.' : 'macOS did not let Canto read them.'}'
-              : 'Your sign-ins and your privacy key are in the key storage of '
-                    'this $deviceName, which did not let Canto read them.',
+          'Your sign-ins and your privacy key are saved on this $deviceName, '
+          'which did not let Canto read them.',
           style: small,
         ),
-        if (!declined) ...[const Gap(8), Text(cause, style: small)],
+        const Gap(8),
+        Text(cause, style: small),
         if (_missing.isEmpty) ...[
           const Gap(12),
           Text(
@@ -160,18 +156,6 @@ class _ClosedSecretsState extends State<_ClosedSecrets> {
           'deleted${signedIn ? ', and you are not signed out' : ''}.',
           style: small,
         ),
-        if (mac) ...[
-          const Heading('How to', 'allow it'),
-          if (wide) const Gap(8),
-          Text(
-            'Choose Try again, enter the password you log in to this Mac with, '
-            'and click Always Allow. The first time, macOS may ask once for '
-            'each sign-in.\n\n'
-            'It asks again after an update, because Canto is not signed with a '
-            'paid Apple account and every version looks like a new app.',
-            style: small,
-          ),
-        ],
       ],
     );
   }

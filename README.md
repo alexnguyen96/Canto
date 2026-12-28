@@ -78,7 +78,7 @@ on your other devices.
 | Focus sessions, estimates, habits, status, blockers, view options | Device |
 | Events brought in from calendars | Device and their calendar |
 | Reminders on events | Device |
-| Sign-ins and your privacy key | Keychain (iPhone, Mac), Keystore (Android), browser storage (web) |
+| Sign-ins and your privacy key | Keychain (iPhone), Keystore (Android), a file only you can open (Mac), browser storage (web) |
 
 Without an account, everything is on the device. Use **Settings, Export a
 backup** before deleting the app.
@@ -211,13 +211,13 @@ Move **Canto** into **Applications** and open it. macOS blocks it the first
 time, because it is not signed with a paid Apple account. Choose **Open Anyway**
 under **System Settings, Privacy & Security**.
 
-After an update, macOS asks whether Canto may use **Canto sign-ins** in your
-keychain. Your sign-ins and your privacy key are there. Enter the password you log
-in to the Mac with and click **Always Allow**. It has to ask because every version
-without a paid Apple signature looks like a new app. After updating from 1.0.19 or
-older it asks once for each sign-in, under the name
-`flutter_secure_storage_service`, and only this once. If you decline, your tasks
-still open and Canto shows what is off until you allow it.
+Your sign-ins and your privacy key are in a file only your user account can open,
+in `~/Library/Application Support/dev.cadence.cadence`. Canto does not use the
+keychain, because without a paid Apple signature macOS would ask for your password
+after every update. Other apps you run could read that file, and a copy of your
+disk or a Time Machine backup contains it, so keep FileVault on. If you used 1.0.20
+or older, sign in once more. The old entries stay in the keychain unused. Deleting
+the folder, as uninstallers do, removes everything Canto keeps on the Mac.
 
 From before the names changed, an app called Canto can be the one for books, and
 one called Cadence can be this one. Open them to see which is which before you

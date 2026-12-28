@@ -395,7 +395,7 @@ class AppStore extends ChangeNotifier {
       phase = SyncPhase.idle;
       lastSync = clock();
       // Held commands become ready once their undo window closes.
-      if (_queue.isNotEmpty) _schedule(undoWindow);
+      if (_queue.isNotEmpty && !lacksKey()) _schedule(undoWindow);
     } on TodoistUnauthorized {
       phase = SyncPhase.unauthorized;
     } on TodoistBusy catch (e) {
@@ -413,6 +413,7 @@ class AppStore extends ChangeNotifier {
   }
 
   List<Json> _ready() {
+    if (lacksKey()) return const [];
     final now = clock().millisecondsSinceEpoch;
     return _queue
         .where((c) => ((c['hold'] as num?) ?? 0) <= now)
@@ -518,7 +519,7 @@ class AppStore extends ChangeNotifier {
       final value = data[key];
       if (value is Map && value.isNotEmpty) {
         _state[target] = {..._map(target), ...value.cast<String, dynamic>()}
-          // The profile echoes the API token; it belongs in the keychain only.
+          // The profile echoes the API token; it belongs with the secrets only.
           ..remove('token');
       }
     }

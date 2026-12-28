@@ -22,6 +22,7 @@ import 'tasks/today_screen.dart';
 import 'places.dart';
 import 'sidebar.dart';
 import 'closed_secrets.dart';
+import 'settings/privacy_screen.dart' show enterRecoveryCode;
 
 /// Four tabs around one capture button. Where there is room, the [Sidebar] with
 /// the projects stands beside them instead. Each tab keeps its own history.
@@ -475,6 +476,7 @@ class SyncBanner extends StatelessWidget {
     return context.app.secrets.isClosed ||
         store.phase == SyncPhase.unauthorized ||
         store.phase == SyncPhase.offline ||
+        store.isSignedIn && store.lacksKey() ||
         store.issues.isNotEmpty;
   }
 
@@ -493,6 +495,11 @@ class SyncBanner extends StatelessWidget {
         'Todoist signed you out',
         'Sign in',
         () => signInAgain(context),
+      ),
+      _ when store.isSignedIn && store.lacksKey() => (
+        'Your privacy key is missing, so nothing is sent',
+        'Enter it',
+        () => unawaited(enterRecoveryCode(context)),
       ),
       _ when store.issues.isNotEmpty => (
         '${plural(store.issues.length, 'change')} not accepted by Todoist',
@@ -522,7 +529,7 @@ class SyncBanner extends StatelessWidget {
                   child: Row(
                     children: [
                       Icon(
-                        closed != null
+                        closed != null || store.lacksKey()
                             ? LucideIcons.keyRound
                             : LucideIcons.cloudOff,
                         size: 16,

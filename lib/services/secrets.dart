@@ -1,11 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/device.dart';
-import '../core/models.dart';
+import '../data/storage.dart';
 
 enum Secret {
   /// A saved session, or a personal API token the user pasted.
@@ -32,8 +31,9 @@ enum Secret {
 }
 
 /// Tokens live in the system's key storage, never in the app's data file or
-/// backups: the Keychain on Apple devices, the Keystore on Android. Browsers
-/// have none, so there they are only as safe as the browser profile.
+/// backups: the Keychain on an iPhone, the Keystore on Android. Browsers have
+/// none, so there they are only as safe as the browser profile, and a Mac asks
+/// too much for its own; see [FileSecrets].
 abstract interface class SecretStore {
   Future<String?> read(Secret key);
 
@@ -50,8 +50,6 @@ class KeychainSecrets implements SecretStore {
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
-    // The newer keychain only opens for apps signed with a paid account.
-    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
 
   @override
@@ -70,137 +68,55 @@ class KeychainSecrets implements SecretStore {
   }
 }
 
-/// All secrets of a Mac in one entry of its keychain.
+/// On a Mac the secrets are in a file of their own beside the tasks.
 ///
-/// macOS asks before an app reads an entry another app made. Without a paid
-/// Apple account every update counts as another app. One entry means one
-/// question, and every version makes the entry anew, so that the question comes
-/// once after an update, whether the answer was *Allow* or *Always Allow*.
-class MacSecrets implements SecretStore {
-  MacSecrets({this.build = const String.fromEnvironment('BUILD')});
+/// Nothing here may touch the keychain of a Mac, not even to look for older
+/// entries. Without a paid Apple account macOS takes every version of the app
+/// for another one, and asks for the user's password again and again. The folder
+/// is only open to the user, but other apps of the same user could read it.
+class FileSecrets implements SecretStore {
+  FileSecrets(this._storage);
+  final Storage _storage;
 
-  /// Tells one version of the app from the next.
-  final String build;
+  /// Never part of a backup, which only holds what the store exports.
+  static const _file = 'sign-ins';
+  Future<Map<String, String>>? _all;
 
-  static const _entry = FlutterSecureStorage(
-    mOptions: MacOsOptions(
-      // macOS shows this name in its question.
-      accountName: 'Canto sign-ins',
-      usesDataProtectionKeychain: false,
-    ),
-  );
+  Future<Map<String, String>> _open() =>
+      _all ??= _read().onError((Object e, StackTrace trace) {
+        // Another try reads the file again.
+        _all = null;
+        Error.throwWithStackTrace(e, trace);
+      });
 
-  /// Up to version 1.0.19 every secret had its own entry.
-  static const _older = KeychainSecrets();
-
-  Map<String, String>? _all;
-
-  /// What the older entries held, so another try does not ask for them again.
-  final _found = <Secret, String?>{};
-
-  /// How often the entry was written. Each time it goes to the other of two
-  /// places before the one before it is deleted, so it is never lost.
-  int _round = 0;
-  Future<void> _last = Future.value();
-
-  static String _place(int round) => round.isEven ? 'a' : 'b';
-
-  /// One after the other, or two changes at once could lose one of them.
-  Future<T> _inTurn<T>(Future<T> Function() run) {
-    final done = _last.then((_) => run());
-    _last = done.then((_) {}, onError: (_) {});
-    return done;
+  Future<Map<String, String>> _read() async {
+    final text = await _storage.read(_file);
+    if (text == null) return {};
+    try {
+      return {...(jsonDecode(text) as Map).cast<String, String>()};
+    } catch (_) {
+      // Signing in again is the only way on.
+      return {};
+    }
   }
 
   @override
-  Future<String?> read(Secret key) =>
-      _inTurn(() async => (await _open())[key.name]);
+  Future<String?> read(Secret key) async => (await _open())[key.name];
 
   @override
-  Future<void> write(Secret key, String? value) => _inTurn(() async {
+  Future<void> write(Secret key, String? value) async {
     final all = await _open();
     if (all[key.name] == value) return;
-    final next = {...all, key.name: ?value};
-    if (value == null) next.remove(key.name);
-    await _save(next);
-    _all = next;
-  });
+    value == null ? all.remove(key.name) : all[key.name] = value;
+    await (all.isEmpty
+        ? _storage.delete(_file)
+        : _storage.write(_file, jsonEncode(all)));
+  }
 
   @override
-  Future<void> clear() => _inTurn(() async {
-    for (final round in [0, 1]) {
-      await _entry.delete(key: _place(round));
-    }
-    await _older.clear();
-    _found.clear();
-    _all = {};
-  });
-
-  Future<Map<String, String>> _open() async {
-    if (_all case final all?) return all;
-    Json? newest;
-    for (final round in [0, 1]) {
-      final text = await _entry.read(key: _place(round));
-      final entry = text == null ? null : _decode(text);
-      if (entry == null) continue;
-      if (newest == null || _roundOf(entry) > _roundOf(newest)) newest = entry;
-    }
-    final Map<String, String> all;
-    if (newest == null) {
-      for (final key in Secret.values) {
-        // Not used any more, so not worth a question.
-        if (key == Secret.todoistClient || _found.containsKey(key)) continue;
-        _found[key] = await _older.read(key);
-      }
-      all = {for (final e in _found.entries) e.key.name: ?e.value};
-    } else {
-      _round = _roundOf(newest);
-      all = (newest['secrets'] as Map).cast();
-    }
-    if (all.isNotEmpty && newest?['build'] != build) {
-      try {
-        await _save(all);
-      } catch (e) {
-        // It was read, and that is what counts now.
-        debugPrint('Keychain: $e');
-      }
-    }
-    return _all = all;
-  }
-
-  static int _roundOf(Json entry) => entry['round'] as int;
-
-  static Json? _decode(String text) {
-    try {
-      final entry = (jsonDecode(text) as Map).cast<String, dynamic>();
-      return entry['round'] is int && entry['secrets'] is Map ? entry : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _save(Map<String, String> all) async {
-    final place = _place(_round + 1);
-    // A left-over from another version would keep belonging to that one.
-    await _entry.delete(key: place);
-    if (all.isNotEmpty) {
-      await _entry.write(
-        key: place,
-        value: jsonEncode({
-          'round': _round + 1,
-          'build': build,
-          'secrets': all,
-        }),
-      );
-    }
-    _round++;
-    try {
-      await _entry.delete(key: _place(_round + 1));
-      if (_found.isNotEmpty) await _older.clear();
-      _found.clear();
-    } catch (e) {
-      debugPrint('Keychain: $e');
-    }
+  Future<void> clear() async {
+    _all = null;
+    await _storage.delete(_file);
   }
 }
 
@@ -209,16 +125,8 @@ class SecretsClosed implements Exception {
   const SecretsClosed(this.cause);
   final Object cause;
 
-  /// Whether the user said no, by the button or with a wrong password.
-  bool get isDeclined => switch (cause) {
-    PlatformException(:final details) => const {-128, -25293}.contains(details),
-    _ => false,
-  };
-
   @override
-  String toString() => Device.isMac
-      ? 'Canto has no access to your keychain'
-      : 'The saved sign-ins cannot be read';
+  String toString() => 'The saved sign-ins cannot be read';
 }
 
 /// The way of the whole app to its secrets. After a refusal every use fails at
@@ -226,9 +134,9 @@ class SecretsClosed implements Exception {
 class SecretGate extends ChangeNotifier implements SecretStore {
   SecretGate(this._store);
 
-  /// The storage for the system the app runs on.
-  SecretGate.system()
-    : this(Device.isMac ? MacSecrets() : const KeychainSecrets());
+  /// The one for the system the app runs on.
+  SecretGate.system(Storage storage)
+    : this(Device.isMac ? FileSecrets(storage) : const KeychainSecrets());
 
   final SecretStore _store;
   SecretsClosed? _problem;

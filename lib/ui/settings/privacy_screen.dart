@@ -13,6 +13,31 @@ import '../common/kit.dart';
 import '../common/theme.dart';
 import '../../core/device.dart';
 
+/// Takes over the key the user made on another device or in another version.
+Future<void> enterRecoveryCode(BuildContext context) async {
+  final app = context.app;
+  final messenger = ScaffoldMessenger.of(context);
+  final code = await askText(
+    context,
+    title: 'Recovery',
+    second: 'code',
+    note:
+        'The 36 letters and digits you saved when you made the key. Another '
+        'device with the key shows them under Settings, Privacy. If they are '
+        'lost, you can make a new key there.',
+    hint: 'XXXX-XXXX-…',
+    action: 'Use this key',
+  );
+  if (code == null) return;
+  try {
+    await app.enterVault(code);
+  } on FormatException catch (e) {
+    toastOn(messenger, e.message);
+  } on SecretsClosed catch (e) {
+    toastOn(messenger, '$e');
+  }
+}
+
 /// Everything about who can read the user's tasks, in one place.
 class PrivacyScreen extends StatefulWidget {
   const PrivacyScreen({super.key});
@@ -53,19 +78,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     if (mounted) await _showCode(first: true);
   });
 
-  Future<void> _enter() async {
-    final code = await askText(
-      context,
-      title: 'Recovery',
-      second: 'code',
-      note: 'The 36 letters and digits you saved on your other device.',
-      hint: 'XXXX-XXXX-…',
-      action: 'Use this key',
-    );
-    if (code != null && mounted) {
-      await _run(() => context.app.enterVault(code));
-    }
-  }
+  Future<void> _enter() => _run(() => enterRecoveryCode(context));
 
   Future<void> _showCode({bool first = false}) async {
     final app = context.app;
@@ -185,7 +198,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
         const Heading('Lock with', 'your key'),
         if (vault == null && app.secrets.isClosed) ...[
           Text(
-            '${app.secrets.problem}, where your key is if you made one.',
+            '${app.secrets.problem}, and with them your key if you made one.',
             style: context.type.bodySmall,
           ),
           const Gap(12),

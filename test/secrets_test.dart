@@ -13,63 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_google.dart' show MemorySecrets;
 
-/// The keychain of a Mac: it asks before an app reads what another app made.
-class FakeKeychain {
-  static const _channel = MethodChannel(
-    'plugins.it_nomads.com/flutter_secure_storage',
-  );
-  static const older = 'flutter_secure_storage_service';
-
-  /// The value and the app that made it, by service and name.
-  final entries = <(String, String), (String, String)>{};
-  String app = '1';
-  bool allows = true;
-  bool full = false;
-  final asked = <String>[];
-
-  void open() {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    _messenger.setMockMethodCallHandler(_channel, _answer);
-  }
-
-  void close() {
-    debugDefaultTargetPlatformOverride = null;
-    _messenger.setMockMethodCallHandler(_channel, null);
-  }
-
-  static TestDefaultBinaryMessenger get _messenger =>
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-
-  Future<Object?> _answer(MethodCall call) async {
-    final args = call.arguments as Map;
-    final id = (
-      (args['options'] as Map)['accountName'] as String,
-      args['key'] as String,
-    );
-    switch (call.method) {
-      case 'read':
-        final entry = entries[id];
-        if (entry == null) return null;
-        if (entry.$2 != app) {
-          asked.add(id.$2);
-          if (!allows) {
-            throw PlatformException(code: 'Unexpected', details: -128);
-          }
-        }
-        return entry.$1;
-      case 'write':
-        if (full) throw PlatformException(code: 'Unexpected', details: -61);
-        // What another app made keeps belonging to it.
-        entries[id] = (args['value'] as String, entries[id]?.$2 ?? app);
-      case 'delete':
-        entries.remove(id);
-      default:
-        throw MissingPluginException(call.method);
-    }
-    return null;
-  }
-}
-
 /// Refuses until it is allowed, or answers when told to.
 class ShySecrets extends MemorySecrets {
   bool allows = false;
@@ -88,107 +31,74 @@ class ShySecrets extends MemorySecrets {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('The keychain of a Mac', () {
-    late FakeKeychain keychain;
+  group('On a Mac', () {
+    late List<String> keychain;
     setUp(() {
-      keychain = FakeKeychain()..open();
-      for (final (key, value) in [
-        (Secret.todoist, 'token'),
-        (Secret.todoistClient, 'old'),
-        (Secret.vault, 'code'),
-        (Secret.icloud, 'account'),
-      ]) {
-        keychain.entries[(FakeKeychain.older, key.name)] = (value, '0');
-      }
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      keychain = [];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+            (call) async {
+              keychain.add(call.method);
+              return null;
+            },
+          );
     });
-    tearDown(() => keychain.close());
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    MacSecrets version(String build) {
-      keychain
-        ..app = build
-        ..asked.clear();
-      return MacSecrets(build: build);
-    }
+    test('the app never touches the keychain', () async {
+      final storage = MemoryStorage();
+      final app = Services(storage: storage);
+      await app.start();
+      expect(app.secrets.isClosed, isFalse);
+      final vault = await app.createVault();
+      app.startLocal();
+      await app.secrets.write(Secret.notion, 'token');
 
-    test('moves everything into one entry', () async {
-      final secrets = version('1');
-      expect(await secrets.read(Secret.vault), 'code');
-      expect(await secrets.read(Secret.todoist), 'token');
-      expect(await secrets.read(Secret.notion), isNull);
-      expect(keychain.asked, ['todoist', 'vault', 'icloud']);
-      expect(keychain.entries, hasLength(1));
-      expect(keychain.entries.keys.single.$1, 'Canto sign-ins');
-    });
-
-    test('asks once after an update, and then never again', () async {
-      await version('1').read(Secret.vault);
-      final next = version('2');
-      expect(await next.read(Secret.todoist), 'token');
-      await next.write(Secret.todoist, 'renewed');
-      await next.write(Secret.icloud, null);
-      expect(keychain.asked, hasLength(1));
-
-      final again = version('2');
-      expect(await again.read(Secret.todoist), 'renewed');
-      expect(await again.read(Secret.icloud), isNull);
-      expect(await again.read(Secret.vault), 'code');
-      expect(keychain.asked, isEmpty);
-      expect(keychain.entries, hasLength(1));
+      final again = Services(storage: storage);
+      await again.start();
+      expect(again.store.vault!.code, vault.code);
+      expect(await again.secrets.read(Secret.notion), 'token');
+      await again.forgetVault();
+      expect(await again.secrets.read(Secret.vault), isNull);
+      await again.eraseAll();
+      expect(storage.files.keys, isNot(contains('sign-ins')));
+      expect(await again.secrets.read(Secret.notion), isNull);
+      expect(keychain, isEmpty);
     });
 
-    test('a refusal loses nothing', () async {
-      final before = {...keychain.entries};
-      final secrets = version('1');
-      keychain.allows = false;
-      await expectLater(
-        secrets.read(Secret.vault),
-        throwsA(isA<PlatformException>()),
-      );
-      expect(keychain.entries, before);
-      expect(keychain.asked, hasLength(1));
-
-      keychain.allows = true;
-      expect(await secrets.read(Secret.vault), 'code');
+    test('a backup never holds the sign-ins', () async {
+      final storage = MemoryStorage();
+      final app = Services(storage: storage);
+      await app.start();
+      app.startLocal();
+      await app.secrets.write(Secret.notion, 'very secret');
+      expect(app.exportBackup(), isNot(contains('very secret')));
+      await app.saveNow();
+      expect(storage.files['state'], isNot(contains('very secret')));
+      expect(storage.files['sign-ins'], contains('very secret'));
     });
 
-    test('keeps the old entry when a new one cannot be written', () async {
-      await version('1').read(Secret.vault);
-      final before = {...keychain.entries};
-      final secrets = version('2');
-      keychain.full = true;
-      expect(await secrets.read(Secret.vault), 'code');
-      await expectLater(
-        secrets.write(Secret.todoist, 'renewed'),
-        throwsA(isA<PlatformException>()),
-      );
-      expect(await secrets.read(Secret.todoist), 'token');
-      expect(keychain.entries, before);
+    test('two changes at once are both kept', () async {
+      final storage = MemoryStorage();
+      final secrets = FileSecrets(storage);
+      await Future.wait([
+        secrets.write(Secret.googleClient, 'client'),
+        secrets.write(Secret.googleRefresh, 'refresh'),
+      ]);
+      final again = FileSecrets(storage);
+      expect(await again.read(Secret.googleClient), 'client');
+      expect(await again.read(Secret.googleRefresh), 'refresh');
     });
 
-    test('takes the newer of two entries', () async {
-      String entry(int round, String token) => jsonEncode({
-        'round': round,
-        'build': '1',
-        'secrets': {'todoist': token},
-      });
-      keychain.entries
-        ..clear()
-        ..[('Canto sign-ins', 'a')] = (entry(4, 'new'), '1')
-        ..[('Canto sign-ins', 'b')] = (entry(3, 'old'), '1');
-      final secrets = version('1');
-      expect(await secrets.read(Secret.todoist), 'new');
-      await secrets.write(Secret.todoist, 'newest');
-      expect(keychain.entries, hasLength(1));
-      expect(await version('1').read(Secret.todoist), 'newest');
-    });
-
-    test('deletes everything without asking', () async {
-      keychain.allows = false;
-      final secrets = version('1');
-      await secrets.clear();
-      expect(keychain.entries, isEmpty);
-      expect(keychain.asked, isEmpty);
+    test('a damaged file means signing in again', () async {
+      final storage = MemoryStorage();
+      await storage.write('sign-ins', '{"todoist": 4');
+      final secrets = FileSecrets(storage);
       expect(await secrets.read(Secret.todoist), isNull);
+      await secrets.write(Secret.todoist, 'token');
+      expect(await FileSecrets(storage).read(Secret.todoist), 'token');
     });
   });
 
@@ -231,7 +141,7 @@ void main() {
       await app.start();
       expect(app.store.isLoaded, isTrue);
       expect(app.store.tasks.single.title, 'Water');
-      expect(app.secrets.problem!.isDeclined, isTrue);
+      expect(app.secrets.isClosed, isTrue);
       expect(app.store.isSignedIn, isTrue);
       expect(app.store.phase, SyncPhase.idle);
       expect(app.store.api, isNull);

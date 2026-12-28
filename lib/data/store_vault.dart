@@ -30,6 +30,14 @@ extension StoreVault on AppStore {
 
   bool get isVaultOn => setting<bool>('lock_todoist') == true && vault != null;
 
+  /// Whether text for [service] has to be locked, but the key is gone, as on a
+  /// new phone. Nothing may be sent there until the user enters it.
+  bool lacksKey([String service = 'todoist']) =>
+      vault == null && setting<bool>('lock_$service') == true;
+
+  static const keyMissing =
+      'Your privacy key is missing on this device, so nothing is sent';
+
   /// Texts locked with a key this device does not have.
   int get shutCount => _memo('shut', () {
     var count = 0;

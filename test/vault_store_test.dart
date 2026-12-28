@@ -71,6 +71,33 @@ void main() {
     );
   });
 
+  test('nothing is sent while the key is missing', () async {
+    await store.setVaultOn(true);
+    final task = store.addTask(content: 'Call Miriam');
+    await store.sync();
+    final before = server.log.length;
+
+    // As after the saved sign-ins were lost.
+    store.vault = null;
+    expect(store.lacksKey(), isTrue);
+    store.updateTask(task, {'content': 'Call Miriam tonight'});
+    store.addTask(content: 'Buy flowers');
+    await store.sync();
+    expect(jsonEncode(server.log), isNot(contains('flowers')));
+    expect(everything(), isNot(contains('tonight')));
+    expect(server.log.length, before);
+    expect(store.pendingCount, greaterThan(0));
+    expect(store.issues, isEmpty);
+
+    await store.useVault(key);
+    expect(store.pendingCount, 0);
+    expect(everything(), isNot(contains('flowers')));
+    expect(store.tasks.map((t) => t.title), [
+      'Call Miriam tonight',
+      'Buy flowers',
+    ]);
+  });
+
   test('another device needs the key to read it', () async {
     await store.setVaultOn(true);
     store.addTask(content: 'Call Miriam');

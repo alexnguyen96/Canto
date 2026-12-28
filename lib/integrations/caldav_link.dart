@@ -60,6 +60,10 @@ class CalDavLink extends ChangeNotifier {
   Future<void> sync() async {
     final account = _account;
     if (_busy || account == null || store.mode == 'signed_out') return;
+    if (store.lacksKey('caldav')) {
+      error = StoreVault.keyMissing;
+      return notifyListeners();
+    }
     _busy = true;
     notifyListeners();
     CalDav? server;

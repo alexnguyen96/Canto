@@ -32,7 +32,9 @@ import 'sounds.dart';
 class Services {
   Services({required this.storage, SecretStore? secrets})
     : store = AppStore(storage: storage),
-      secrets = secrets == null ? SecretGate.system() : SecretGate(secrets) {
+      secrets = secrets == null
+          ? SecretGate.system(storage)
+          : SecretGate(secrets) {
     lock = AppLock(store);
     focus = FocusController(store);
     feedback = FocusFeedback(store);
@@ -80,8 +82,8 @@ class Services {
   int _seenEdits = 0;
   Timer? _bridgeTimer;
 
-  /// Everything on this device comes first. The sign-ins may take a while,
-  /// because the system can ask the user about them, and may refuse.
+  /// Everything on this device comes first, because the system may refuse to
+  /// hand out the sign-ins.
   Future<void> start() async {
     await events.load();
     await store.load();
@@ -112,7 +114,7 @@ class Services {
       _hasKey = true;
       if (store.isSignedIn && store.api == null) {
         final saved = await secrets.read(Secret.todoist);
-        // The user may have signed out or in while the system was asking.
+        // The user may have signed out or in meanwhile.
         if (store.isSignedIn && store.api == null) _resume(saved);
       }
     } on SecretsClosed catch (e) {
@@ -279,6 +281,8 @@ class Services {
     final vault = Vault.create();
     await secrets.write(Secret.vault, vault.code);
     store.vault = vault;
+    // What waited for a key.
+    unawaited(store.sync());
     return vault;
   }
 
@@ -344,11 +348,8 @@ class Services {
 
   void resumed() {
     focus.tick();
-    // A phone that was just started may not hand them out yet. A user who said
-    // no is not asked again.
-    if (secrets.problem case final p? when !p.isDeclined) {
-      unawaited(openSecrets());
-    }
+    // A phone that was just started may not hand them out yet.
+    if (secrets.isClosed) unawaited(openSecrets());
     if (store.isSignedIn) unawaited(store.sync());
     unawaited(calendars.reload());
     bridgeSoon();
@@ -586,6 +587,10 @@ class NotionLink extends ChangeNotifier {
 
   /// Syncs now, or once more after the run that is under way.
   Future<void> sync() async {
+    if (isActive && store.lacksKey('notion')) {
+      error = StoreVault.keyMissing;
+      return notifyListeners();
+    }
     _again = true;
     if (_busy) return;
     _busy = true;
