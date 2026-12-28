@@ -1,4 +1,4 @@
-import 'package:cadence/core/repeat_dates.dart';
+import 'package:canto/core/repeat_dates.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The first dates of a rule that starts on 2 September 1997 at 9:00, as in

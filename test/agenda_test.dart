@@ -1,7 +1,7 @@
 import 'dart:math';
 
-import 'package:cadence/ui/calendar/agenda.dart';
-import 'package:cadence/ui/shell.dart';
+import 'package:canto/ui/calendar/agenda.dart';
+import 'package:canto/ui/shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

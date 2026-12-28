@@ -12,6 +12,8 @@ val keystore: String? = System.getenv("ANDROID_KEYSTORE")?.takeIf { it.isNotEmpt
 val googleClient: String = System.getenv("GOOGLE_CLIENT_ID").orEmpty()
 
 android {
+    // The app's first name. Another ID would be another app, without the data of
+    // this one, and another namespace would take it off the home screen.
     namespace = "dev.cadence.cadence"
     compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
@@ -29,7 +31,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         manifestPlaceholders["googleScheme"] =
-            if (googleClient.isEmpty()) "cadence.google" else googleClient.split(".").reversed().joinToString(".")
+            if (googleClient.isEmpty()) "canto.google" else googleClient.split(".").reversed().joinToString(".")
     }
 
     signingConfigs {
@@ -38,6 +40,7 @@ android {
                 val password = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 storeFile = file(keystore)
                 storePassword = password
+                // As tool/android_key.sh names it.
                 keyAlias = "cadence"
                 keyPassword = password
             }

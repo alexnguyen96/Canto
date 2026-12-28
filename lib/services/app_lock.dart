@@ -100,7 +100,7 @@ class AppLock extends ChangeNotifier {
 
 /// Privacy features the operating system provides.
 abstract final class PrivacyShield {
-  static const _channel = MethodChannel('cadence/privacy');
+  static const _channel = MethodChannel('canto/privacy');
 
   /// Hides the content in the app switcher.
   static Future<void> cover(bool on) => _set('cover', on);

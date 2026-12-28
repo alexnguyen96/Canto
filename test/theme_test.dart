@@ -1,8 +1,8 @@
 import 'dart:math';
 
-import 'package:cadence/core/models.dart';
-import 'package:cadence/ui/common/format.dart';
-import 'package:cadence/ui/common/theme.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/ui/common/format.dart';
+import 'package:canto/ui/common/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +17,7 @@ void main() {
 
   test('text is readable in light mode, with every accent', () {
     for (final accent in accents.keys) {
-      final c = cadenceTheme(
+      final c = cantoTheme(
         Brightness.light,
         accent: accent,
       ).extension<Palette>()!;
@@ -36,7 +36,7 @@ void main() {
 
   test('every word Quick Add marks is readable', () {
     for (final brightness in Brightness.values) {
-      final c = cadenceTheme(brightness).extension<Palette>()!;
+      final c = cantoTheme(brightness).extension<Palette>()!;
       final isDark = brightness == Brightness.dark;
       for (final (light, dark) in const [
         Marks.date,
@@ -67,7 +67,7 @@ void main() {
 
   test('no part of the interface falls back to another font', () {
     for (final brightness in Brightness.values) {
-      final t = cadenceTheme(brightness);
+      final t = cantoTheme(brightness);
       final styles = {
         'pop-up': t.snackBarTheme.contentTextStyle,
         'page title': t.appBarTheme.titleTextStyle,
@@ -91,7 +91,7 @@ void main() {
   test('regular text is one step firmer on white, on Apple devices only', () {
     FontWeight? weight(TargetPlatform platform, Brightness brightness) {
       debugDefaultTargetPlatformOverride = platform;
-      return cadenceTheme(brightness).textTheme.bodyMedium!.fontWeight;
+      return cantoTheme(brightness).textTheme.bodyMedium!.fontWeight;
     }
 
     expect(weight(TargetPlatform.iOS, Brightness.light), FontWeight.w500);

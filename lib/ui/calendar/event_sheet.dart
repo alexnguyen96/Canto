@@ -27,7 +27,7 @@ Future<void> showEvent(BuildContext context, CalendarEvent e) =>
     final connected = app.calendars.isConnected(app.events.sourceOf(key));
     return (
       app.events.calendarName(key),
-      connected ? 'Only in Cadence' : 'Kept in Cadence, not connected',
+      connected ? 'Only in Canto' : 'Kept in Canto, not connected',
     );
   }
   for (final id in const ['google', 'icloud', 'apple']) {
@@ -285,7 +285,7 @@ class _EditEventState extends State<_EditEvent> {
       context,
       title: 'Delete this event?',
       body: app.events.isKept(key)
-          ? 'It is only kept in Cadence, so this cannot be undone.'
+          ? 'It is only kept in Canto, so this cannot be undone.'
           : app.calendars.oneWay(app.events.sourceOf(key))
           ? 'It stays in the calendar $calendar. You can bring it back under '
                 'Settings, Connected apps.'

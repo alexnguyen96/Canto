@@ -1,11 +1,11 @@
-import 'package:cadence/core/models.dart';
-import 'package:cadence/data/storage_base.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/integrations/calendar_bridge.dart';
-import 'package:cadence/integrations/calendar_hub.dart';
-import 'package:cadence/integrations/event_store.dart';
-import 'package:cadence/integrations/notion.dart';
-import 'package:cadence/services/services.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/data/storage_base.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/integrations/calendar_bridge.dart';
+import 'package:canto/integrations/calendar_hub.dart';
+import 'package:canto/integrations/event_store.dart';
+import 'package:canto/integrations/notion.dart';
+import 'package:canto/services/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_google.dart';

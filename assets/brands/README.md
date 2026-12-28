@@ -1,7 +1,7 @@
-# Marks of the services Cadence connects to
+# Marks of the services Canto connects to
 
 They only name the service they stand next to. All of them are trademarks of
-their owners, who have nothing to do with Cadence.
+their owners, who have nothing to do with Canto.
 
 | File | Origin |
 |---|---|

@@ -1,11 +1,11 @@
 import 'dart:convert';
 
-import 'package:cadence/core/models.dart';
-import 'package:cadence/core/order_key.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/core/order_key.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-/// Reproduces the parts of Todoist's sync endpoint that Cadence relies on,
+/// Reproduces the parts of Todoist's sync endpoint that Canto relies on,
 /// including free-plan behaviour recorded from the real service.
 class FakeTodoist {
   FakeTodoist({this.pro = false, this.maxProjects = 5}) {

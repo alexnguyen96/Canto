@@ -1,4 +1,4 @@
-import 'package:cadence/core/vault.dart';
+import 'package:canto/core/vault.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 

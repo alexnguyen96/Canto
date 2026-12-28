@@ -5,6 +5,10 @@ enum Secret {
   todoist,
 
   /// This installation's registration with Todoist's sign-in.
+  todoistRegistration,
+
+  /// The one from before the app was renamed. It returns to an address the app
+  /// no longer has, so it is not used, only erased with the others.
   todoistClient,
   googleClient,
   googleRefresh,

@@ -1,4 +1,4 @@
-"""Draws Cadence's line illustrations and app icon.
+"""Draws Canto's line illustrations and app icon.
 
     python3 tool/illustrations.py [preview.png]
 

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:cadence/data/todoist_api.dart';
-import 'package:cadence/data/todoist_auth.dart';
+import 'package:canto/data/todoist_api.dart';
+import 'package:canto/data/todoist_auth.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -68,7 +68,7 @@ void main() {
         }),
       );
       expect(id, 'tdd_1');
-      expect(sent['redirect_uris'], ['cadence://callback']);
+      expect(sent['redirect_uris'], ['canto://callback']);
       expect(sent['token_endpoint_auth_method'], 'none');
       expect(sent['grant_types'], contains('refresh_token'));
     });
@@ -87,7 +87,7 @@ void main() {
       expect(login.authorizeUrl.host, 'app.todoist.com');
       expect(page['scope'], startsWith('data:read_write,'));
       final session = await login.finish(
-        'cadence://callback?code=abc&state=${page['state']}',
+        'canto://callback?code=abc&state=${page['state']}',
       );
       expect(exchanged!['code'], 'abc');
       expect(exchanged!['redirect_uri'], page['redirect_uri']);
@@ -105,7 +105,7 @@ void main() {
     test('ignores an answer to another request', () async {
       final login = TodoistLogin('tdd_1', client: answering({}));
       await expectLater(
-        login.finish('cadence://callback?code=abc&state=other'),
+        login.finish('canto://callback?code=abc&state=other'),
         throwsA(isA<TodoistFailure>()),
       );
       expect(exchanged, isNull);
@@ -129,11 +129,11 @@ void main() {
         ),
       );
       await expectLater(
-        login.finish('cadence://callback?error=access_denied&state=$state'),
+        login.finish('canto://callback?error=access_denied&state=$state'),
         says('not allowed'),
       );
       await expectLater(
-        login.finish('cadence://callback?code=abc&state=$state'),
+        login.finish('canto://callback?code=abc&state=$state'),
         says('Full access'),
       );
     });

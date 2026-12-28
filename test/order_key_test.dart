@@ -1,7 +1,7 @@
-import 'package:cadence/core/order_key.dart';
-import 'package:cadence/data/storage_base.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/data/todoist_api.dart';
+import 'package:canto/core/order_key.dart';
+import 'package:canto/data/storage_base.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/data/todoist_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_todoist.dart';

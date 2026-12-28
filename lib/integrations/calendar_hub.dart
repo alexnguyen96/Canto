@@ -50,7 +50,20 @@ class CalendarHub extends ChangeNotifier {
   /// that was replaced. The calendar still has them.
   void Function(Set<String> keys)? onReplaced;
 
-  static const calendarName = 'Cadence';
+  static const calendarName = 'Canto';
+
+  /// The app's first name, which older calendars for the tasks still have.
+  static const _firstName = 'Cadence';
+
+  static bool isForTasks(CalendarInfo c) =>
+      c.name == calendarName || c.name == _firstName;
+
+  /// The calendar the tasks of [id] can go to, if one was made before.
+  CalendarInfo? _madeForTasks(String id) {
+    final made = calendarsOf(id).where((c) => isForTasks(c) && c.writable);
+    return made.where((c) => c.name == calendarName).firstOrNull ??
+        made.firstOrNull;
+  }
 
   final _backends = <String, CalendarBackend>{};
   final _calendars = <String, List<CalendarInfo>>{};
@@ -132,7 +145,7 @@ class CalendarHub extends ChangeNotifier {
     await reload();
   }
 
-  /// Calendars of the device that Cadence reads from iCloud itself.
+  /// Calendars of the device that Canto reads from iCloud itself.
   Set<String> _doubled = const {};
 
   /// The iPhone's own connection has iCloud's calendars too. They must not
@@ -148,7 +161,7 @@ class CalendarHub extends ChangeNotifier {
     if (store.setting<List>('calendars_icloud') == null) {
       store.setSetting('calendars_icloud', [
         for (final c in calendarsOf('icloud'))
-          if (c.name != calendarName && !hidden.contains(c.name)) c.id,
+          if (!isForTasks(c) && !hidden.contains(c.name)) c.id,
       ]);
     }
     if (oneWay('apple')) store.setSetting('one_way_icloud', true);
@@ -164,9 +177,7 @@ class CalendarHub extends ChangeNotifier {
     }
     final device = CalendarBridge(store, _backends['apple']!);
     if (_doubled.contains(device.targetCalendar)) {
-      final tasks = calendarsOf('icloud')
-          .where((c) => c.name == calendarName && c.writable)
-          .firstOrNull;
+      final tasks = _madeForTasks('icloud');
       if (tasks != null) {
         // Every entry names its task, so none is made twice.
         device.disconnect();
@@ -284,7 +295,7 @@ class CalendarHub extends ChangeNotifier {
     IntegrationException() => e.message,
     FormatException() => e.message,
     _ when '$e'.contains('Permission') =>
-      'Calendar access is off. Turn it on in the system settings for Cadence.',
+      'Calendar access is off. Turn it on in the system settings for Canto.',
     _ when '$e'.contains('CANCELED') => 'Sign-in was cancelled',
     _ when connectionLost(e) => 'No connection',
     _ => '$e',
@@ -300,7 +311,7 @@ class CalendarHub extends ChangeNotifier {
     if (store.setting<List>('calendars_$id') != null) return;
     store.setSetting('calendars_$id', [
       for (final c in calendarsOf(id))
-        if (c.name != calendarName) c.id,
+        if (!isForTasks(c)) c.id,
     ]);
   }
 
@@ -593,6 +604,15 @@ class CalendarHub extends ChangeNotifier {
       _backends[id] != null &&
       CalendarBridge(store, _backends[id]!).targetCalendar != null;
 
+  /// What the calendar with the tasks is called, or will be.
+  String tasksCalendarName(String id) {
+    final target = CalendarBridge(store, _backends[id]!).targetCalendar;
+    final calendar =
+        calendarsOf(id).where((c) => c.id == target).firstOrNull ??
+        _madeForTasks(id);
+    return calendar?.name ?? calendarName;
+  }
+
   Future<void> setMirror(String id, bool on) async {
     final backend = _backends[id]!;
     final bridge = CalendarBridge(store, backend);
@@ -604,11 +624,8 @@ class CalendarHub extends ChangeNotifier {
     if (!mirrors(id)) {
       // One may have been made elsewhere since the last look.
       await _loadCalendars(id);
-      final existing = calendarsOf(id)
-          .where((c) => c.name == calendarName && c.writable)
-          .firstOrNull;
       bridge.targetCalendar =
-          existing?.id ?? await backend.createCalendar(calendarName);
+          _madeForTasks(id)?.id ?? await backend.createCalendar(calendarName);
       await _loadCalendars(id);
     }
     await sync();

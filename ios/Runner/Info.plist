@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Cadence</string>
+	<string>Canto</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Cadence</string>
+	<string>Canto</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -29,17 +29,17 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Cadence shows and edits the events of the calendars you choose, and can keep your tasks in a calendar named Cadence.</string>
+	<string>Canto shows and edits the events of the calendars you choose, and can keep your tasks in a calendar named Canto.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Cadence shows and edits the events of the calendars you choose, and can keep your tasks in a calendar named Cadence.</string>
+	<string>Canto shows and edits the events of the calendars you choose, and can keep your tasks in a calendar named Canto.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Cadence can ask for Face ID before it shows your tasks.</string>
+	<string>Canto can ask for Face ID before it shows your tasks.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Cadence can keep your tasks on a server in your own network, such as Nextcloud.</string>
+	<string>Canto can keep your tasks on a server in your own network, such as Nextcloud.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Cadence uses your location for reminders that fire when you arrive at or leave a place.</string>
+	<string>Canto uses your location for reminders that fire when you arrive at or leave a place.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Cadence can attach a photo you choose to a task comment.</string>
+	<string>Canto can attach a photo you choose to a task comment.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

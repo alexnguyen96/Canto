@@ -124,9 +124,11 @@ class Services {
 
   /// Signs in on Todoist's own login page.
   Future<void> signIn() async {
-    final known = await secrets.read(Secret.todoistClient);
+    final known = await secrets.read(Secret.todoistRegistration);
     final clientId = known ?? await TodoistLogin.register();
-    if (known == null) await secrets.write(Secret.todoistClient, clientId);
+    if (known == null) {
+      await secrets.write(Secret.todoistRegistration, clientId);
+    }
     try {
       final login = TodoistLogin(clientId);
       final session = await login.finish(
@@ -136,7 +138,7 @@ class Services {
     } catch (_) {
       // Todoist may have dropped an older registration. Its page then only
       // shows an error, so the next try registers again.
-      if (known != null) await secrets.write(Secret.todoistClient, null);
+      if (known != null) await secrets.write(Secret.todoistRegistration, null);
       rethrow;
     }
   }
@@ -266,7 +268,7 @@ class Services {
     try {
       backup = (jsonDecode(body) as Map).cast();
     } catch (_) {
-      throw const FormatException('This is not a Cadence backup');
+      throw const FormatException('This is not a Canto backup');
     }
     restore(backup);
   }

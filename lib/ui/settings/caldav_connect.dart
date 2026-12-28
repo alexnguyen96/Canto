@@ -81,7 +81,7 @@ Future<void> _nextcloud(BuildContext context) async {
     title: 'Your',
     second: 'Nextcloud',
     note:
-        'You sign in on your server’s own page. Cadence gets a separate app '
+        'You sign in on your server’s own page. Canto gets a separate app '
         'password that you can revoke there.',
     hint: 'cloud.example.com',
     action: 'Continue',
@@ -167,7 +167,7 @@ Future<bool> connectICloud(BuildContext context) async {
           'Apple lets other apps in with a password made for each of them:\n\n'
           '1. Sign in at account.apple.com.\n'
           '2. Open Sign-In and Security, then App-Specific Passwords.\n'
-          '3. Create one named Cadence and paste it here.',
+          '3. Create one named Canto and paste it here.',
       link: ('Open account.apple.com', 'https://account.apple.com/'),
       userHint: 'Email of your Apple Account',
       passwordHint: 'App-specific password',

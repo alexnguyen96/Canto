@@ -136,7 +136,7 @@ typedef BridgeCount = ({int sent, int received, List<String> notes});
 ///
 /// Every link remembers the fields as they were when both sides last agreed.
 /// A field that differs on one side only is copied to the other; when both
-/// sides changed the same field, Cadence wins.
+/// sides changed the same field, Canto wins.
 class TaskBridge {
   TaskBridge(this.store, this.backend);
 

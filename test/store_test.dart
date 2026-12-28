@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:cadence/core/models.dart';
-import 'package:cadence/core/quick_add.dart';
-import 'package:cadence/data/storage_base.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/data/todoist_api.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/core/quick_add.dart';
+import 'package:canto/data/storage_base.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/data/todoist_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_todoist.dart';

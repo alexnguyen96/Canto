@@ -259,7 +259,7 @@ class SettingsScreen extends StatelessWidget {
                 messenger,
                 ok
                     ? 'Notifications are on'
-                    : 'Turn them on in the Settings app, under Cadence',
+                    : 'Turn them on in the Settings app, under Canto',
               );
             },
           ),
@@ -349,10 +349,7 @@ class SettingsScreen extends StatelessWidget {
           title: 'Export a backup',
           icon: LucideIcons.upload,
           onTap: () => go(
-            shareText(
-              'Cadence ${isoDate(store.today)}.json',
-              app.exportBackup(),
-            ),
+            shareText('Canto ${isoDate(store.today)}.json', app.exportBackup()),
           ),
         ),
         Line(
@@ -392,7 +389,7 @@ class SettingsScreen extends StatelessWidget {
             ]);
           },
         ),
-        const Heading('About', 'Cadence'),
+        const Heading('About', 'Canto'),
         Text(
           'An independent client that uses the Todoist API. Not created by, '
           'affiliated with, or supported by Doist. Based on Pomodoist and '
@@ -403,7 +400,7 @@ class SettingsScreen extends StatelessWidget {
           title: 'Open-source licences',
           icon: LucideIcons.info,
           onTap: () =>
-              showLicensePage(context: context, applicationName: 'Cadence'),
+              showLicensePage(context: context, applicationName: 'Canto'),
         ),
       ],
     );

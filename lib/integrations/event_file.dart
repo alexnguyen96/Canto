@@ -39,7 +39,7 @@ class EventFile {
     return EventFile(
       ICal('VCALENDAR')
         ..set('VERSION', '2.0')
-        ..set('PRODID', '-//Cadence//Cadence//EN')
+        ..set('PRODID', '-//Canto//Canto//EN')
         ..children.add(event),
     ).._write(event, draft, null);
   }

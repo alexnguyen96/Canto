@@ -39,7 +39,7 @@ final class PrivacyShield: NSObject {
     center.addObserver(
       self, selector: #selector(show),
       name: UIApplication.didBecomeActiveNotification, object: nil)
-    let channel = FlutterMethodChannel(name: "cadence/privacy", binaryMessenger: messenger)
+    let channel = FlutterMethodChannel(name: "canto/privacy", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
       let on = call.arguments as? Bool ?? false
       switch call.method {
@@ -100,7 +100,7 @@ final class LocationReminders: NSObject, CLLocationManagerDelegate {
   func attach(to messenger: FlutterBinaryMessenger) {
     manager.delegate = self
     manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-    let channel = FlutterMethodChannel(name: "cadence/location", binaryMessenger: messenger)
+    let channel = FlutterMethodChannel(name: "canto/location", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
       case "set": self?.set(call.arguments as? [[String: Any]] ?? [], result)
@@ -196,7 +196,7 @@ final class LocationReminders: NSObject, CLLocationManagerDelegate {
     finish(
       FlutterError(
         code: "denied",
-        message: "Allow location for Cadence in iOS Settings, Privacy, Location Services.",
+        message: "Allow location for Canto in iOS Settings, Privacy, Location Services.",
         details: nil))
   }
 

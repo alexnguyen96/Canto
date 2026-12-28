@@ -1,12 +1,19 @@
-# Cadence
+# Canto
 
 Todoist tasks, Pomodoro focus and a calendar in one app for iPhone, Android, Mac
 and the browser. Tasks live in your own Todoist account, on a CalDAV server you
-choose, or only on your device. Cadence is based on
+choose, or only on your device. Canto is based on
 [Pomodoist](https://github.com/Kabanya/Pomodoist) and licensed under
 [AGPL-3.0-only](LICENSE).
 
 Not created by, affiliated with, or supported by Doist.
+
+Canto was called Cadence until December 2026. An update keeps all data. The
+bundle ID, the signing key and a few names in stored data are still the old
+ones, because changing them would make it a different app without that data.
+The name [Cadence](https://github.com/alexnguyen96/Cadence) now belongs to an
+app for books, which used to be called Canto. Neither replaces the other,
+because their bundle IDs differ: `dev.cadence.cadence` is this one.
 
 ## What it does
 
@@ -53,7 +60,7 @@ before stay as they are.
 
 Changes are saved on the device first and sent to Todoist when it is reachable.
 Anything your Todoist plan does not store stays on the device and is marked, for
-example "On this iPhone". It does not appear in other Todoist apps or in Cadence
+example "On this iPhone". It does not appear in other Todoist apps or in Canto
 on your other devices.
 
 | Data | Location |
@@ -71,11 +78,11 @@ backup** before deleting the app.
 
 ## Privacy
 
-Cadence has no server, analytics or ads. It only contacts the services you
+Canto has no server, analytics or ads. It only contacts the services you
 connect. Everything below is optional and off at first, under **Settings,
 Privacy**.
 
-**Lock with your key.** Cadence creates a key on the device and shows it once as
+**Lock with your key.** Canto creates a key on the device and shows it once as
 a recovery code. With it, text is encrypted (AES-256-GCM) before it is sent, and
 only devices with the code can read it. Todoist, Notion, CalDAV servers and
 exported backups are switched separately.
@@ -119,19 +126,19 @@ Notion or on a CalDAV server.
 
 ## Get the apps
 
-The [Cadence workflow](.github/workflows/cadence.yml) builds all four on
+The [Canto workflow](.github/workflows/cadence.yml) builds all four on
 GitHub's computers, so you need neither a Mac nor any tools.
 
 1. Push this repository to a GitHub repository you own, with Actions enabled.
-2. Open **Actions, Cadence** and wait for the run, or choose **Run workflow**.
+2. Open **Actions, Canto** and wait for the run, or choose **Run workflow**.
 3. Download the artifact you need and unzip it.
 
 | Artifact | Contents |
 |---|---|
-| `Cadence-iPhone` | `Cadence-unsigned.ipa` |
-| `Cadence-Android` | `Cadence.apk`, Android 7 or later |
-| `Cadence-Mac` | `Cadence-Mac.zip`, macOS 12 or later, Apple and Intel chips |
-| `Cadence-web` | The files of the web app |
+| `Canto-iPhone` | `Canto-unsigned.ipa` |
+| `Canto-Android` | `Canto.apk`, Android 7 or later |
+| `Canto-Mac` | `Canto-Mac.zip`, macOS 12 or later, Apple and Intel chips |
+| `Canto-web` | The files of the web app |
 
 ### iPhone
 
@@ -140,13 +147,15 @@ as a release with an app repository. Add its address once in FlareStore, under
 **Repos, Add Repository**, and new versions show up there:
 
 ```
-https://github.com/alexnguyen96/Cadence/releases/latest/download/apps.json
+https://github.com/alexnguyen96/Canto/releases/latest/download/apps.json
 ```
 
-AltStore, SideStore, Feather and similar apps read the same address. In your own
-copy, replace the owner and the name of the repository, which must be public.
+The address with Cadence in it, which this app had before, now lists the app for
+books. AltStore, SideStore, Feather and similar apps read the same address. In
+your own copy, replace the owner and the name of the repository, which must be
+public.
 Sign updates with the certificate and bundle ID of the installed app; otherwise
-iOS refuses them or installs a second, empty Cadence.
+iOS refuses them or installs a second, empty Canto.
 
 **By hand.** Install the IPA with Sideloadly or AltStore, which sign it with your
 Apple ID.
@@ -165,7 +174,7 @@ Android only installs an update signed with the same key as the installed app.
 Without your own key every build gets a new one, and you would have to uninstall
 the app and lose what is only stored on the phone. Set up a key once:
 
-1. Run `tool/android_key.sh ~/cadence.jks`. It needs Java.
+1. Run `tool/android_key.sh ~/canto.jks`. It needs Java.
 2. In your GitHub repository, open **Settings, Secrets and variables, Actions**
    and add the two printed values as secrets, `ANDROID_KEYSTORE_BASE64` and
    `ANDROID_KEYSTORE_PASSWORD`.
@@ -175,9 +184,13 @@ Reminders at a place only work on the iPhone.
 
 ### Mac
 
-Move **Cadence** into **Applications** and open it. macOS blocks it the first
+Move **Canto** into **Applications** and open it. macOS blocks it the first
 time, because it is not signed with a paid Apple account. Choose **Open Anyway**
 under **System Settings, Privacy & Security**.
+
+From before the names changed, an app called Canto can be the one for books, and
+one called Cadence can be this one. Open them to see which is which before you
+replace or delete either.
 
 Q or Command N adds a task, / or Command F searches, Command 1 to 4 changes the
 tab. The Mac's own calendars are not available; sign in to iCloud instead, or to
@@ -188,7 +201,7 @@ Google Calendar with your client ID.
 GitHub can host it: under **Settings, Pages**, choose **GitHub Actions** as the
 source, then run the workflow with **Publish the web app** ticked. The page is
 public, but it contains no data; every visitor signs in to their own account. Or
-put the files of `Cadence-web` at the root of any HTTPS server.
+put the files of `Canto-web` at the root of any HTTPS server.
 
 Browsers limit what a page may do:
 
@@ -199,8 +212,8 @@ Browsers limit what a page may do:
 ## Connect services
 
 **Todoist.** Choose **Continue with Todoist**, sign in on Todoist's page and
-allow **Full access**. Read-only access is not enough. Cadence never sees your
-password. To end its access, sign out and remove Cadence under **Settings,
+allow **Full access**. Read-only access is not enough. Canto never sees your
+password. To end its access, sign out and remove Canto under **Settings,
 Integrations** in Todoist.
 
 If that page does not work, choose **Use an API token instead** and paste the
@@ -222,16 +235,16 @@ project.
 | Radicale, Baïkal, Synology and others | Server address, name and password |
 
 Titles, notes, dates, repeats, priority, labels, sub-tasks and completion sync
-both ways. Comments, files and deadlines do not. Cadence can use Todoist and one
+both ways. Comments, files and deadlines do not. Canto can use Todoist and one
 CalDAV service at once, which keeps a full copy of your tasks on that server.
 Proton and Tuta offer no way to sync tasks.
 
 **Google Calendar.** Two ways on phones, the second one also on a Mac:
 
 - *Use an account from Settings.* Add the account in the phone's settings, on the
-  iPhone under **Apps, Calendar, Calendar Accounts**, then choose it in Cadence.
+  iPhone under **Apps, Calendar, Calendar Accounts**, then choose it in Canto.
   Nothing to set up, but without Google Tasks. On Android the calendar named
-  Cadence then stays on the phone.
+  Canto then stays on the phone.
 - *Sign in with Google.* Also brings in Google Tasks. Google only allows this
   for registered apps, so you need a client ID once:
 
@@ -246,47 +259,48 @@ Proton and Tuta offer no way to sync tasks.
      `dev.cadence.cadence`.
   4. Add it to your GitHub repository under **Settings, Secrets and variables,
      Actions, Variables** as `GOOGLE_CLIENT_ID` and run the workflow again. On
-     an iPhone or Mac you can instead paste it into Cadence under **Use my
+     an iPhone or Mac you can instead paste it into Canto under **Use my
      client ID**. It is not a secret.
 
-After connecting, Cadence brings in all past events, those of the next two
+After connecting, Canto brings in all past events, those of the next two
 years, and open Google Tasks, and syncs changes both ways. Your own tasks go to
-a calendar named Cadence. After disconnecting, everything stays in Cadence and
-can still be edited there. **Delete Google Calendar data** removes it from
-Cadence at any time and leaves Google's copy alone.
+a calendar named Canto, or stay in the one named Cadence if you had it before.
+After disconnecting, everything stays in Canto and can still be edited there.
+**Delete Google Calendar data** removes it from Canto at any time and leaves
+Google's copy alone.
 
 **iCloud Calendar.** Works on the iPhone, Android and Mac. Apple lets other apps
 in with a password made for each of them, which needs two-factor authentication:
 
 1. Sign in at [account.apple.com](https://account.apple.com/), open **Sign-In and
-   Security**, then **App-Specific Passwords**, and create one named Cadence.
-2. In Cadence choose **Sign in to iCloud** and enter the email of your Apple
+   Security**, then **App-Specific Passwords**, and create one named Canto.
+2. In Canto choose **Sign in to iCloud** and enter the email of your Apple
    Account and that password. You can revoke it on the same page.
 
-Cadence brings in all past events and those of the next two years, and syncs
+Canto brings in all past events and those of the next two years, and syncs
 changes both ways. Of a repeating event, an edit or deletion changes only that
 one repeat. Invitations from others cannot be edited. **Put my tasks in this
-calendar** adds a calendar named Cadence. Calendars you only subscribe to are not
+calendar** adds a calendar named Canto. Calendars you only subscribe to are not
 part of this.
 
 If the iPhone's own Apple Calendar is connected too, the calendars of iCloud move
 to this connection with their reminders and settings, so nothing shows up twice.
-Cadence recognizes them by their names.
+Canto recognizes them by their names.
 
 **Apple Calendar, or Calendars on this phone.** Allow access when asked. This
 covers every account in the phone's settings, such as iCloud, Outlook or DAVx5,
 and works like Google Calendar.
 
 **One-way sync.** Switched on for a calendar connection, events only travel from
-the calendar to Cadence. Editing or deleting one in Cadence leaves the calendar
+the calendar to Canto. Editing or deleting one in Canto leaves the calendar
 as it is, also if you switch back later. Details you did not edit still follow
 the calendar, and **Bring back deleted events** shows them again. Your own tasks
-in the calendar named Cadence and Google Tasks are not affected.
+in the calendar named Canto and Google Tasks are not affected.
 
 **Notion.** Create an internal integration at
 [notion.so/profile/integrations](https://www.notion.so/profile/integrations)
 with permission to read, insert and update content. Open the database in Notion,
-add the integration under **Connections**, then paste the token into Cadence and
+add the integration under **Connections**, then paste the token into Canto and
 choose the database and what should sync.
 
 - Tasks become rows, and new rows become tasks.
@@ -295,13 +309,13 @@ choose the database and what should sync.
   rows from 30 days back to 60 days ahead.
 - A new row with a date and the kind **Event** goes to the calendar chosen under
   **New events go to**, or to the one named in its **Project** column. With
-  one-way sync it stays in Cadence.
+  one-way sync it stays in Canto.
 - Switching events off leaves their rows in Notion as they are.
 
 Notion takes about three rows per second, so the first sync of a thousand events
-needs several minutes. If you leave Cadence, it goes on when you come back.
+needs several minutes. If you leave Canto, it goes on when you come back.
 
-If both sides changed the same item, the version in Cadence wins. CalDAV and
+If both sides changed the same item, the version in Canto wins. CalDAV and
 Google Tasks combine changes to different details, such as a new date here and a
 new title there.
 
@@ -317,7 +331,7 @@ flutter test
 
 Each installation registers itself with Todoist (OAuth dynamic client
 registration with PKCE), so there is no client ID or secret to configure.
-Todoist returns to `cadence://callback`, or to `auth.html` in the browser. Its
+Todoist returns to `canto://callback`, or to `auth.html` in the browser. Its
 documentation asks for an HTTPS address, but its server accepts the first one
 too (checked in December 2026).
 

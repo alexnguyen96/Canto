@@ -9,7 +9,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cadence/privacy")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "canto/privacy")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     // Empty in the list of open apps, and no screenshots.

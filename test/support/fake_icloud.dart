@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:xml/xml.dart';
 
-/// The parts of iCloud's CalDAV service that Cadence uses.
+/// The parts of iCloud's CalDAV service that Canto uses.
 class FakeICloud {
   static const user = 'sam@example.com';
   static const password = 'abcd-efgh-ijkl-mnop';

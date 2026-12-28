@@ -3,14 +3,14 @@ library;
 
 import 'dart:io';
 
-import 'package:cadence/core/ical.dart';
-import 'package:cadence/core/models.dart';
-import 'package:cadence/core/quick_add.dart';
-import 'package:cadence/core/vault.dart';
-import 'package:cadence/data/storage_base.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/integrations/caldav.dart';
-import 'package:cadence/integrations/task_bridge.dart';
+import 'package:canto/core/ical.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/core/quick_add.dart';
+import 'package:canto/core/vault.dart';
+import 'package:canto/data/storage_base.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/integrations/caldav.dart';
+import 'package:canto/integrations/task_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Round trip against a real CalDAV server. Use an empty test account: the

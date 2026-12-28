@@ -20,7 +20,7 @@ class TodoistLogin {
   final String _verifier = _random(64);
   final String _state = _random(24);
 
-  static const scheme = 'cadence';
+  static const scheme = 'canto';
 
   /// Where Todoist returns to. In a browser that is a page beside the app.
   static final _redirect = kIsWeb
@@ -50,7 +50,7 @@ class TodoistLogin {
       'register',
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
-        'client_name': 'Cadence',
+        'client_name': 'Canto',
         'redirect_uris': [_redirect],
         'scope': _scopes.join(' '),
         'grant_types': ['authorization_code', 'refresh_token'],
@@ -83,7 +83,7 @@ class TodoistLogin {
     if (code == null) {
       throw TodoistFailure(
         query['error'] == 'access_denied'
-            ? 'Cadence was not allowed to use your Todoist account.'
+            ? 'Canto was not allowed to use your Todoist account.'
             : 'Todoist sign-in failed: ${query['error'] ?? 'no code'}',
       );
     }
@@ -102,7 +102,7 @@ class TodoistLogin {
     final granted = '${body['scope'] ?? _scopes.first}'.split(RegExp('[ ,]+'));
     if (!granted.contains(_scopes.first)) {
       throw const TodoistFailure(
-        'Cadence needs full access to add and change tasks. Sign in again and '
+        'Canto needs full access to add and change tasks. Sign in again and '
         'choose Full access.',
       );
     }

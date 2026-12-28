@@ -1,4 +1,4 @@
-import 'package:cadence/core/reports.dart';
+import 'package:canto/core/reports.dart';
 import 'package:test/test.dart';
 
 void main() {

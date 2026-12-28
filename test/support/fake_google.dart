@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:cadence/core/models.dart';
-import 'package:cadence/services/secrets.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/services/secrets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -14,7 +14,7 @@ class MemorySecrets implements SecretStore {
       value == null ? values.remove(key) : values[key] = value;
 }
 
-/// The parts of Google's calendar and tasks services that Cadence uses.
+/// The parts of Google's calendar and tasks services that Canto uses.
 class FakeGoogle {
   final calendars = <String, String>{'me': 'Mine'};
   final events = <String, Map<String, Json>>{'me': {}};

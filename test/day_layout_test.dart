@@ -1,4 +1,4 @@
-import 'package:cadence/core/day_layout.dart';
+import 'package:canto/core/day_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

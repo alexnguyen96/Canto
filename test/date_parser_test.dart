@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cadence/core/date_parser.dart';
-import 'package:cadence/core/models.dart';
+import 'package:canto/core/date_parser.dart';
+import 'package:canto/core/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -13,7 +13,7 @@ void main() {
   final now = DateTime.parse(fixture['now'] as String);
   final parser = DateParser(now: now, dayFirst: fixture['date_format'] == 0);
 
-  // Todoist ignores a start date that is followed by a time; Cadence honours it.
+  // Todoist ignores a start date that is followed by a time; Canto honours it.
   const intentional = {'every 3 days starting jan 4 at 10am'};
 
   group('matches Todoist', () {

@@ -171,7 +171,7 @@ class DavClient {
           ..headers.addAll({
             'Authorization':
                 'Basic ${base64Encode(utf8.encode('${account.user}:${account.password}'))}',
-            'User-Agent': 'Cadence',
+            'User-Agent': 'Canto',
             if (body != null) 'Content-Type': 'application/xml; charset=utf-8',
             ...headers,
           });
@@ -388,7 +388,7 @@ class DavClient {
     final folder = await home();
     final uri = folder.replace(
       path:
-          '${folder.path.replaceFirst(RegExp(r'/+$'), '')}/cadence-${newUuid()}/',
+          '${folder.path.replaceFirst(RegExp(r'/+$'), '')}/canto-${newUuid()}/',
     );
     final r = await send(
       'MKCALENDAR',

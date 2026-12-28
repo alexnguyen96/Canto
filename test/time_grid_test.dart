@@ -1,4 +1,4 @@
-import 'package:cadence/ui/calendar/time_grid.dart';
+import 'package:canto/ui/calendar/time_grid.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

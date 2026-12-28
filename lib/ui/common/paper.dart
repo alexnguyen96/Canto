@@ -38,9 +38,9 @@ abstract final class Paper {
 }
 
 /// Finishes the framework's own animations at once on e-ink.
-class CadenceBinding extends WidgetsFlutterBinding {
-  static CadenceBinding? _instance;
-  static void ensureInitialized() => _instance ??= CadenceBinding();
+class CantoBinding extends WidgetsFlutterBinding {
+  static CantoBinding? _instance;
+  static void ensureInitialized() => _instance ??= CantoBinding();
 
   @override
   bool get disableAnimations => Paper.isOn || super.disableAnimations;

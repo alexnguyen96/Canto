@@ -265,7 +265,7 @@ class AppStore extends ChangeNotifier {
 
   void importLocal(Json backup) {
     if (backup['version'] != 1) {
-      throw const FormatException('This is not a Cadence backup');
+      throw const FormatException('This is not a Canto backup');
     }
     if (isSignedIn && backup['mode'] == 'local') {
       _carryOver(backup);

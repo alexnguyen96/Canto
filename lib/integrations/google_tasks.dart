@@ -6,7 +6,7 @@ import 'task_bridge.dart';
 /// Google Tasks, the to-dos shown inside Google Calendar.
 ///
 /// Its API only stores a day, no time of day, and has no labels, priorities or
-/// repeats. Those stay in Cadence.
+/// repeats. Those stay in Canto.
 class GoogleTasks implements TaskBackend {
   GoogleTasks(this.session);
   final GoogleSession session;

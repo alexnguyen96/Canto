@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/device.dart';
 import 'paper.dart';
 
-/// Cadence's palette. See docs/design-system.md.
+/// Canto's palette. See docs/design-system.md.
 @immutable
 class Palette extends ThemeExtension<Palette> {
   const Palette({
@@ -237,7 +237,7 @@ Color shade(int argb) => Paper.isOn ? Palette.paper.ink : Color(argb);
 const _font = 'Avenir Next';
 const _fallback = ['Roboto', 'sans-serif'];
 
-ThemeData cadenceTheme(
+ThemeData cantoTheme(
   Brightness brightness, {
   String accent = 'brick',
   bool highContrast = false,

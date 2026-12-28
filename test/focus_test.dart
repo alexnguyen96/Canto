@@ -1,10 +1,10 @@
-import 'package:cadence/core/models.dart';
-import 'package:cadence/data/storage.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/focus/focus_controller.dart';
-import 'package:cadence/focus/habits.dart';
-import 'package:cadence/services/demo.dart';
-import 'package:cadence/services/notice_plan.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/data/storage.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/focus/focus_controller.dart';
+import 'package:canto/focus/habits.dart';
+import 'package:canto/services/demo.dart';
+import 'package:canto/services/notice_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

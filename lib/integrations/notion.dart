@@ -315,7 +315,7 @@ class NotionBridge {
   bool get _locks =>
       store.vault != null && store.setting<bool>('lock_notion') == true;
 
-  /// Adds the columns Cadence needs and leaves every other column alone.
+  /// Adds the columns Canto needs and leaves every other column alone.
   Future<void> connect(NotionSource choice) async {
     final title = await _prepare(choice.id);
     store.saveModule('notion', {

@@ -79,7 +79,7 @@ typedef EventDraft = ({
   String notes,
 });
 
-/// A calendar Cadence can read from and write to.
+/// A calendar Canto can read from and write to.
 abstract interface class CalendarBackend {
   String get id;
   Future<List<CalendarInfo>> calendars();

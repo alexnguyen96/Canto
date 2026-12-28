@@ -1,7 +1,7 @@
-import 'package:cadence/core/models.dart';
-import 'package:cadence/data/storage.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/integrations/calendar_bridge.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/data/storage.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/integrations/calendar_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class FakeCalendar implements CalendarBackend {

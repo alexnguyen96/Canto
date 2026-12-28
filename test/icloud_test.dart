@@ -1,15 +1,15 @@
-import 'package:cadence/core/models.dart';
-import 'package:cadence/core/quick_add.dart';
-import 'package:cadence/data/storage_base.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/integrations/calendar_bridge.dart';
-import 'package:cadence/integrations/calendar_hub.dart';
-import 'package:cadence/integrations/event_file.dart';
-import 'package:cadence/integrations/event_store.dart';
-import 'package:cadence/integrations/integration_exception.dart';
-import 'package:cadence/integrations/notion.dart';
-import 'package:cadence/services/secrets.dart';
-import 'package:cadence/services/services.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/core/quick_add.dart';
+import 'package:canto/data/storage_base.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/integrations/calendar_bridge.dart';
+import 'package:canto/integrations/calendar_hub.dart';
+import 'package:canto/integrations/event_file.dart';
+import 'package:canto/integrations/event_store.dart';
+import 'package:canto/integrations/integration_exception.dart';
+import 'package:canto/integrations/notion.dart';
+import 'package:canto/services/secrets.dart';
+import 'package:canto/services/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_google.dart' show MemorySecrets;
@@ -231,7 +231,7 @@ void main() {
       });
     });
 
-    test('an edit keeps everything Cadence does not know', () async {
+    test('an edit keeps everything Canto does not know', () async {
       await connect();
       edit(named('Call, Sam').single, title: 'Call; Alex');
       await hub.sync();
@@ -371,7 +371,8 @@ void main() {
       store.reschedule(id, DateTime(2026, 12, 24, 11), withTime: true);
       await hub.setMirror('icloud', true);
       expect(hub.errorOf('icloud'), isNull);
-      expect(icloud.calendars.values.last.name, 'Cadence');
+      expect(icloud.calendars.values.last.name, 'Canto');
+      expect(hub.tasksCalendarName('icloud'), 'Canto');
       final path = icloud.files.keys.last;
       final file = path.split('/').last;
       final calendar = path.split('/').reversed.elementAt(1);
@@ -390,7 +391,23 @@ void main() {
     });
   });
 
+  test('tasks stay in the calendar from before the app was renamed', () async {
+    icloud.addCalendar('cadence', 'Cadence');
+    final before = icloud.calendars.length;
+    await connect();
+    expect(hub.shownIn('icloud'), isNot(contains(endsWith('/cadence/'))));
+    expect(hub.tasksCalendarName('icloud'), 'Cadence');
+    final id = store.addTask(content: 'Report');
+    store.reschedule(id, DateTime(2026, 12, 24, 11), withTime: true);
+    await hub.setMirror('icloud', true);
+    expect(hub.errorOf('icloud'), isNull);
+    expect(icloud.calendars, hasLength(before));
+    expect(icloud.files.keys.last, contains('/cadence/'));
+    expect(hub.tasksCalendarName('icloud'), 'Cadence');
+  });
+
   group('with the iPhone connected too', () {
+    // Its calendar for the tasks is from before the app was renamed.
     setUp(() async {
       device
         ..calendarList.addAll(const [

@@ -73,7 +73,7 @@ class _LockGateState extends State<LockGate> {
                       const Center(child: IconTile(LucideIcons.lock, size: 56)),
                       const Gap(20),
                       TwoTone(
-                        'Cadence is',
+                        'Canto is',
                         'locked',
                         style: context.type.headlineMedium,
                         align: TextAlign.center,

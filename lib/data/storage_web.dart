@@ -5,6 +5,9 @@ import 'package:web/web.dart' as web;
 
 import 'storage_base.dart';
 
+/// The app's first name. The data saved in browsers is still under it.
+const _name = 'cadence';
+
 Storage createStorage() => _WebStorage();
 
 /// Only one tab may work on the stored tasks. A second one would write its own
@@ -20,7 +23,7 @@ Future<bool> claimStorage() {
 
   try {
     web.window.navigator.locks.request(
-      'cadence',
+      _name,
       web.LockOptions(ifAvailable: true),
       hold.toJS,
     );
@@ -38,7 +41,7 @@ class _WebStorage implements Storage {
   late final Future<web.IDBDatabase> _db = _open();
 
   static Future<web.IDBDatabase> _open() async {
-    final request = web.window.indexedDB.open('cadence', 1);
+    final request = web.window.indexedDB.open(_name, 1);
     request.onupgradeneeded = ((web.Event _) {
       (request.result! as web.IDBDatabase).createObjectStore(_store);
     }).toJS;

@@ -92,6 +92,7 @@ class Vault {
   static List<int> _derive(List<int> secret, String purpose) {
     final prk = hash.Hmac(
       hash.sha256,
+      // Part of every key ever made, so it keeps the app's first name.
       utf8.encode('cadence vault'),
     ).convert(secret).bytes;
     return hash.Hmac(

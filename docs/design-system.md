@@ -1,4 +1,4 @@
-# Cadence design system
+# Canto design system
 
 Rules for changes to the interface on iPhone, Android, Mac and the web. When a
 shared rule changes, update this document together with the theme and
@@ -240,7 +240,7 @@ this mode. It changes these rules:
 - Nothing may depend on color. The check ring shows the priority as a number,
   overdue dates are heavy with a warning sign, and future repeats are slanted
   instead of faded.
-- Nothing moves. `CadenceBinding` ends every framework animation at once,
+- Nothing moves. `CantoBinding` ends every framework animation at once,
   `Motion.of` returns zero, the cursor does not blink, and `Busy` shows an
   hourglass instead of a spinner. Use `Busy` for all waiting states.
 - Lists do not scroll. A swipe, a page button or, if wanted, a volume key turns

@@ -1,14 +1,14 @@
-import 'package:cadence/core/models.dart';
-import 'package:cadence/core/vault.dart';
-import 'package:cadence/data/storage_base.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/data/todoist_api.dart';
-import 'package:cadence/integrations/calendar_bridge.dart';
-import 'package:cadence/integrations/event_store.dart';
-import 'package:cadence/integrations/integration_exception.dart';
-import 'package:cadence/integrations/notion.dart';
-import 'package:cadence/integrations/steady.dart';
-import 'package:cadence/integrations/task_bridge.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/core/vault.dart';
+import 'package:canto/data/storage_base.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/data/todoist_api.dart';
+import 'package:canto/integrations/calendar_bridge.dart';
+import 'package:canto/integrations/event_store.dart';
+import 'package:canto/integrations/integration_exception.dart';
+import 'package:canto/integrations/notion.dart';
+import 'package:canto/integrations/steady.dart';
+import 'package:canto/integrations/task_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_notion.dart';
@@ -172,7 +172,7 @@ void main() {
   });
 
   test('connecting again finds the rows of tasks that are here', () async {
-    store.addTask(content: 'From Cadence');
+    store.addTask(content: 'From Canto');
     notion.pages['mine'] = {
       'id': 'mine',
       'properties': {

@@ -1,5 +1,5 @@
-import 'package:cadence/core/date_parser.dart';
-import 'package:cadence/core/ical.dart';
+import 'package:canto/core/date_parser.dart';
+import 'package:canto/core/ical.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

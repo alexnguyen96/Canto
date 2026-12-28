@@ -1,14 +1,14 @@
-import 'package:cadence/core/date_parser.dart';
-import 'package:cadence/core/quick_add.dart';
-import 'package:cadence/data/storage_base.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/data/todoist_api.dart';
-import 'package:cadence/focus/focus_controller.dart';
-import 'package:cadence/integrations/calendar_bridge.dart';
-import 'package:cadence/services/app_lock.dart';
-import 'package:cadence/services/notice_plan.dart';
-import 'package:cadence/services/secrets.dart';
-import 'package:cadence/services/services.dart';
+import 'package:canto/core/date_parser.dart';
+import 'package:canto/core/quick_add.dart';
+import 'package:canto/data/storage_base.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/data/todoist_api.dart';
+import 'package:canto/focus/focus_controller.dart';
+import 'package:canto/integrations/calendar_bridge.dart';
+import 'package:canto/services/app_lock.dart';
+import 'package:canto/services/notice_plan.dart';
+import 'package:canto/services/secrets.dart';
+import 'package:canto/services/services.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

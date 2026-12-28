@@ -1,11 +1,11 @@
 import 'dart:convert';
 
-import 'package:cadence/data/storage.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/integrations/calendar_bridge.dart';
-import 'package:cadence/integrations/google_calendar.dart';
-import 'package:cadence/services/csv.dart';
-import 'package:cadence/services/demo.dart';
+import 'package:canto/data/storage.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/integrations/calendar_bridge.dart';
+import 'package:canto/integrations/google_calendar.dart';
+import 'package:canto/services/csv.dart';
+import 'package:canto/services/demo.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

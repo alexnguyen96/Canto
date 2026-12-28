@@ -13,23 +13,23 @@ import 'ui/common/theme.dart';
 import 'ui/common/paper.dart';
 
 Future<void> main() async {
-  CadenceBinding.ensureInitialized();
+  CantoBinding.ensureInitialized();
   // Its own menu would cover the app's.
   if (kIsWeb) await BrowserContextMenu.disableContextMenu();
   if (!await claimStorage()) return runApp(const _OtherTab());
   final services = Services(storage: createStorage());
-  runApp(CadenceApp(services));
+  runApp(CantoApp(services));
   await services.start();
 }
 
-class CadenceApp extends StatefulWidget {
-  const CadenceApp(this.services, {super.key});
+class CantoApp extends StatefulWidget {
+  const CantoApp(this.services, {super.key});
   final Services services;
   @override
-  State<CadenceApp> createState() => _CadenceAppState();
+  State<CantoApp> createState() => _CantoAppState();
 }
 
-class _CadenceAppState extends State<CadenceApp> {
+class _CantoAppState extends State<CantoApp> {
   late final AppLifecycleListener _life;
 
   @override
@@ -56,7 +56,7 @@ class _CadenceAppState extends State<CadenceApp> {
         final accent = store.setting<String>('accent') ?? 'brick';
         Paper.read(store, widget.services.focus);
         return MaterialApp(
-          title: 'Cadence',
+          title: 'Canto',
           debugShowCheckedModeBanner: false,
           scrollBehavior: Paper.isOn
               ? const PaperScroll()
@@ -67,14 +67,14 @@ class _CadenceAppState extends State<CadenceApp> {
             'dark' => ThemeMode.dark,
             _ => ThemeMode.system,
           },
-          theme: cadenceTheme(Brightness.light, accent: accent),
-          darkTheme: cadenceTheme(Brightness.dark, accent: accent),
-          highContrastTheme: cadenceTheme(
+          theme: cantoTheme(Brightness.light, accent: accent),
+          darkTheme: cantoTheme(Brightness.dark, accent: accent),
+          highContrastTheme: cantoTheme(
             Brightness.light,
             accent: accent,
             highContrast: true,
           ),
-          highContrastDarkTheme: cadenceTheme(
+          highContrastDarkTheme: cantoTheme(
             Brightness.dark,
             accent: accent,
             highContrast: true,
@@ -107,10 +107,10 @@ class _OtherTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Cadence',
+    title: 'Canto',
     debugShowCheckedModeBanner: false,
-    theme: cadenceTheme(Brightness.light),
-    darkTheme: cadenceTheme(Brightness.dark),
+    theme: cantoTheme(Brightness.light),
+    darkTheme: cantoTheme(Brightness.dark),
     home: const Scaffold(
       body: Center(
         child: EmptyState(

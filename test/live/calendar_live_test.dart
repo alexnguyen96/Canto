@@ -3,10 +3,10 @@ library;
 
 import 'dart:io';
 
-import 'package:cadence/core/models.dart';
-import 'package:cadence/integrations/calendar_bridge.dart';
-import 'package:cadence/integrations/dav_client.dart';
-import 'package:cadence/integrations/icloud_calendar.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/integrations/calendar_bridge.dart';
+import 'package:canto/integrations/dav_client.dart';
+import 'package:canto/integrations/icloud_calendar.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Round trip of events against a real CalDAV server. It works in a calendar
@@ -34,7 +34,7 @@ void main() {
       final day = addDays(dateOnly(now), 1);
       final phone = open();
       final mac = open();
-      final calendar = await phone.createCalendar('Cadence test');
+      final calendar = await phone.createCalendar('Canto test');
       expect((await mac.calendars()).map((c) => c.id), contains(calendar));
       var pull = await mac.pull(calendar, null, now);
       expect(pull.events, isEmpty);
@@ -109,7 +109,7 @@ void main() {
       final first = isoDate(day).replaceAll('-', '');
       await dav.write(
         (await dav.home()).resolve(calendar).resolve(series),
-        'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Cadence//Test//EN\r\n'
+        'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Canto//Test//EN\r\n'
         'BEGIN:VEVENT\r\nUID:$id-series\r\nDTSTAMP:${first}T000000Z\r\n'
         'SUMMARY:Run\r\nDTSTART:${first}T060000Z\r\nDTEND:${first}T063000Z\r\n'
         'RRULE:FREQ=DAILY;COUNT=4\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n',

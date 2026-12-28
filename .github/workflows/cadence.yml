@@ -1,6 +1,9 @@
-name: Cadence
+name: Canto
 
-# Builds Cadence for iPhone, Android, Mac and the web, and publishes the iPhone
+# This file keeps the app's first name: GitHub counts the runs of each file, and
+# under a new one the versions would start at 1.0.1 again.
+#
+# Builds Canto for iPhone, Android, Mac and the web, and publishes the iPhone
 # app as a release that FlareStore and similar apps update from. The iPhone and
 # Mac apps are not signed. See README.md for installing them and for the optional
 # variable and secrets.
@@ -17,7 +20,7 @@ on:
       - LICENSE
 
 concurrency:
-  group: cadence-${{ github.ref }}
+  group: canto-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -82,13 +85,13 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
           cd build/ipa
-          zip -qry Cadence-unsigned.ipa Payload
-          unzip -l Cadence-unsigned.ipa | grep -q 'Payload/Runner.app/Runner$'
-          ls -lh Cadence-unsigned.ipa
+          zip -qry Canto-unsigned.ipa Payload
+          unzip -l Canto-unsigned.ipa | grep -q 'Payload/Runner.app/Runner$'
+          ls -lh Canto-unsigned.ipa
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: Cadence-iPhone
-          path: build/ipa/Cadence-unsigned.ipa
+          name: Canto-iPhone
+          path: build/ipa/Canto-unsigned.ipa
           if-no-files-found: error
 
   android:
@@ -113,8 +116,8 @@ jobs:
           KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEY" ]; then
-            printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/cadence.jks"
-            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/cadence.jks" >> "$GITHUB_ENV"
+            printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/canto.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/canto.jks" >> "$GITHUB_ENV"
           else
             echo "::notice::Signed with a throwaway key, so this APK cannot update an installed one. See Android in the README."
           fi
@@ -138,13 +141,13 @@ jobs:
       - *errors
       - name: Package
         run: |
-          rm -f "$RUNNER_TEMP/cadence.jks"
-          mv build/app/outputs/flutter-apk/app-release.apk build/Cadence.apk
-          ls -lh build/Cadence.apk
+          rm -f "$RUNNER_TEMP/canto.jks"
+          mv build/app/outputs/flutter-apk/app-release.apk build/Canto.apk
+          ls -lh build/Canto.apk
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: Cadence-Android
-          path: build/Cadence.apk
+          name: Canto-Android
+          path: build/Canto.apk
           if-no-files-found: error
 
   mac:
@@ -167,14 +170,14 @@ jobs:
       - name: Package
         run: |
           mkdir build/mac
-          ditto build/macos/Build/Products/Release/cadence.app build/mac/Cadence.app
-          codesign --verify --deep --strict build/mac/Cadence.app
-          lipo -archs build/mac/Cadence.app/Contents/MacOS/cadence
-          ditto -c -k --keepParent build/mac/Cadence.app build/mac/Cadence-Mac.zip
+          ditto build/macos/Build/Products/Release/canto.app build/mac/Canto.app
+          codesign --verify --deep --strict build/mac/Canto.app
+          lipo -archs build/mac/Canto.app/Contents/MacOS/canto
+          ditto -c -k --keepParent build/mac/Canto.app build/mac/Canto-Mac.zip
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: Cadence-Mac
-          path: build/mac/Cadence-Mac.zip
+          name: Canto-Mac
+          path: build/mac/Canto-Mac.zip
           if-no-files-found: error
 
   web:
@@ -198,7 +201,7 @@ jobs:
       - *errors
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: Cadence-web
+          name: Canto-web
           path: build/web
           if-no-files-found: error
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
@@ -222,7 +225,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Cadence-iPhone
+          name: Canto-iPhone
           path: release
       - name: Release
         run: |
@@ -230,7 +233,9 @@ jobs:
             echo "::notice::Version $VERSION is already published."
             exit 0
           fi
-          mv release/Cadence-unsigned.ipa release/Cadence.ipa
+          # Not Canto.ipa: the app for books had this repository's name before, and
+          # its older links to files of that name would lead to this app.
+          mv release/Canto-unsigned.ipa release/Canto-iPhone.ipa
           last=$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[].tagName')
           if [ -n "$last" ]; then
             gh release download "$last" --pattern apps.json --output previous.json
@@ -239,12 +244,12 @@ jobs:
             git log -1 --format='- %s' > notes.txt
           fi
           if [ ! -s notes.txt ]; then echo '- Built again without changes' > notes.txt; fi
-          python3 tool/app_repo.py release/Cadence.ipa --repo "$GITHUB_REPOSITORY" \
+          python3 tool/app_repo.py release/Canto-iPhone.ipa --repo "$GITHUB_REPOSITORY" \
             --tag "v$VERSION" --notes notes.txt --previous previous.json > release/apps.json
           jq -e --arg v "$VERSION" '.apps[0].versions[0].version == $v' release/apps.json
           gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
-            --title "Cadence $VERSION" --notes-file notes.txt \
-            release/Cadence.ipa release/apps.json
+            --title "Canto $VERSION" --notes-file notes.txt \
+            release/Canto-iPhone.ipa release/apps.json
 
   publish:
     name: Publish the web app

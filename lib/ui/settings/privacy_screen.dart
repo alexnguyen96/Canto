@@ -175,7 +175,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     return Screen(
       title: const TwoTone('Your', 'privacy'),
       subtitle:
-          'Cadence has no server, no analytics and no ads. It only talks to '
+          'Canto has no server, no analytics and no ads. It only talks to '
           'the services you connect.',
       children: [
         const Heading('Lock with', 'your key'),

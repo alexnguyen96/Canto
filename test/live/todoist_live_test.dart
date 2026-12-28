@@ -3,11 +3,11 @@ library;
 
 import 'dart:io';
 
-import 'package:cadence/core/models.dart';
-import 'package:cadence/core/quick_add.dart';
-import 'package:cadence/data/storage_base.dart';
-import 'package:cadence/data/store.dart';
-import 'package:cadence/data/todoist_api.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/core/quick_add.dart';
+import 'package:canto/data/storage_base.dart';
+import 'package:canto/data/store.dart';
+import 'package:canto/data/todoist_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Round trip against a real account. It only touches tasks it creates and
@@ -36,7 +36,7 @@ void main() {
       await other.load();
       await other.signIn(TodoistApi(token));
 
-      final tag = 'cadence-live-${now.millisecondsSinceEpoch}';
+      final tag = 'canto-live-${now.millisecondsSinceEpoch}';
       Iterable<Task> mine(AppStore s) =>
           s.tasks.where((t) => t.content.contains(tag));
       final baseline = phone.tasks.length;

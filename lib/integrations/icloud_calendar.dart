@@ -259,7 +259,7 @@ class ICloudCalendar implements ImportBackend {
       if (version != null) return;
     }
     throw const IntegrationException(
-      'This event is being changed elsewhere. Cadence tries again later.',
+      'This event is being changed elsewhere. Canto tries again later.',
     );
   }
 

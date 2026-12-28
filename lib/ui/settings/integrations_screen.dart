@@ -133,7 +133,7 @@ class _CalendarCardState extends State<_CalendarCard> {
                 style: context.type.bodySmall,
               ),
             SwitchLine(
-              title: 'Keep events in Cadence',
+              title: 'Keep events in Canto',
               subtitle:
                   'You can edit them here, and they stay after you disconnect',
               value: hub.imports(widget.id),
@@ -145,7 +145,7 @@ class _CalendarCardState extends State<_CalendarCard> {
               SwitchLine(
                 title: 'One-way sync',
                 subtitle:
-                    'Events you edit or delete in Cadence stay as they are in '
+                    'Events you edit or delete in Canto stay as they are in '
                     '${widget.name}',
                 value: hub.oneWay(widget.id),
                 onChanged: (v) => hub.setOneWay(widget.id, v),
@@ -162,14 +162,16 @@ class _CalendarCardState extends State<_CalendarCard> {
             ],
             SwitchLine(
               title: 'Put my tasks in this calendar',
-              subtitle: 'In a calendar of their own, named Cadence',
+              subtitle:
+                  'In a calendar of their own, named '
+                  '${hub.tasksCalendarName(widget.id)}',
               value: hub.mirrors(widget.id),
               onChanged: _busy || hub.isBusy
                   ? null
                   : (v) => _run(() => hub.setMirror(widget.id, v)),
             ),
             for (final c in hub.calendarsOf(widget.id))
-              if (c.name != CalendarHub.calendarName)
+              if (!CalendarHub.isForTasks(c))
                 SwitchLine(
                   title: c.name,
                   subtitle: c.account,
@@ -198,7 +200,7 @@ class _CalendarCardState extends State<_CalendarCard> {
                     final kept = hub.dataOf(widget.id);
                     await hub.disconnect(widget.id);
                     if (context.mounted && kept.events + kept.tasks > 0) {
-                      toast(context, 'Your events stay in Cadence');
+                      toast(context, 'Your events stay in Canto');
                     }
                   }),
                 ),
@@ -231,7 +233,7 @@ class _KeptData extends StatelessWidget {
       padding: const EdgeInsets.only(top: 8),
       child: Line(
         title: 'Delete $name data',
-        subtitle: '$what in Cadence',
+        subtitle: '$what in Canto',
         icon: LucideIcons.trash2,
         onTap: () async {
           final messenger = ScaffoldMessenger.of(context);
@@ -239,7 +241,7 @@ class _KeptData extends StatelessWidget {
             context,
             title: 'Delete $what?',
             body: [
-              'They are removed from Cadence. $name keeps its own copy.',
+              'They are removed from Canto. $name keeps its own copy.',
               if (app.calendars.isConnected(id))
                 'This also disconnects $name, or they would come right back.',
               if (data.tasks > 0)
@@ -248,7 +250,7 @@ class _KeptData extends StatelessWidget {
               if (app.notion.isActive && data.events > 0)
                 'Rows already in Notion stay there.',
             ].join('\n\n'),
-            action: 'Delete from Cadence',
+            action: 'Delete from Canto',
           );
           if (!ok) return;
           await app.deleteCalendarData(id);
@@ -291,7 +293,7 @@ class _GoogleCard extends StatelessWidget {
     if (id != null) await app.calendars.connectGoogle(id);
   }
 
-  /// The system signs in to Google and Cadence uses that account.
+  /// The system signs in to Google and Canto uses that account.
   static Future<void> _system(BuildContext context) async {
     final hub = context.app.calendars;
     final accounts = await DeviceCalendar.accounts();
@@ -349,8 +351,8 @@ class _GoogleCard extends StatelessWidget {
                               : 'Events and Google Tasks sync both ways.'
                         : 'Signed in through ${hub.systemGoogle} in Settings. '
                               'Google Tasks need the direct sign-in.')
-              : 'Brings your events into Cadence and puts your tasks in a '
-                    'calendar named Cadence.',
+              : 'Brings your events into Canto and puts your tasks in a '
+                    'calendar named Canto.',
           action: 'Sign in with Google',
           connect: () => _signIn(context),
           extra: _GoogleWays(
@@ -383,8 +385,8 @@ class _ICloudCard extends StatelessWidget {
       name: 'iCloud Calendar',
       brand: const Brand('icloud'),
       about: !hub.isConnected('icloud')
-          ? 'Brings your events into Cadence straight from iCloud, on every '
-                'device. You need a password that you make for Cadence.'
+          ? 'Brings your events into Canto straight from iCloud, on every '
+                'device. You need a password that you make for Canto.'
           : hub.oneWay('icloud')
           ? 'Events come in one way, straight from iCloud.'
           : 'Events sync both ways, straight with iCloud.',
@@ -595,7 +597,7 @@ class _NotionCardState extends State<_NotionCard> {
         Line(
           title: 'New events go to',
           subtitle: hub.oneWay(home.source)
-              ? '${home.calendar.name}, but only in Cadence with one-way sync'
+              ? '${home.calendar.name}, but only in Canto with one-way sync'
               : '${home.calendar.name}, for new rows of the kind Event',
           trailing: Icon(
             LucideIcons.chevronRight,
@@ -667,7 +669,7 @@ class _NotionCardState extends State<_NotionCard> {
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 '${progress.$1} of ${plural(progress.$2, 'new row')} added. If '
-                'you leave Cadence, it goes on when you come back.',
+                'you leave Canto, it goes on when you come back.',
                 style: context.type.bodySmall,
               ),
             ),

@@ -21,7 +21,7 @@ class Notifier {
   final EventStore events;
   final void Function(String payload) onOpen;
 
-  static const _location = MethodChannel('cadence/location');
+  static const _location = MethodChannel('canto/location');
   final _plugin = FlutterLocalNotificationsPlugin();
   Timer? _debounce;
   String _last = '';

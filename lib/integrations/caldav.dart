@@ -95,6 +95,8 @@ class CalDav implements TaskBackend {
     return file == null ? null : _task(id, file.etag, file.data);
   }
 
+  // The X-CADENCE fields keep the app's first name: they are in files that
+  // servers already have.
   static RemoteTask? _task(String id, String etag, String data) {
     final ICal file;
     try {
@@ -263,7 +265,7 @@ class CalDav implements TaskBackend {
     _write(todo, fields, _all);
     final file = ICal('VCALENDAR')
       ..set('VERSION', '2.0')
-      ..set('PRODID', '-//Cadence//Cadence//EN')
+      ..set('PRODID', '-//Canto//Canto//EN')
       ..children.add(todo);
     return _put(Uri.parse(list).resolve('$uid.ics'), file, {
       'If-None-Match': '*',
@@ -321,7 +323,7 @@ class NextcloudLogin {
     final http.Response r;
     try {
       r = await http_
-          .post(uri, headers: {'User-Agent': 'Cadence'})
+          .post(uri, headers: {'User-Agent': 'Canto'})
           .timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const IntegrationException('The server does not answer');

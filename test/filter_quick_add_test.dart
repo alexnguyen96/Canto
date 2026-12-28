@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cadence/core/date_parser.dart';
-import 'package:cadence/core/filter_query.dart';
-import 'package:cadence/core/models.dart';
-import 'package:cadence/core/quick_add.dart';
+import 'package:canto/core/date_parser.dart';
+import 'package:canto/core/filter_query.dart';
+import 'package:canto/core/models.dart';
+import 'package:canto/core/quick_add.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> _load(String name) =>

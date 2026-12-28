@@ -13,7 +13,7 @@
     <!-- Nothing goes into cloud backups or to another phone. The keys of the
          saved sign-ins would not come along anyway. -->
     <application
-        android:label="Cadence"
+        android:label="Canto"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
@@ -45,7 +45,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="cadence" />
+                <data android:scheme="canto" />
                 <data android:scheme="${googleScheme}" />
             </intent-filter>
         </activity>
