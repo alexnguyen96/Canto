@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -17,14 +19,23 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   bool _activity = false;
-  bool _busy = false;
+  int _running = 0;
+  bool get _busy => _running > 0;
   String? _error;
   int _weeks = 0;
   List<Json>? _events;
 
+  /// This device only knows what was finished while it was in use, so Todoist
+  /// is asked for the rest at once.
+  @override
+  void initState() {
+    super.initState();
+    if (context.app.store.api != null) unawaited(_older());
+  }
+
   Future<void> _run(Future<void> Function() load) async {
     setState(() {
-      _busy = true;
+      _running++;
       _error = null;
     });
     try {
@@ -32,7 +43,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = 'Could not load: $e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _running--);
     }
   }
 
@@ -124,13 +135,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   ),
                   for (final t in e.value) DoneRow(t, key: ValueKey(t.id)),
                 ],
-                if (byDay.isEmpty)
+                if (byDay.isEmpty && _busy)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
+                    child: Center(child: Busy()),
+                  )
+                else if (byDay.isEmpty)
                   const EmptyState(
                     first: 'Nothing',
                     second: 'finished yet',
                     body: 'Completed tasks are listed here by day.',
                   ),
-                if (store.api != null)
+                if (store.api != null && (_weeks > 0 || !_busy))
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: BlockButton(
