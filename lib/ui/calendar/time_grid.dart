@@ -11,6 +11,7 @@ import '../../core/day_layout.dart';
 import '../../core/models.dart';
 import '../../integrations/calendar_bridge.dart';
 import '../common/app_scope.dart';
+import '../common/drag.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
 import '../common/pickers.dart';
@@ -881,9 +882,8 @@ class _TaskBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final card = _card(context);
-    return LongPressDraggable<Task>(
+    return PickUp<Task>(
       data: task,
-      delay: const Duration(milliseconds: 280),
       onDragEnd: (_) => onDragEnd(),
       onDraggableCanceled: (_, _) => onDragEnd(),
       feedback: DragCard(task, width: max(width, 90), height: max(height, 28)),

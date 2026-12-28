@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../common/app_scope.dart';
 import '../tasks/board.dart';
 import '../calendar/calendar_items.dart' show DragCard;
+import '../common/drag.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
 import '../common/pickers.dart';
@@ -37,7 +38,7 @@ class StatusBoardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.store;
     final tasks = store.tasks.where((t) => !t.isUncompletable).toList()
-      ..sort(store.compareDay);
+      ..sort(store.compareDue);
     return Scaffold(
       appBar: _bar(context, 'Status', 'board'),
       body: Board(
@@ -46,17 +47,7 @@ class StatusBoardScreen extends StatelessWidget {
             BoardColumn(
               id: s.key,
               title: s.value,
-              // Everything starts as "To do", so that column stays short.
-              tasks: tasks
-                  .where((t) => t.status == s.key)
-                  .where(
-                    (t) =>
-                        s.key != 'todo' ||
-                        t.due != null &&
-                            !t.due!.day.isAfter(addDays(store.today, 7)),
-                  )
-                  .take(100)
-                  .toList(),
+              tasks: tasks.where((t) => t.status == s.key).toList(),
               onDrop: (id) => store.setLocal(id, {'status': s.key}),
             ),
         ],
@@ -65,27 +56,27 @@ class StatusBoardScreen extends StatelessWidget {
   }
 }
 
-/// Four quadrants for the four priorities.
+/// Four quadrants for the four priorities. A task carried to another one gets
+/// its priority.
 class MatrixScreen extends StatelessWidget {
   const MatrixScreen({super.key});
 
   static const _names = {
-    1: ('Do', 'first'),
-    2: ('Plan', 'it'),
-    3: ('Hand', 'over'),
-    4: ('Do', 'later'),
+    1: 'Do first',
+    2: 'Plan it',
+    3: 'Hand over',
+    4: 'Do later',
   };
 
   @override
   Widget build(BuildContext context) {
     final store = context.store;
     final all = store.tasks.where((t) => !t.isUncompletable).toList()
-      ..sort(store.compareDay);
+      ..sort(store.compareDue);
     Widget cell(int p) => Expanded(
       child: _Quadrant(
         priority: p,
-        first: _names[p]!.$1,
-        second: _names[p]!.$2,
+        advice: _names[p]!,
         tasks: all.where((t) => t.priority == p).toList(),
       ),
     );
@@ -111,13 +102,11 @@ class MatrixScreen extends StatelessWidget {
 class _Quadrant extends StatelessWidget {
   const _Quadrant({
     required this.priority,
-    required this.first,
-    required this.second,
+    required this.advice,
     required this.tasks,
   });
   final int priority;
-  final String first;
-  final String second;
+  final String advice;
   final List<Task> tasks;
 
   @override
@@ -138,13 +127,34 @@ class _Quadrant extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(LucideIcons.flag, size: 14, color: color),
-                const SizedBox(width: 6),
+                Semantics(
+                  label: 'Priority $priority',
+                  excludeSemantics: true,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: Corners.small,
+                    ),
+                    child: Text(
+                      'P$priority',
+                      style: context.type.labelMedium?.copyWith(
+                        color: c.surface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: TwoTone(
-                    first,
-                    second,
-                    style: context.type.titleMedium,
+                  child: Text(
+                    advice,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.type.titleSmall?.copyWith(color: c.body),
                   ),
                 ),
                 Padding(
@@ -155,56 +165,57 @@ class _Quadrant extends StatelessWidget {
             ),
             const Gap(4),
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.only(bottom: 12),
-                itemCount: tasks.length,
-                itemBuilder: (context, i) {
-                  final t = tasks[i];
-                  final late = t.isOverdue(context.store.clock());
-                  final row = Semantics(
-                    button: true,
-                    child: InkWell(
-                      onTap: () => TaskActions.open(context, t.id),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              plain(t.title),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: context.type.bodySmall?.copyWith(
-                                color: c.ink,
-                              ),
-                            ),
-                            if (t.due != null)
+              child: MouseMoves(
+                child: ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  itemCount: tasks.length,
+                  itemBuilder: (context, i) {
+                    final t = tasks[i];
+                    final late = t.isOverdue(context.store.clock());
+                    final row = Semantics(
+                      button: true,
+                      child: InkWell(
+                        onTap: () => TaskActions.open(context, t.id),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                context.dueText(t),
-                                maxLines: 1,
+                                plain(t.title),
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: context.type.labelSmall?.copyWith(
-                                  color: late ? c.danger : c.body,
-                                  fontWeight: late && Paper.isOn
-                                      ? FontWeight.w800
-                                      : null,
+                                style: context.type.bodySmall?.copyWith(
+                                  color: c.ink,
                                 ),
                               ),
-                          ],
+                              if (t.due != null)
+                                Text(
+                                  context.dueText(t),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.type.labelSmall?.copyWith(
+                                    color: late ? c.danger : c.body,
+                                    fontWeight: late && Paper.isOn
+                                        ? FontWeight.w800
+                                        : null,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                  return LongPressDraggable<Task>(
-                    key: ValueKey(t.id),
-                    data: t,
-                    delay: const Duration(milliseconds: 280),
-                    feedback: DragCard(t, width: 150, height: 44),
-                    childWhenDragging: Opacity(opacity: .3, child: row),
-                    child: row,
-                  );
-                },
+                    );
+                    return PickUp<Task>(
+                      key: ValueKey(t.id),
+                      data: t,
+                      feedback: DragCard(t, width: 150, height: 44),
+                      childWhenDragging: Opacity(opacity: .3, child: row),
+                      child: row,
+                    );
+                  },
+                ),
               ),
             ),
           ],

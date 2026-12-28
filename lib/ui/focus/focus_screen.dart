@@ -8,6 +8,7 @@ import '../../data/store.dart' show newUuid;
 import '../../focus/focus_controller.dart';
 import '../common/app_scope.dart';
 import '../common/art.dart';
+import '../common/drag.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
 import 'reports_screen.dart';
@@ -111,19 +112,21 @@ class FocusScreen extends StatelessWidget {
               const Gap(24),
               SizedBox(
                 height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final p in focus.presets)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Pick(
-                          label: '${p.name} ${p.work}/${p.short}',
-                          selected: p.id == focus.preset.id,
-                          onTap: () => focus.usePreset(p.id),
+                child: MousePulls(
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (final p in focus.presets)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Pick(
+                            label: '${p.name} ${p.work}/${p.short}',
+                            selected: p.id == focus.preset.id,
+                            onTap: () => focus.usePreset(p.id),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],

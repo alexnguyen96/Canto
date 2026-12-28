@@ -5,7 +5,9 @@ import '../../data/store.dart';
 import '../../integrations/calendar_bridge.dart';
 import '../../integrations/calendar_hub.dart';
 import '../common/app_scope.dart';
+import '../common/drag.dart';
 import '../common/format.dart';
+import '../common/kit.dart';
 import '../common/pickers.dart';
 import '../common/theme.dart';
 import '../common/paper.dart';
@@ -151,9 +153,8 @@ class TaskChip extends StatelessWidget {
       onTap: onTap,
     );
     if (repeat) return chip;
-    return LongPressDraggable<Task>(
+    return PickUp<Task>(
       data: task,
-      delay: const Duration(milliseconds: 280),
       feedback: DragCard(task, width: 140, height: 34),
       childWhenDragging: Opacity(opacity: .3, child: chip),
       child: chip,
@@ -281,14 +282,28 @@ class DragCard extends StatelessWidget {
 }
 
 /// Tasks without a date, ready to be dragged onto a day or an hour.
-class UnscheduledTray extends StatelessWidget {
+class UnscheduledTray extends StatefulWidget {
   const UnscheduledTray({super.key, required this.tasks, required this.onAdd});
   final List<Task> tasks;
   final VoidCallback onAdd;
 
   @override
+  State<UnscheduledTray> createState() => _UnscheduledTrayState();
+}
+
+class _UnscheduledTrayState extends State<UnscheduledTray> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.ink;
+    final tasks = widget.tasks;
     return Container(
       width: double.infinity,
       height: 118,
@@ -304,64 +319,71 @@ class UnscheduledTray extends StatelessWidget {
             child: Text(
               tasks.isEmpty
                   ? 'Every task has a date'
-                  : 'Hold a task and drag it onto the calendar',
+                  : 'Drag a task onto the calendar',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: context.type.labelMedium,
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              itemCount: tasks.length,
-              itemBuilder: (_, i) {
-                final t = tasks[i];
-                final card = Container(
-                  width: 150,
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: c.canvas,
-                    border: Border(
-                      left: BorderSide(
-                        color: projectColor(context.store.project(t.projectId)),
-                        width: 3,
+            child: Sideways(
+              controller: _scroll,
+              child: MouseMoves(
+                child: ListView.builder(
+                  controller: _scroll,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  itemCount: tasks.length,
+                  itemBuilder: (_, i) {
+                    final t = tasks[i];
+                    final card = Container(
+                      width: 150,
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: c.canvas,
+                        border: Border(
+                          left: BorderSide(
+                            color: projectColor(
+                              context.store.project(t.projectId),
+                            ),
+                            width: 3,
+                          ),
+                          top: BorderSide(color: c.line),
+                          right: BorderSide(color: c.line),
+                          bottom: BorderSide(color: c.line),
+                        ),
                       ),
-                      top: BorderSide(color: c.line),
-                      right: BorderSide(color: c.line),
-                      bottom: BorderSide(color: c.line),
-                    ),
-                  ),
-                  child: Text(
-                    plain(t.title),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.type.labelMedium?.copyWith(color: c.ink),
-                  ),
-                );
-                return LongPressDraggable<Task>(
-                  key: ValueKey(t.id),
-                  data: t,
-                  delay: const Duration(milliseconds: 220),
-                  feedback: DragCard(t, width: 140, height: 44),
-                  childWhenDragging: Opacity(opacity: .3, child: card),
-                  child: Semantics(
-                    button: true,
-                    hint: 'Schedule',
-                    child: GestureDetector(
-                      onTap: () async {
-                        final store = context.app.store;
-                        final choice = await pickDue(context);
-                        if (choice?.match != null) {
-                          store.updateTask(t.id, {'due': choice!.match});
-                        }
-                      },
-                      child: card,
-                    ),
-                  ),
-                );
-              },
+                      child: Text(
+                        plain(t.title),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.type.labelMedium?.copyWith(color: c.ink),
+                      ),
+                    );
+                    return PickUp<Task>(
+                      key: ValueKey(t.id),
+                      data: t,
+                      feedback: DragCard(t, width: 140, height: 44),
+                      childWhenDragging: Opacity(opacity: .3, child: card),
+                      child: Semantics(
+                        button: true,
+                        hint: 'Schedule',
+                        child: GestureDetector(
+                          onTap: () async {
+                            final store = context.app.store;
+                            final choice = await pickDue(context);
+                            if (choice?.match != null) {
+                              store.updateTask(t.id, {'due': choice!.match});
+                            }
+                          },
+                          child: card,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ],

@@ -5,6 +5,7 @@ import '../../core/day_layout.dart';
 import '../../core/models.dart';
 import '../../data/store.dart';
 import '../common/app_scope.dart';
+import '../common/drag.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
 import '../common/pickers.dart';
@@ -135,6 +136,15 @@ class _CalendarViewState extends State<CalendarView> {
     );
   }
 
+  bool get _arrows => MediaQuery.sizeOf(context).width >= 600;
+
+  void _turn(int by) => _goTo(switch (_mode) {
+    CalendarMode.month => DateTime(_day.year, _day.month + by),
+    CalendarMode.week => addDays(_day, 7 * by),
+    CalendarMode.three => addDays(_day, 3 * by),
+    _ => addDays(_day, by),
+  });
+
   /// The list passes many days at once. Only the title and the button for today
   /// depend on them.
   void _listMoved(DateTime day) {
@@ -221,6 +231,19 @@ class _CalendarViewState extends State<CalendarView> {
                       ),
                     ),
                   ),
+                  // A mouse moves tasks and cannot pull the pages.
+                  if (_arrows && _mode != CalendarMode.agenda) ...[
+                    QuietIcon(
+                      LucideIcons.chevronLeft,
+                      label: 'Earlier',
+                      onPressed: () => _turn(-1),
+                    ),
+                    QuietIcon(
+                      LucideIcons.chevronRight,
+                      label: 'Later',
+                      onPressed: () => _turn(1),
+                    ),
+                  ],
                   _TodayTile(
                     day: store.today,
                     active: _day == store.today,
@@ -250,9 +273,9 @@ class _CalendarViewState extends State<CalendarView> {
             ),
             Expanded(
               child: switch (_mode) {
-                CalendarMode.month => _month(items),
+                CalendarMode.month => MouseMoves(child: _month(items)),
                 CalendarMode.agenda => _agenda(items),
-                _ => _grid(items),
+                _ => MouseMoves(child: _grid(items)),
               },
             ),
             AnimatedSize(

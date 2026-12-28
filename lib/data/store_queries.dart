@@ -341,6 +341,15 @@ extension StoreQueries on AppStore {
     return compareManual(a, b);
   }
 
+  /// Across all days: the next ones first, and what has no date at the end.
+  int compareDue(Task a, Task b) {
+    final da = a.due?.day ?? a.deadline;
+    final db = b.due?.day ?? b.deadline;
+    if (da == db) return compareDay(a, b);
+    if (da == null || db == null) return da == null ? 1 : -1;
+    return da.compareTo(db);
+  }
+
   List<Task> tasksOn(DateTime day) => tasksByDay[dateOnly(day)] ?? const [];
 
   List<Task> get overdueTasks => _memo('overdue', () {

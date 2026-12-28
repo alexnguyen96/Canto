@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/models.dart';
 import '../calendar/calendar_items.dart' show DragCard;
+import '../common/drag.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
 import 'task_actions.dart';
@@ -65,26 +66,34 @@ class _BoardState extends State<Board> {
   @override
   Widget build(BuildContext context) {
     final width = (MediaQuery.sizeOf(context).width * .8).clamp(240.0, 320.0);
-    return ListView(
+    return Sideways(
       controller: _scroll,
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(Screen.side, 8, 8, 0),
-      children: [
-        for (final column in widget.columns)
-          SizedBox(
-            key: ValueKey(column.id),
-            width: width,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 14),
-              child: _column(context, column, width - 14),
-            ),
-          ),
-        if (widget.trailing != null)
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: Align(alignment: Alignment.topLeft, child: widget.trailing),
-          ),
-      ],
+      child: MouseMoves(
+        child: ListView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(Screen.side, 8, 8, 0),
+          children: [
+            for (final column in widget.columns)
+              SizedBox(
+                key: ValueKey(column.id),
+                width: width,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 14),
+                  child: _column(context, column, width - 14),
+                ),
+              ),
+            if (widget.trailing != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 20),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: widget.trailing,
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -125,21 +134,23 @@ class _BoardState extends State<Board> {
               ),
             ),
             Expanded(
-              child: ListView(
+              child: ListView.builder(
                 padding: const EdgeInsets.only(top: 4, bottom: 96),
-                children: [
-                  for (final t in column.tasks)
-                    Padding(
-                      key: ValueKey(t.id),
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _card(context, t, width, column.onDrop != null),
-                    ),
-                  if (column.onAdd != null)
-                    Align(
+                itemCount: column.tasks.length + (column.onAdd == null ? 0 : 1),
+                itemBuilder: (context, i) {
+                  if (i == column.tasks.length) {
+                    return Align(
                       alignment: Alignment.centerLeft,
                       child: PlusAction('Add task', onPressed: column.onAdd),
-                    ),
-                ],
+                    );
+                  }
+                  final t = column.tasks[i];
+                  return Padding(
+                    key: ValueKey(t.id),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _card(context, t, width, column.onDrop != null),
+                  );
+                },
               ),
             ),
           ],
@@ -180,9 +191,8 @@ class _BoardState extends State<Board> {
       ),
     );
     if (!movable) return card;
-    return LongPressDraggable<Task>(
+    return PickUp<Task>(
       data: t,
-      delay: const Duration(milliseconds: 280),
       onDragUpdate: _carry,
       feedback: DragCard(t, width: width, height: 56),
       childWhenDragging: Opacity(opacity: .3, child: card),

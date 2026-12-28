@@ -9,6 +9,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/models.dart';
 import '../../core/tree_drop.dart';
 import '../common/app_scope.dart';
+import '../common/drag.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
 import '../common/pickers.dart';
@@ -218,7 +219,7 @@ class _ProjectSliverState extends State<ProjectSliver> {
         );
         // Teams order their projects in folders, for everyone.
         if (p.workspaceId != null) return KeyedSubtree(key: key, child: line);
-        return ReorderableDelayedDragStartListener(
+        return PickUpRow(
           key: key,
           index: i,
           child: Semantics(
@@ -250,7 +251,7 @@ class _ProjectLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.store;
     final p = row.project;
-    final count = CountText(store.openCount(p.id));
+    final count = CountText(store.openCount(p.id), column: true);
     return Line(
       title: p.name,
       subtitle: p.isLocalOnly ? 'On this $deviceName' : null,
@@ -263,9 +264,7 @@ class _ProjectLine extends StatelessWidget {
           : Row(
               children: [
                 QuietIcon(
-                  p.isCollapsed
-                      ? LucideIcons.chevronDown
-                      : LucideIcons.chevronUp,
+                  foldIcon(open: !p.isCollapsed),
                   label: p.isCollapsed
                       ? 'Show sub-projects'
                       : 'Hide sub-projects',

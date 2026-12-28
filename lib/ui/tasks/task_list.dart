@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../data/store.dart';
 import '../common/app_scope.dart';
 import '../common/format.dart';
+import '../common/drag.dart';
 import '../common/kit.dart';
 import '../common/pickers.dart';
 import 'task_actions.dart';
@@ -202,11 +203,7 @@ class _TaskSliverState extends State<TaskSliver> {
         final child = _build(entries, i);
         return e.task == null || e.ghost
             ? KeyedSubtree(key: ValueKey(e.key), child: child)
-            : ReorderableDelayedDragStartListener(
-                key: ValueKey(e.key),
-                index: i,
-                child: child,
-              );
+            : PickUpRow(key: ValueKey(e.key), index: i, child: child);
       },
     );
   }

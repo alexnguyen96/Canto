@@ -196,7 +196,7 @@ class DoneHeading extends StatelessWidget {
     second,
     count: count,
     trailing: QuietIcon(
-      open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+      foldIcon(open: open),
       label: open ? 'Hide completed tasks' : 'Show completed tasks',
       onPressed: onTap,
     ),

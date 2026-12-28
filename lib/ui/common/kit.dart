@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'art.dart';
+import 'drag.dart';
 import 'paper.dart';
 import 'theme.dart';
 import 'app_scope.dart';
@@ -369,6 +370,10 @@ class QuietIcon extends StatelessWidget {
     ),
   );
 }
+
+/// Beside what can be folded: right while it is closed, down while it is open.
+IconData foldIcon({required bool open}) =>
+    open ? LucideIcons.chevronDown : LucideIcons.chevronRight;
 
 /// The round task checkbox. It fills and draws its tick on completion.
 class CheckRing extends StatelessWidget {
@@ -741,12 +746,29 @@ class SwitchLine extends StatelessWidget {
 }
 
 class CountText extends StatelessWidget {
-  const CountText(this.count, {super.key});
+  const CountText(this.count, {super.key, this.column = false});
   final int count;
+
+  /// Takes the same width in every row, so what stands before it lines up.
+  final bool column;
+
   @override
-  Widget build(BuildContext context) => count == 0
-      ? const SizedBox()
-      : Text('$count', style: context.type.labelMedium);
+  Widget build(BuildContext context) {
+    final text = count == 0
+        ? const SizedBox()
+        : Text('$count', style: context.type.labelMedium);
+    if (!column) return text;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: MediaQuery.textScalerOf(context).scale(26),
+      ),
+      child: Align(
+        alignment: Alignment.centerRight,
+        widthFactor: 1,
+        child: text,
+      ),
+    );
+  }
 }
 
 class EmptyState extends StatelessWidget {
@@ -855,18 +877,20 @@ class Screen extends StatelessWidget {
       ],
     );
     Widget scroll = LayoutBuilder(
-      builder: (context, box) => CustomScrollView(
-        controller: controller,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.symmetric(
-              horizontal: max(0, (box.maxWidth - readable) / 2),
+      builder: (context, box) => MouseMoves(
+        child: CustomScrollView(
+          controller: controller,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.symmetric(
+                horizontal: max(0, (box.maxWidth - readable) / 2),
+              ),
+              sliver: content,
             ),
-            sliver: content,
-          ),
-        ],
+          ],
+        ),
       ),
     );
     // Pulling cannot be seen on e-ink, so a button does it there.
@@ -1255,7 +1279,8 @@ class _NamedMessage extends StatelessWidget {
 Future<T?> push<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
 
-/// Lists and rows of chips can also be pulled with a mouse.
+/// Rows of chips and pages can also be pulled with a mouse. Where it carries
+/// tasks instead, there is a [MouseMoves].
 class PointerScroll extends MaterialScrollBehavior {
   const PointerScroll();
 
@@ -1263,6 +1288,42 @@ class PointerScroll extends MaterialScrollBehavior {
   Set<PointerDeviceKind> get dragDevices => {
     ...super.dragDevices,
     PointerDeviceKind.mouse,
+  };
+}
+
+/// Something wider than its place. On a computer a bar at the bottom shows
+/// that, and the wheel moves it unless a list below the pointer takes it.
+class Sideways extends StatelessWidget {
+  const Sideways({super.key, required this.controller, required this.child});
+  final ScrollController controller;
+  final Widget child;
+
+  void _wheel(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent ||
+        event.scrollDelta.dx != 0 ||
+        !controller.hasClients) {
+      return;
+    }
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      final position = controller.position;
+      position.jumpTo(
+        (position.pixels + event.scrollDelta.dy).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (Theme.of(context).platform) {
+    TargetPlatform.macOS ||
+    TargetPlatform.windows ||
+    TargetPlatform.linux => Listener(
+      onPointerSignal: _wheel,
+      child: Scrollbar(controller: controller, child: child),
+    ),
+    _ => child,
   };
 }
 

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/models.dart';
 import '../common/app_scope.dart';
+import '../common/drag.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
 import '../common/pickers.dart';
@@ -179,7 +180,7 @@ class TaskRow extends StatelessWidget {
                 ),
                 if (expanded != null)
                   QuietIcon(
-                    expanded! ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                    foldIcon(open: expanded!),
                     label: expanded! ? 'Hide sub-tasks' : 'Show sub-tasks',
                     color: c.body,
                     size: 18,
@@ -406,6 +407,8 @@ class _SwipeRevealState extends State<SwipeReveal> {
     return TapRegion(
       onTapOutside: _offset == 0 ? null : (_) => _set(0),
       child: GestureDetector(
+        // A mouse moves the row and has these actions in its menu.
+        supportedDevices: fingers,
         onHorizontalDragUpdate: (d) => setState(() {
           _dragging = true;
           _offset = (_offset + d.delta.dx).clamp(-trail, lead);

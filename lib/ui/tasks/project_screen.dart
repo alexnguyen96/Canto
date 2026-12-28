@@ -265,9 +265,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
                         ),
                       ),
                       Icon(
-                        s.isCollapsed
-                            ? LucideIcons.chevronDown
-                            : LucideIcons.chevronUp,
+                        foldIcon(open: !s.isCollapsed),
                         size: 18,
                         color: context.ink.body,
                       ),
