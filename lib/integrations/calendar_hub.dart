@@ -133,6 +133,8 @@ class CalendarHub extends ChangeNotifier {
     if (account.user.isEmpty || account.password.isEmpty) {
       throw const IntegrationException('Enter your email and the password');
     }
+    // Fails now if the account could not be saved later.
+    await secrets.read(Secret.icloud);
     _useICloud(account);
     await _loadCalendars('icloud', rethrowErrors: true);
     await secrets.write(Secret.icloud, account.encode());

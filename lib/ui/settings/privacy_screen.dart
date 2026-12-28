@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/app_lock.dart';
+import '../../services/secrets.dart';
+import '../closed_secrets.dart';
 import '../common/app_scope.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
@@ -39,6 +41,8 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
       await action();
     } on FormatException catch (e) {
       toastOn(messenger, e.message);
+    } on SecretsClosed catch (e) {
+      toastOn(messenger, '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -179,7 +183,14 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
           'the services you connect.',
       children: [
         const Heading('Lock with', 'your key'),
-        if (vault == null) ...[
+        if (vault == null && app.secrets.isClosed) ...[
+          Text(
+            '${app.secrets.problem}, where your key is if you made one.',
+            style: context.type.bodySmall,
+          ),
+          const Gap(12),
+          BlockButton('Details', onPressed: () => showClosedSecrets(context)),
+        ] else if (vault == null) ...[
           Text(
             'With a key, your text is encrypted on this $deviceName before any '
             'service receives it. Only devices with the key can read it.',

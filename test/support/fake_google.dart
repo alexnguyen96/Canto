@@ -12,6 +12,8 @@ class MemorySecrets implements SecretStore {
   @override
   Future<void> write(Secret key, String? value) async =>
       value == null ? values.remove(key) : values[key] = value;
+  @override
+  Future<void> clear() async => values.clear();
 }
 
 /// The parts of Google's calendar and tasks services that Canto uses.

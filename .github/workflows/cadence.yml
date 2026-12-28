@@ -184,6 +184,7 @@ jobs:
         run: >-
           flutter build macos --release --no-pub
           --build-name="$VERSION" --build-number="$GITHUB_RUN_NUMBER"
+          --dart-define="BUILD=$GITHUB_RUN_NUMBER"
           --dart-define="GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID"
           2>&1 | tee build.log
       - *errors

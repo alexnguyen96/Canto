@@ -30,8 +30,9 @@ import 'sounds.dart';
 
 /// Everything the interface needs, wired together once at launch.
 class Services {
-  Services({required this.storage, this.secrets = const KeychainSecrets()})
-    : store = AppStore(storage: storage) {
+  Services({required this.storage, SecretStore? secrets})
+    : store = AppStore(storage: storage),
+      secrets = secrets == null ? SecretGate.system() : SecretGate(secrets) {
     lock = AppLock(store);
     focus = FocusController(store);
     feedback = FocusFeedback(store);
@@ -39,13 +40,13 @@ class Services {
     events = EventStore(storage);
     calendars = CalendarHub(
       store,
-      secrets,
+      this.secrets,
       events: events,
       device: Device.hasCalendars ? const DeviceCalendar() : null,
       openAuth: _openAuth,
     );
-    notion = NotionLink(store, secrets, events, calendars);
-    caldav = CalDavLink(store, secrets);
+    notion = NotionLink(store, this.secrets, events, calendars);
+    caldav = CalDavLink(store, this.secrets);
     notifier = Notifier(
       store,
       focus,
@@ -55,7 +56,7 @@ class Services {
   }
 
   final Storage storage;
-  final SecretStore secrets;
+  final SecretGate secrets;
   final AppStore store;
   late final AppLock lock;
   late final FocusController focus;
@@ -65,6 +66,9 @@ class Services {
   late final NotionLink notion;
   late final CalDavLink caldav;
   late final Notifier notifier;
+
+  /// What the whole interface follows.
+  late final Listenable changes = Listenable.merge([store, secrets]);
 
   /// The task being written when its sheet was closed.
   late final drafts = DraftBuffer(() => store.clock());
@@ -76,45 +80,79 @@ class Services {
   int _seenEdits = 0;
   Timer? _bridgeTimer;
 
+  /// Everything on this device comes first. The sign-ins may take a while,
+  /// because the system can ask the user about them, and may refuse.
   Future<void> start() async {
-    final code = await secrets.read(Secret.vault);
-    if (code != null) store.vault = Vault.fromCode(code);
     await events.load();
     await store.load();
     lock.start();
     _shield();
-    if (store.isSignedIn) {
-      final saved = await secrets.read(Secret.todoist);
-      if (saved == null) {
-        // The Keychain entry is gone, for example after restoring a phone.
-        store.phase = SyncPhase.unauthorized;
-      } else {
-        store.attach(
-          TodoistSession.isSaved(saved)
-              ? _apiOf(TodoistSession.restore(saved))
-              : TodoistApi(saved),
-        );
-        unawaited(store.sync());
-      }
-    }
     focus.reload();
     store.addListener(_storeChanged);
+    unawaited(_try(notifier.start));
+    await openSecrets();
+  }
+
+  bool _hasKey = false;
+  Future<bool>? _opening;
+
+  /// Reads what is saved in the system's key storage and starts all that needs
+  /// it. False when the system refused; [SecretGate.problem] then says why. The
+  /// user can try again, and nothing that is saved gets lost.
+  Future<bool> openSecrets() => _opening ??= _openSecrets().whenComplete(() {
+    _opening = null;
+  });
+
+  Future<bool> _openSecrets() async {
+    secrets.reopen();
+    try {
+      // First, because without the key nothing may be sent.
+      final code = await secrets.read(Secret.vault);
+      if (code != null) store.vault = Vault.fromCode(code);
+      _hasKey = true;
+      if (store.isSignedIn && store.api == null) {
+        final saved = await secrets.read(Secret.todoist);
+        // The user may have signed out or in while the system was asking.
+        if (store.isSignedIn && store.api == null) _resume(saved);
+      }
+    } on SecretsClosed catch (e) {
+      debugPrint('Secrets: ${e.cause}');
+      return false;
+    }
     // Integrations must never keep the task list from opening.
     unawaited(_startIntegrations());
+    return true;
+  }
+
+  void _resume(String? saved) {
+    if (saved == null) {
+      // For example after restoring a phone.
+      return store.loseSession();
+    }
+    store.attach(
+      TodoistSession.isSaved(saved)
+          ? _apiOf(TodoistSession.restore(saved))
+          : TodoistApi(saved),
+    );
+    unawaited(store.sync());
+  }
+
+  /// For what the user starts: asks once more after a refusal.
+  Future<void> _needSecrets() async {
+    if (secrets.isClosed && !await openSecrets()) throw secrets.problem!;
+  }
+
+  static Future<void> _try(Future<void> Function() step) async {
+    try {
+      await step();
+    } catch (e) {
+      debugPrint('Start: $e');
+    }
   }
 
   Future<void> _startIntegrations() async {
-    for (final step in [
-      notifier.start,
-      caldav.start,
-      calendars.start,
-      notion.start,
-    ]) {
-      try {
-        await step();
-      } catch (e) {
-        debugPrint('Start: $e');
-      }
+    for (final step in [caldav.start, calendars.start, notion.start]) {
+      await _try(step);
     }
     bridgeSoon();
   }
@@ -130,6 +168,7 @@ class Services {
 
   /// Signs in on Todoist's own login page.
   Future<void> signIn() async {
+    await _needSecrets();
     final known = await secrets.read(Secret.todoistRegistration);
     final clientId = known ?? await TodoistLogin.register();
     if (known == null) {
@@ -155,6 +194,7 @@ class Services {
 
   /// Verifies the account with Todoist before anything is stored.
   Future<void> _enter(TodoistApi api, String Function() secret) async {
+    await _needSecrets();
     await store.signIn(api);
     await secrets.write(Secret.todoist, secret());
     unawaited(store.sync());
@@ -162,6 +202,8 @@ class Services {
 
   /// Everything stays on the device, and so do the connected apps.
   Future<void> signOut() async {
+    // Otherwise the sign-in would stay saved.
+    await _needSecrets();
     // First, so a renewal still running cannot save the session again.
     await store.signOut();
     await secrets.write(Secret.todoist, null);
@@ -180,13 +222,15 @@ class Services {
   Future<void> leave() async {
     focus.stop();
     await store.clear();
-    await secrets.write(Secret.todoist, null);
+    if (!secrets.isClosed) await secrets.write(Secret.todoist, null);
     // Its links are gone, so connecting again has to start over.
     if (caldav.isActive) await caldav.disconnect();
   }
 
   /// Leaves nothing behind but the choice of theme and similar settings.
   Future<void> eraseAll() async {
+    // What cannot be read can still be deleted.
+    if (secrets.isClosed) await secrets.clear();
     await leave();
     for (final id in ['google', 'icloud', 'apple']) {
       if (calendars.isConnected(id)) await calendars.disconnect(id);
@@ -195,9 +239,7 @@ class Services {
     events.clear();
     await events.save();
     store.vault = null;
-    for (final secret in Secret.values) {
-      await secrets.write(secret, null);
-    }
+    await secrets.clear();
     for (final name in [
       for (var day = 1; day <= 7; day++) 'backup-$day',
       'state-damaged',
@@ -229,6 +271,11 @@ class Services {
 
   /// Makes a new key. The caller must show its code to the user.
   Future<Vault> createVault() async {
+    await _needSecrets();
+    // One that was not read yet must not be replaced.
+    if (await secrets.read(Secret.vault) case final code?) {
+      return store.vault = Vault.fromCode(code);
+    }
     final vault = Vault.create();
     await secrets.write(Secret.vault, vault.code);
     store.vault = vault;
@@ -238,6 +285,7 @@ class Services {
   /// Takes a key made on another device.
   Future<void> enterVault(String code) async {
     final vault = Vault.fromCode(code);
+    await _needSecrets();
     await secrets.write(Secret.vault, vault.code);
     await store.useVault(vault);
     bridgeSoon();
@@ -250,9 +298,13 @@ class Services {
 
   /// A backup for sharing, locked when the user asked for that.
   String exportBackup() {
-    final text = jsonEncode(store.exportLocal());
     final vault = store.vault;
-    return vault == null || store.setting<bool>('lock_backup') != true
+    final locks = store.setting<bool>('lock_backup') == true;
+    if (vault == null && locks && !_hasKey) {
+      throw const SecretsClosed('The key was not read');
+    }
+    final text = jsonEncode(store.exportLocal());
+    return vault == null || !locks
         ? text
         : vault.seal(text, 'backup', block: 1024);
   }
@@ -292,6 +344,11 @@ class Services {
 
   void resumed() {
     focus.tick();
+    // A phone that was just started may not hand them out yet. A user who said
+    // no is not asked again.
+    if (secrets.problem case final p? when !p.isDeclined) {
+      unawaited(openSecrets());
+    }
     if (store.isSignedIn) unawaited(store.sync());
     unawaited(calendars.reload());
     bridgeSoon();
@@ -316,7 +373,11 @@ class Services {
   void bridgeSoon([Duration delay = const Duration(seconds: 3)]) {
     _bridgeTimer?.cancel();
     _bridgeTimer = Timer(delay, () async {
-      if (store.mode == 'signed_out' || store.shutCount > 0) return;
+      if (store.mode == 'signed_out' ||
+          store.shutCount > 0 ||
+          secrets.isClosed) {
+        return;
+      }
       // Lists of tasks first, so what they bring in reaches the others.
       await caldav.sync();
       await calendars.sync();

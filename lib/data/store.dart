@@ -100,8 +100,13 @@ class AppStore extends ChangeNotifier {
   final _inFlight = <String>{};
   final _vaultTries = <String, int>{};
 
-  /// The key for locked text, if this device has one. Set before [load].
-  Vault? vault;
+  /// The key for locked text, if this device has one. Set before [attach].
+  Vault? get vault => _vault;
+  Vault? _vault;
+  set vault(Vault? next) {
+    _vault = next;
+    notifyListeners();
+  }
 
   /// Called when a temporary id becomes a real one, for other id holders.
   final remapListeners = <void Function(String from, String to)>[];
@@ -176,6 +181,12 @@ class AppStore extends ChangeNotifier {
       _changed();
     }
     phase = SyncPhase.idle;
+  }
+
+  /// The saved sign-in is gone, so the user has to sign in again.
+  void loseSession() {
+    phase = SyncPhase.unauthorized;
+    notifyListeners();
   }
 
   /// Verifies the token by syncing before any existing data is replaced.

@@ -21,6 +21,7 @@ import 'common/theme.dart';
 import 'tasks/today_screen.dart';
 import 'places.dart';
 import 'sidebar.dart';
+import 'closed_secrets.dart';
 
 /// Four tabs around one capture button. Where there is room, the [Sidebar] with
 /// the projects stands beside them instead. Each tab keeps its own history.
@@ -30,7 +31,7 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with TellsClosedSecrets {
   int _tab = 0;
   final _keys = List.generate(5, (_) => GlobalKey<NavigatorState>());
   final _visited = {0};
@@ -235,7 +236,7 @@ class _ShellState extends State<Shell> {
                   // This context already knows about the tab bar.
                   builder: (context) => MediaQuery.removePadding(
                     context: context,
-                    removeTop: SyncBanner.isNeeded(context.store),
+                    removeTop: SyncBanner.isNeeded(context),
                     child: IndexedStack(
                       index: _tab,
                       children: [
@@ -469,16 +470,25 @@ class BarEdge extends CustomPainter {
 class SyncBanner extends StatelessWidget {
   const SyncBanner({super.key});
 
-  static bool isNeeded(AppStore store) =>
-      store.phase == SyncPhase.unauthorized ||
-      store.phase == SyncPhase.offline ||
-      store.issues.isNotEmpty;
+  static bool isNeeded(BuildContext context) {
+    final store = context.store;
+    return context.app.secrets.isClosed ||
+        store.phase == SyncPhase.unauthorized ||
+        store.phase == SyncPhase.offline ||
+        store.issues.isNotEmpty;
+  }
 
   @override
   Widget build(BuildContext context) {
     final store = context.store;
     final c = context.ink;
+    final closed = context.app.secrets.problem;
     final (String, String?, VoidCallback?)? message = switch (store) {
+      _ when closed != null => (
+        '$closed',
+        'Details',
+        () => showClosedSecrets(context),
+      ),
       _ when store.phase == SyncPhase.unauthorized => (
         'Todoist signed you out',
         'Sign in',
@@ -511,7 +521,12 @@ class SyncBanner extends StatelessWidget {
                   padding: const EdgeInsets.only(left: Screen.side, right: 8),
                   child: Row(
                     children: [
-                      const Icon(LucideIcons.cloudOff, size: 16),
+                      Icon(
+                        closed != null
+                            ? LucideIcons.keyRound
+                            : LucideIcons.cloudOff,
+                        size: 16,
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(

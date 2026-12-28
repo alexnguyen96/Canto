@@ -12,6 +12,7 @@ import '../common/kit.dart';
 import '../common/pickers.dart' show go;
 import 'privacy_screen.dart';
 import '../tasks/project_screen.dart' show pickTextFile, shareText;
+import '../../services/secrets.dart';
 import '../shell.dart' show chooseSignIn, showIssues;
 import '../common/theme.dart';
 import '../../core/device.dart';
@@ -98,7 +99,7 @@ class SettingsScreen extends StatelessWidget {
               Wrap(
                 spacing: 16,
                 children: [
-                  if (store.isSignedIn)
+                  if (store.isSignedIn && store.api != null)
                     PlusAction(
                       'Sync now',
                       icon: LucideIcons.refreshCw,
@@ -348,9 +349,15 @@ class SettingsScreen extends StatelessWidget {
         Line(
           title: 'Export a backup',
           icon: LucideIcons.upload,
-          onTap: () => go(
-            shareText('Canto ${isoDate(store.today)}.json', app.exportBackup()),
-          ),
+          onTap: () {
+            final String backup;
+            try {
+              backup = app.exportBackup();
+            } on SecretsClosed catch (e) {
+              return toast(context, '$e, which holds the key for backups');
+            }
+            go(shareText('Canto ${isoDate(store.today)}.json', backup));
+          },
         ),
         Line(
           title: 'Restore from a file',
@@ -435,11 +442,16 @@ class SettingsScreen extends StatelessWidget {
           danger: app.store.isLocal,
         );
     if (!ok || !context.mounted) return;
-    await (app.store.isLocal
-        ? app.eraseAll()
-        : app.store.isDemo
-        ? app.leave()
-        : app.signOut());
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await (app.store.isLocal
+          ? app.eraseAll()
+          : app.store.isDemo
+          ? app.leave()
+          : app.signOut());
+    } on SecretsClosed catch (e) {
+      toastOn(messenger, 'Not signed out. $e.');
+    }
   }
 
   static Future<void> _removeTodoist(BuildContext context) async {

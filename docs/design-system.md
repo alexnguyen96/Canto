@@ -100,8 +100,10 @@ a computer and follows the wheel.
 A project takes the ones inside it along, which are folded away meanwhile, and
 moving it 24 px to the side puts it one level in or out (`dropInTree`). What can
 be folded has a chevron, to the right while it is closed and down while it is
-open (`foldIcon`), with a spoken label. Numbers behind it stand in a column of
-the same width in every row (`CountText(column: true)`), so the chevrons line up.
+open (`foldIcon`), with a spoken label. In a list of projects it is a
+`FoldButton`: it ends at the right edge, exactly where the numbers of the other
+rows end, and a number of its own stands before it. It can be pressed over 44 px
+without making its row higher (`Line.fold`).
 
 ### Selecting several
 
@@ -119,6 +121,15 @@ its name. A server of the user's own has an ordinary icon.
 
 A sign-in that needs something from the service first says how to get it in
 numbered steps, with a button below that opens the page.
+
+### When the system refuses
+
+A refused permission never stops the app or empties a page. What is on the device
+opens first, then the app asks. After a refusal a sheet says once what was
+refused, which of the things the user has set up are off until then, what still
+works and how to allow it, with a button to try again. A banner stays until that
+worked and opens the same sheet (`showClosedSecrets`). The app does not ask again
+by itself.
 
 ### Tab bar
 

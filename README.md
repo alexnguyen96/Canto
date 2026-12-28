@@ -211,6 +211,14 @@ Move **Canto** into **Applications** and open it. macOS blocks it the first
 time, because it is not signed with a paid Apple account. Choose **Open Anyway**
 under **System Settings, Privacy & Security**.
 
+After an update, macOS asks whether Canto may use **Canto sign-ins** in your
+keychain. Your sign-ins and your privacy key are there. Enter the password you log
+in to the Mac with and click **Always Allow**. It has to ask because every version
+without a paid Apple signature looks like a new app. After updating from 1.0.19 or
+older it asks once for each sign-in, under the name
+`flutter_secure_storage_service`, and only this once. If you decline, your tasks
+still open and Canto shows what is off until you allow it.
+
 From before the names changed, an app called Canto can be the one for books, and
 one called Cadence can be this one. Open them to see which is which before you
 replace or delete either.

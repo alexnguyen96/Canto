@@ -7,10 +7,11 @@ import '../../services/services.dart';
 export '../../data/store.dart'
     show StoreCommands, StoreKept, StoreQueries, StoreVault, SyncPhase;
 
-/// Gives the widget tree access to the services and rebuilds with the store.
-class AppScope extends InheritedNotifier<AppStore> {
+/// Gives the widget tree access to the services and rebuilds with the store,
+/// and when the system refuses the saved sign-ins or hands them out.
+class AppScope extends InheritedNotifier<Listenable> {
   AppScope({super.key, required this.services, required super.child})
-    : super(notifier: services.store);
+    : super(notifier: services.changes);
 
   final Services services;
 }
