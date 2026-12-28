@@ -194,6 +194,39 @@ void main() {
       expect(read(text).date, isNotNull);
     });
 
+    test('clearing what was typed never takes a word out of the title', () {
+      const text = 'Fix p1 page @home {may 3} 3p !30 min before for 20 min';
+      final r = parser.parse(text);
+      expect(
+        {for (final t in r.tokens) t.kind},
+        {
+          TokenKind.priority,
+          TokenKind.label,
+          TokenKind.deadline,
+          TokenKind.estimate,
+          TokenKind.reminder,
+          TokenKind.duration,
+        },
+      );
+      for (final t in r.tokens) {
+        final plain = PlainWords();
+        expect(plain.drop(text, [t]), text);
+        final after = parser.parse(text, ignored: plain.counts);
+        expect(after.tokens.map((t) => t.kind), isNot(contains(t.kind)));
+        expect(after.content, contains(t.text));
+      }
+    });
+
+    test('clearing what a button inserted takes it out', () {
+      final plain = PlainWords();
+      const text = 'Fix page p1';
+      expect(
+        plain.drop(text, parser.parse(text).tokens, inserted: {'p1'}),
+        'Fix page ',
+      );
+      expect(plain.counts, isEmpty);
+    });
+
     test('in the title of an existing task only new words count', () {
       final plain = PlainWords();
       const title = 'Friday or monday p1 @home // for 20 min 3p {may 3}';

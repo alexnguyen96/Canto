@@ -76,17 +76,9 @@ class PlainWords {
     }
   }
 
-  static const _words = {
-    TokenKind.date,
-    TokenKind.duration,
-    TokenKind.project,
-    TokenKind.section,
-    TokenKind.assignee,
-  };
-
-  /// Takes [tokens] of [text] back and returns what is left. Dates and names
-  /// stay in it as plain words, because they may belong to the title, unless
-  /// they are among [inserted], which came from a button.
+  /// Takes [tokens] of [text] back and returns what is left. What was typed
+  /// stays in it as plain words, because it may belong to the title. Only
+  /// [inserted] ones, which came from a button, go away with their meaning.
   String drop(
     String text,
     Iterable<QuickToken> tokens, {
@@ -97,11 +89,11 @@ class PlainWords {
     for (final t in tokens) {
       if (t.kind == TokenKind.description) {
         add('//');
-      } else if (_words.contains(t.kind) && !inserted.contains(t.text)) {
+      } else if (inserted.contains(t.text)) {
+        cut.add(t);
+      } else {
         add(t.text);
         isDate |= t.kind == TokenKind.date;
-      } else {
-        cut.add(t);
       }
     }
     // Once for each removal, also when day and time stood apart.
@@ -205,9 +197,18 @@ class QuickAddParser {
 
     bool free(int start, int end) =>
         tokens.every((t) => end <= t.start || start >= t.end);
+    // Nothing else is read inside of plain words, such as the date of a
+    // deadline.
+    final settled = <(int, int)>[];
+    bool isSettled(int start, int end) =>
+        settled.any((s) => start < s.$2 && end > s.$1);
     bool add(TokenKind kind, int start, int end) {
       final text = input.substring(start, end);
-      if (!free(start, end) || isPlain(text)) return false;
+      if (!free(start, end)) return false;
+      if (isPlain(text)) {
+        settled.add((start, end));
+        return false;
+      }
       tokens.add(QuickToken(kind, start, end, text));
       return true;
     }
@@ -345,7 +346,7 @@ class QuickAddParser {
     // A length that belongs to a date stays plain together with it.
     final plainDates = <DateMatch>[];
     for (final hit in dates.matches(input)) {
-      if (!free(hit.start, hit.end)) continue;
+      if (!free(hit.start, hit.end) || isSettled(hit.start, hit.end)) continue;
       final counts =
           (onlyDates?.contains(hit.text) ?? true) && !isPlain(hit.text);
       (counts ? hits : plainDates).add(hit);
@@ -380,7 +381,10 @@ class QuickAddParser {
       ).allMatches(input)) {
         final end = m.start + m[0]!.trimRight().length;
         final value = _minutes(m[1]!);
-        if (plainDates.any((d) => m.start < d.end && end > d.start)) continue;
+        if (plainDates.any((d) => m.start < d.end && end > d.start) ||
+            isSettled(m.start, end)) {
+          continue;
+        }
         if (value > 0 && add(TokenKind.duration, m.start, end)) {
           minutes = value;
           break;
