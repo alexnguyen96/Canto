@@ -498,6 +498,18 @@ class CalendarHub extends ChangeNotifier {
     if (problem != null) throw problem;
   }
 
+  /// Whether this device reads the calendar itself that another one has as
+  /// [name] from [source]. Null while its calendars are not known.
+  bool? reads(String source, String name) {
+    var unknown = false;
+    for (final id in EventStore.family(source)) {
+      if (!isConnected(id)) continue;
+      if (!_calendars.containsKey(id)) unknown = true;
+      if (calendarsOf(id).any((c) => c.name == name)) return true;
+    }
+    return unknown ? null : false;
+  }
+
   // ------------------------------------------------------------ new events
 
   /// Connected calendars whose events are only shown.

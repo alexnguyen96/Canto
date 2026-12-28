@@ -588,7 +588,8 @@ class _NotionCardState extends State<_NotionCard> {
         subtitle: !on
             ? 'Only tasks sync. Rows of events stay in Notion as they are'
             : home == null && context.app.events.all.isEmpty
-            ? 'Connect a calendar on this page first'
+            ? 'Events your other devices put into Notion appear here too. For '
+                  'more, connect a calendar on this page'
             : 'Changes to events work both ways',
         value: on,
         onChanged: (v) => _run(() => notion.setSyncsEvents(v)),
@@ -633,6 +634,7 @@ class _NotionCardState extends State<_NotionCard> {
     final error = _error ?? notion.error;
     final last = DateTime.tryParse(store.setting<String>('notion_run') ?? '');
     final progress = notion.progress;
+    final reading = notion.reading;
     return LineCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -663,6 +665,15 @@ class _NotionCardState extends State<_NotionCard> {
                       minHeight: 3,
                       value: progress.$1 / progress.$2,
                     ),
+            ),
+          if (reading != null && progress == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                '${plural(reading, 'row')} read so far. Notion hands out 100 '
+                'at a time, so a large database takes a while the first time.',
+                style: context.type.bodySmall,
+              ),
             ),
           if (progress != null)
             Padding(
@@ -710,6 +721,14 @@ class _NotionCardState extends State<_NotionCard> {
               ],
             ),
           ],
+          if (context.app.events.lent.length case final n
+              when n > 0 && !notion.isActive)
+            Line(
+              title: 'Delete events from Notion',
+              subtitle: '${plural(n, 'event')} in Canto',
+              icon: LucideIcons.trash2,
+              onTap: notion.removeLent,
+            ),
         ],
       ),
     );

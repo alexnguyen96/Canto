@@ -452,8 +452,13 @@ void main() {
     test('events that come back find their old rows', () async {
       bring([event('a', 'Dentist', DateTime(2026, 3, 5, 9))]);
       await bridge.run();
-      NotionBridge.forgetEvents(store, events.erase('google'));
+      NotionBridge.forgetEvents(
+        store,
+        events.erase('google'),
+        unwanted: 'google',
+      );
       await bridge.run();
+      expect(events.all, isEmpty);
       expect(notion.pages, hasLength(1));
       bring([event('a', 'Dentist', DateTime(2026, 3, 5, 9))]);
       await bridge.run();
@@ -475,7 +480,11 @@ void main() {
       await bridge.run();
       expect(notion.pages.keys.map(notion.title), ['Two']);
 
-      NotionBridge.forgetEvents(store, events.erase('google'));
+      NotionBridge.forgetEvents(
+        store,
+        events.erase('google'),
+        unwanted: 'google',
+      );
       await bridge.run();
       expect(notion.pages.keys.map(notion.title), ['Two']);
       expect(store.tasks, isEmpty);
@@ -504,6 +513,264 @@ void main() {
       expect('${notion.pages}', isNot(contains('Dentist')));
       expect('${notion.pages}', isNot(contains('Mine')));
       expect(await bridge.run(), (sent: 0, received: 0));
+    });
+
+    group('of other devices', () {
+      // The phone writes the rows, and this device has no calendar.
+      late AppStore mac;
+      late EventStore macEvents;
+      final reads = <String, bool?>{};
+      NotionBridge other({
+        Future<String> Function(EventDraft, String)? addEvent,
+      }) => NotionBridge(
+        mac,
+        NotionApi('t', client: notion.client, pause: Duration.zero),
+        events: macEvents,
+        addEvent: addEvent,
+        readsCalendar: (source, name) =>
+            reads.containsKey(name) ? reads[name] : false,
+      );
+      setUp(() async {
+        reads.clear();
+        mac = AppStore(
+          storage: MemoryStorage(),
+          clock: () => now,
+          autoSync: false,
+          saveDelay: Duration.zero,
+        );
+        await mac.load();
+        mac.startLocal();
+        macEvents = EventStore(MemoryStorage(), saveDelay: Duration.zero);
+        await other().connect(const NotionSource('ds', 'Tasks'));
+        bring([event('a', 'Dentist', DateTime(2026, 3, 5, 9))]);
+        await bridge.run();
+      });
+
+      /// Makes the next run read everything, like after a day.
+      void later() => mac.saveModule('notion', {
+        ...mac.module('notion'),
+        'full': DateTime(2020).toIso8601String(),
+      });
+
+      test('appear and sync both ways', () async {
+        await other().run();
+        final lent = macEvents.all.single;
+        expect(lent.title, 'Dentist');
+        expect(lent.start, DateTime(2026, 3, 5, 9));
+        expect(lent.end, DateTime(2026, 3, 5, 10));
+        expect(macEvents.calendarName(lent.key!), 'Mine');
+        expect(mac.tasks, isEmpty);
+        expect(await other().run(), (sent: 0, received: 0));
+
+        // Changed on the phone.
+        events.edit(events.all.single.key!, (
+          title: 'Dentist at noon',
+          start: DateTime(2026, 3, 5, 12),
+          end: DateTime(2026, 3, 5, 13),
+          allDay: false,
+          notes: '',
+        ));
+        await bridge.run();
+        await other().run();
+        expect(macEvents.all.single.title, 'Dentist at noon');
+        expect(macEvents.all.single.start, DateTime(2026, 3, 5, 12));
+
+        // Changed here. The row still belongs to the phone's calendar.
+        macEvents.edit(lent.key!, (
+          title: 'Dentist, upper left',
+          start: DateTime(2026, 3, 5, 12),
+          end: DateTime(2026, 3, 5, 13),
+          allDay: false,
+          notes: '',
+        ));
+        expect((await other().run()).sent, 1);
+        final page = notion.named('Dentist, upper left');
+        expect('${notion.prop(page, 'Todoist ID')}', contains('event:google'));
+        expect('${notion.prop(page, 'Project')}', contains('Mine'));
+        await bridge.run();
+        expect(events.all.single.title, 'Dentist, upper left');
+        await other().run();
+        expect(await other().run(), (sent: 0, received: 0));
+      });
+
+      test('appear after an update that passed over them before', () async {
+        mac.saveModule('notion', {
+          ...mac.module('notion'),
+          'full': DateTime.now().toIso8601String(),
+          'read': DateTime.now().toIso8601String(),
+        });
+        notion.recent.clear();
+        await other().run();
+        expect(macEvents.all, hasLength(1));
+      });
+
+      test('go when their row goes', () async {
+        await other().run();
+        bring(const [], gone: {'a'});
+        await bridge.run();
+        expect(notion.pages, isEmpty);
+        later();
+        await other().run();
+        expect(macEvents.all, isEmpty);
+      });
+
+      test('deleted here lose their row and do not come back', () async {
+        await other().run();
+        macEvents.remove(macEvents.all.single.key!);
+        later();
+        await other().run();
+        expect(notion.pages, isEmpty);
+        expect(macEvents.all, isEmpty);
+      });
+
+      test('stay away where the calendar itself is read', () async {
+        // Without a connection that is not known yet, so it looks again.
+        reads['Mine'] = null;
+        await other().run();
+        expect(macEvents.all, isEmpty);
+        reads['Mine'] = false;
+        await other().run();
+        expect(macEvents.all, hasLength(1));
+        // Connected later: the calendar brings them now.
+        reads['Mine'] = true;
+        later();
+        await other().run();
+        expect(macEvents.all, isEmpty);
+        expect(notion.pages, hasLength(1));
+      });
+
+      test('a calendar connected later takes their place', () async {
+        await other().run();
+        final replaced = macEvents.merge(
+          'icloud',
+          const CalendarInfo(id: 'home', name: 'Home', color: 2),
+          (
+            events: [
+              CalendarEvent(
+                id: 'x',
+                calendarId: 'home',
+                title: 'Dentist',
+                start: DateTime(2026, 3, 5, 9),
+                end: DateTime(2026, 3, 5, 10),
+              ),
+            ],
+            gone: const {},
+            isFull: false,
+            from: null,
+            to: null,
+            cursor: null,
+          ),
+        );
+        NotionBridge.forgetEvents(mac, replaced);
+        await other().run();
+        expect(macEvents.all.single.key, 'icloud/home/x');
+        expect(notion.pages, hasLength(1));
+      });
+
+      test('data deleted on purpose stays away until asked for', () async {
+        await other().run();
+        final keys = macEvents.lent.toSet();
+        NotionBridge.forgetEvents(mac, keys, unwanted: 'google');
+        macEvents.giveBack(keys);
+        later();
+        await other().run();
+        expect(macEvents.all, isEmpty);
+        expect(notion.pages, hasLength(1));
+        NotionBridge.setSyncsEvents(mac, true);
+        await other().run();
+        expect(macEvents.all, hasLength(1));
+      });
+
+      test('typed in Notion wait for a device with a calendar', () async {
+        await other().run();
+        notion.pages['row'] = {
+          'id': 'row',
+          'properties': <String, dynamic>{
+            'Name': {
+              'title': [
+                {'plain_text': 'Dinner'},
+              ],
+            },
+            'Kind': {
+              'select': {'name': 'Event'},
+            },
+            'Due': {
+              'date': {
+                'start': DateTime(2026, 3, 7, 19).toUtc().toIso8601String(),
+              },
+            },
+          },
+        };
+        notion.recent.add('row');
+        await other().run();
+        expect(mac.tasks, isEmpty);
+        expect(macEvents.all.map((e) => e.title), contains('Dinner'));
+        expect('${notion.pages['row']}', isNot(contains('event:')));
+        // The phone puts it into its calendar.
+        bridge = NotionBridge(
+          store,
+          NotionApi('t', client: notion.client, pause: Duration.zero),
+          events: events,
+          addEvent: (draft, name) async {
+            bring([event('new', draft.title, draft.start)]);
+            return 'google/me/new';
+          },
+        );
+        notion.recent.add('row');
+        await bridge.run();
+        expect(
+          '${notion.prop('row', 'Todoist ID')}',
+          contains('google/me/new'),
+        );
+        later();
+        await other().run();
+        later();
+        await other().run();
+        expect(macEvents.all, hasLength(2));
+        expect(notion.pages, hasLength(2));
+      });
+
+      test('locked ones open with the key and stay locked', () async {
+        store
+          ..vault = Vault.create()
+          ..setSetting('lock_notion', true);
+        await bridge.run();
+        expect('${notion.pages}', isNot(contains('Dentist')));
+        await other().run();
+        expect(macEvents.all, isEmpty);
+        mac.vault = Vault.fromCode(store.vault!.code);
+        later();
+        await other().run();
+        final lent = macEvents.all.single;
+        expect(lent.title, 'Dentist');
+        expect(macEvents.calendarName(lent.key!), 'Mine');
+        macEvents.edit(lent.key!, (
+          title: 'Dentist at noon',
+          start: DateTime(2026, 3, 5, 12),
+          end: DateTime(2026, 3, 5, 13),
+          allDay: false,
+          notes: '',
+        ));
+        await other().run();
+        expect('${notion.pages}', isNot(contains('noon')));
+        await bridge.run();
+        expect(events.all.single.title, 'Dentist at noon');
+      });
+
+      test('a backup of the phone deletes no rows from here', () async {
+        mac.saveModule('notion', {...store.module('notion')});
+        NotionBridge.restored(mac, macEvents);
+        await other().run();
+        expect(notion.pages, hasLength(1));
+        expect(macEvents.all, hasLength(1));
+      });
+
+      test('a calendar keeps its color', () {
+        final color = NotionBridge.colorOf(mac, 'Work');
+        expect(NotionBridge.colorOf(mac, 'Work'), color);
+        NotionBridge.setColor(mac, macEvents, 'Work', 'berry_red');
+        expect(NotionBridge.colorOf(mac, 'Work'), todoistColors['berry_red']);
+      });
     });
   });
 }

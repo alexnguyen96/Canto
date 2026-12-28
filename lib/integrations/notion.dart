@@ -244,7 +244,13 @@ class _Row {
 
 /// Two-way sync between the app and one Notion database.
 class NotionBridge {
-  NotionBridge(this.store, this.api, {this.events, this.addEvent});
+  NotionBridge(
+    this.store,
+    this.api, {
+    this.events,
+    this.addEvent,
+    this.readsCalendar,
+  });
 
   final AppStore store;
   final NotionApi api;
@@ -256,6 +262,10 @@ class NotionBridge {
   /// Makes an event for a row typed in Notion, in the calendar of that name if
   /// there is one, and returns its key. Null without a calendar to put it in.
   final Future<String> Function(EventDraft draft, String calendar)? addEvent;
+
+  /// Whether this device has the events of a calendar from that calendar, so
+  /// it needs none of its rows. Null while that is not known.
+  final bool? Function(String source, String calendar)? readsCalendar;
 
   bool _stopped = false;
 
@@ -275,7 +285,45 @@ class NotionBridge {
   static void _readAll(AppStore store) {
     final state = store.module('notion');
     if (state['source'] == null) return;
-    store.saveModule('notion', {...state, 'full': null});
+    store.saveModule('notion', {...state, 'full': null, 'unwanted': null});
+  }
+
+  /// Rows do not say which color their calendar has. The user can choose one,
+  /// and until then every calendar gets one that stays the same.
+  static int colorOf(AppStore store, String calendar) {
+    final chosen = (store.setting<Map>('notion_colors') ?? const {})[calendar];
+    if (todoistColors[chosen] case final color?) return color;
+    final project = store.projects
+        .where((p) => p.name.toLowerCase() == calendar.toLowerCase())
+        .firstOrNull;
+    if (todoistColors[project?.color] case final color?) return color;
+    const names = [
+      'blue',
+      'orange',
+      'green',
+      'violet',
+      'red',
+      'teal',
+      'magenta',
+      'yellow',
+      'grape',
+      'mint_green',
+    ];
+    final sum = calendar.codeUnits.fold(7, (h, c) => (h * 31 + c) % 1000003);
+    return todoistColors[names[sum % names.length]]!;
+  }
+
+  static void setColor(
+    AppStore store,
+    EventStore events,
+    String calendar,
+    String color,
+  ) {
+    store.setSetting('notion_colors', {
+      ...?store.setting<Map>('notion_colors'),
+      calendar: color,
+    });
+    events.colorLent(calendar, colorOf(store, calendar));
   }
 
   static const _properties = {
@@ -354,13 +402,20 @@ class NotionBridge {
 
   void disconnect() => store.saveModule('notion', <String, dynamic>{});
 
-  /// Events deleted from the app on purpose keep their rows in Notion.
-  static void forgetEvents(AppStore store, Set<String> keys) {
+  /// Events deleted from the app on purpose keep their rows in Notion. With
+  /// [unwanted], rows from that source do not bring them back.
+  static void forgetEvents(
+    AppStore store,
+    Set<String> keys, {
+    String? unwanted,
+  }) {
     final state = store.module('notion');
     final links = state['events'];
     if (links is! Map) return;
     store.saveModule('notion', {
       ...state,
+      if (unwanted != null)
+        'unwanted': [...?(state['unwanted'] as List?), unwanted],
       // The same events may come back, and then belong to these rows again.
       'orphans': true,
       'events': {
@@ -370,9 +425,21 @@ class NotionBridge {
     });
   }
 
-  String _text(String value, String field) {
+  /// A backup can come from another device. Its links to events that are not
+  /// here do not mean that these events were deleted.
+  static void restored(AppStore store, EventStore events) {
+    final links = store.module('notion')['events'];
+    if (links is! Map) return;
+    forgetEvents(store, {
+      for (final key in links.keys)
+        if (events.event('$key') == null) '$key',
+    });
+    _readAll(store);
+  }
+
+  String _text(String value, String field, {required bool lock}) {
     if (value.isEmpty) return value;
-    if (_locks) return store.vault!.seal(value, 'notion.$field');
+    if (lock) return store.vault!.seal(value, 'notion.$field');
     // Notion takes 2000 characters per piece of text.
     return value.length > 1900 ? value.substring(0, 1900) : value;
   }
@@ -393,7 +460,7 @@ class NotionBridge {
     String at(DateTime d) =>
         row.timed ? d.toUtc().toIso8601String() : isoDate(d);
     return {
-      titleKey: {'title': rich(_text(row.title, 'title'))},
+      titleKey: {'title': rich(_text(row.title, 'title', lock: row.locked))},
       'Due': {
         'date': row.start == null
             ? null
@@ -408,13 +475,15 @@ class NotionBridge {
         },
         'Labels': {
           'multi_select': [
-            if (!_locks)
+            if (!row.locked)
               for (final l in row.labels) {'name': l.replaceAll(',', ' ')},
           ],
         },
       },
       'Done': {'checkbox': ?done},
-      'Project': {'rich_text': rich(_text(row.project, 'project'))},
+      'Project': {
+        'rich_text': rich(_text(row.project, 'project', lock: row.locked)),
+      },
       'Kind': {
         'select': {'name': row.priority == null ? 'Event' : 'Task'},
       },
@@ -422,8 +491,13 @@ class NotionBridge {
     }..removeWhere((_, v) => v is Map && v.isEmpty);
   }
 
-  /// Runs one pass. [onProgress] reports finished and total new pages.
+  /// The key of an event typed in Notion, which has no calendar anywhere yet.
+  static String _typedKey(String page) => '${EventStore.notion}/typed/$page';
+
+  /// Runs one pass. [onRead] reports how many rows were read so far, and
+  /// [onProgress] finished and total new pages.
   Future<({int sent, int received})> run({
+    void Function(int rows)? onRead,
     void Function(int done, int total)? onProgress,
   }) async {
     final id = source;
@@ -466,6 +540,7 @@ class NotionBridge {
       return [
         for (final e in eventRows?.all ?? const <CalendarEvent>[])
           if (!eventLinks.containsKey(e.key) &&
+              !eventRows!.isLent(e.key!) &&
               (!e.isRepeating ||
                   !e.start.isBefore(from) && e.start.isBefore(until)))
             e,
@@ -473,21 +548,92 @@ class NotionBridge {
     }
 
     // Reading a large database takes long, so most runs only ask for what
-    // changed. Once a day everything is read, which shows removed rows.
+    // changed. Once a day everything is read, which shows removed rows. Events
+    // that are only here because of their rows follow these more closely.
     final now = DateTime.now();
     final lastFull = DateTime.tryParse('${_state['full']}');
     final lastRun = DateTime.tryParse('${_state['read']}');
     final isFull =
         lastRun == null ||
         lastFull == null ||
-        now.difference(lastFull).inHours >= 24 ||
+        now.difference(lastFull).inHours >=
+            (eventRows?.lent.isEmpty ?? true ? 24 : 1) ||
+        // Older versions passed over the rows of other devices.
+        eventRows != null && _state['lends'] != true ||
         _state['orphans'] == true && rowless().isNotEmpty;
     final pages = <String, _Page>{};
+    final unwanted = {...?(_state['unwanted'] as List?)};
+    var sent = 0;
+    var received = 0;
+    var created = 0;
+    var unsure = false;
+    Json linkTo(_Page page) => {
+      'page': page.id,
+      'print': page.row.print,
+      if (page.row.locked) 'locked': true,
+    };
+
+    /// What events that this device has on its own look like in Notion. Their
+    /// rows may be from another device, under another key.
+    late final here = {
+      for (final e in eventRows?.all ?? const <CalendarEvent>[])
+        if (!eventRows!.isLent(e.key!))
+          for (final locked in [false, true])
+            _Row.event(e, '', locked: locked).print,
+    };
+
+    /// Brings in the events other devices put into Notion.
+    void borrow(Iterable<_Page> rows) {
+      if (eventRows == null) return;
+      final found =
+          <({String key, String calendar, int color, EventDraft draft})>[];
+      for (final page in rows) {
+        final mark = page.mark;
+        final row = page.row;
+        if (!page.readable || page.done) continue;
+        if (row.title.isEmpty || row.start == null) continue;
+        final String key;
+        if (mark == null) {
+          // Where there is a calendar for new events, it goes in there.
+          if (!page.isEvent || addEvent != null) continue;
+          key = _typedKey(page.id);
+        } else {
+          if (!mark.startsWith(_eventMark)) continue;
+          key = mark.substring(_eventMark.length);
+          final source = key.split('/').first;
+          if (unwanted.contains(source) || here.contains(row.print)) continue;
+          if (readsCalendar case final reads?) {
+            final own = reads(source, page.project);
+            if (own == null) unsure = true;
+            if (own != false) continue;
+          }
+        }
+        if (eventRows.event(key) != null || eventLinks.containsKey(key)) {
+          continue;
+        }
+        found.add((
+          key: key,
+          calendar: page.project,
+          color: colorOf(store, page.project),
+          // Only an event typed there has no end yet.
+          draft: mark == null ? row.draft() : row.draft(length: Duration.zero),
+        ));
+        eventLinks[key] = linkTo(page);
+        received++;
+      }
+      eventRows.lend(found);
+    }
+
     String? cursor;
     do {
       final data = await api.call('POST', 'data_sources/$id/query', {
         'page_size': 100,
         'start_cursor': ?cursor,
+        // What lies ahead first, since a first run can take minutes.
+        if (isFull)
+          'sorts': [
+            {'property': 'Due', 'direction': 'descending'},
+          ],
         if (!isFull)
           'filter': {
             'timestamp': 'last_edited_time',
@@ -501,19 +647,28 @@ class NotionBridge {
           },
       });
       check();
-      for (final raw in data['results'] as List) {
-        final page = _Page((raw as Map).cast(), titleKey, store.vault);
+      final batch = [
+        for (final raw in data['results'] as List)
+          _Page((raw as Map).cast(), titleKey, store.vault),
+      ];
+      final known = {
+        for (final l in links.values) l['page'],
+        for (final l in eventLinks.values) l['page'],
+      };
+      for (final page in batch) {
         pages[page.id] = page;
         // Recover links after a reinstall instead of duplicating every page.
+        final typed = _typedKey(page.id);
+        if (eventRows?.event(typed) != null) {
+          eventLinks.putIfAbsent(typed, () => linkTo(page));
+          continue;
+        }
         final mark = page.mark;
         if (mark == null) continue;
         if (mark.startsWith(_eventMark)) {
           final key = mark.substring(_eventMark.length);
           if (eventRows?.event(key) != null) {
-            eventLinks.putIfAbsent(
-              key,
-              () => {'page': page.id, 'print': page.row.print},
-            );
+            eventLinks.putIfAbsent(key, () => linkTo(page));
           }
         } else if (store.task(mark) case final task?) {
           links.putIfAbsent(
@@ -522,12 +677,10 @@ class NotionBridge {
           );
         }
       }
+      borrow(batch.where((p) => !known.contains(p.id)));
+      if (isFull) onRead?.call(pages.length);
       cursor = data['next_cursor'] as String?;
     } while (cursor != null);
-
-    var sent = 0;
-    var received = 0;
-    var created = 0;
 
     void save({bool finished = false}) {
       if (_stopped || store.generation != generation) return;
@@ -540,6 +693,7 @@ class NotionBridge {
         'events': eventLinks,
         if (finished) 'read': now.toIso8601String(),
         if (isComplete) 'full': now.toIso8601String(),
+        if (isComplete && withEvents && !unsure) 'lends': true,
       });
     }
 
@@ -575,7 +729,10 @@ class NotionBridge {
       _Row eventRow(String key) => _Row.event(
         eventRows!.event(key)!,
         eventRows.calendarName(key),
-        locked: locked,
+        // Lent ones stay as the other device wants them.
+        locked: eventRows.isLent(key)
+            ? (eventLinks[key] ?? const {})['locked'] == true
+            : locked,
       );
 
       for (final e in links.entries.toList()) {
@@ -651,19 +808,76 @@ class NotionBridge {
         }
       }
 
+      final trashed = <String>{};
       if (eventRows != null) {
         for (final e in eventLinks.entries.toList()) {
           check();
           final link = e.value;
           final page = pageOf(link);
+          if (eventRows.isLent(e.key)) {
+            final source = e.key.split('/').first;
+            final own =
+                isFull &&
+                source != EventStore.notion &&
+                readsCalendar?.call(source, eventRows.calendarName(e.key)) ==
+                    true;
+            if (link['page'] == null || own) {
+              eventRows.giveBack([e.key]);
+              eventLinks.remove(e.key);
+              continue;
+            }
+          }
           if (link['page'] == null) continue;
           final pageId = link['page'] as String;
           final event = eventRows.event(e.key);
           if (event == null) {
             // Deleted in the calendar or in the app.
             await patch(pageId, {'in_trash': true});
+            trashed.add(pageId);
             eventLinks.remove(e.key);
             sent++;
+            continue;
+          }
+          if (eventRows.isLent(e.key)) {
+            // Without the key it can be shown and not written.
+            if (link['locked'] == true && store.vault == null) continue;
+            final mine = eventRow(e.key);
+            final theirs = page?.row;
+            if (mine.print != link['print']) {
+              // The key and the calendar are for the device they came from.
+              final kept = await patch(pageId, {
+                'properties': _toNotion(mine, titleKey, '')
+                  ..remove('Todoist ID')
+                  ..remove('Project'),
+              });
+              link['print'] = mine.print;
+              if (kept) {
+                eventRows.settled(e.key, sent: event.draft);
+              } else {
+                link['page'] = null;
+              }
+              sent++;
+            } else if (theirs != null &&
+                page!.readable &&
+                theirs.title.isNotEmpty &&
+                theirs.start != null &&
+                (theirs.print != link['print'] ||
+                    page.project != eventRows.calendarName(e.key))) {
+              eventRows.lend([
+                (
+                  key: e.key,
+                  calendar: page.project,
+                  color: colorOf(store, page.project),
+                  draft: theirs.draft(
+                    length: event.end.difference(event.start),
+                    notes: event.notes,
+                  ),
+                ),
+              ]);
+              link['locked'] = theirs.locked;
+              link['print'] = eventRow(e.key).print;
+              received++;
+            }
             continue;
           }
           final mine = eventRow(e.key);
@@ -705,6 +919,13 @@ class NotionBridge {
         }
       }
 
+      if (isFull && eventRows != null) {
+        // From another database, or from before its links were lost.
+        eventRows.giveBack(
+          eventRows.lent.where((key) => !eventLinks.containsKey(key)),
+        );
+      }
+
       // New rows typed in Notion become tasks, or events if they say so.
       final linked = {
         for (final l in links.values) l['page'],
@@ -731,7 +952,8 @@ class NotionBridge {
       Object? problem;
       var readAgain = false;
       for (final page in pages.values) {
-        if (linked.contains(page.id) || page.done || !page.readable) continue;
+        if (linked.contains(page.id) || trashed.contains(page.id)) continue;
+        if (page.done || !page.readable) continue;
         final theirs = page.row;
         final mark = page.mark;
         if (theirs.title.isEmpty) continue;
@@ -885,7 +1107,8 @@ class NotionBridge {
 
 class _Page {
   _Page(this.raw, String titleKey, Vault? vault)
-    : _p = (raw['properties'] as Map).cast<String, dynamic>() {
+    : _vault = vault,
+      _p = (raw['properties'] as Map).cast<String, dynamic>() {
     final text = NotionApi._plain((_p[titleKey] as Map?)?['title']).trim();
     final locked = Vault.isSealed(text);
     final title = locked ? vault?.open(text, 'notion.title') : text;
@@ -904,14 +1127,14 @@ class _Page {
 
     final from = at(start);
     final to = at(date?['end']);
-    final isLinkedEvent = mark?.startsWith(NotionBridge._eventMark) ?? false;
+    final forEvent = mark?.startsWith(NotionBridge._eventMark) ?? isEvent;
     row = _Row(
       title: title ?? '',
       locked: locked,
       start: from,
       end: from != null && to != null && to.isAfter(from) ? to : null,
       timed: timed,
-      priority: isLinkedEvent ? null : _priority,
+      priority: forEvent ? null : _priority,
       labels: [
         for (final o
             in (_p['Labels'] as Map?)?['multi_select'] as List? ?? const [])
@@ -922,6 +1145,7 @@ class _Page {
   }
 
   final Json raw;
+  final Vault? _vault;
   final Json _p;
   late final _Row row;
 
@@ -931,7 +1155,12 @@ class _Page {
   String get id => raw['id'] as String;
   bool get isEvent =>
       ((_p['Kind'] as Map?)?['select'] as Map?)?['name'] == 'Event';
-  String get project => NotionApi._plain((_p['Project'] as Map?)?['rich_text']);
+  late final String project = () {
+    final text = NotionApi._plain((_p['Project'] as Map?)?['rich_text']);
+    return Vault.isSealed(text)
+        ? _vault?.open(text, 'notion.project') ?? ''
+        : text;
+  }();
   bool get done => (_p['Done'] as Map?)?['checkbox'] == true;
   int get _priority {
     final name = ((_p['Priority'] as Map?)?['select'] as Map?)?['name'];

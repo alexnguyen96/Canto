@@ -328,7 +328,7 @@ class Services {
     // A run under way would take these for events deleted in the calendar.
     notion.stop();
     final keys = await calendars.deleteData(id);
-    NotionBridge.forgetEvents(store, keys);
+    NotionBridge.forgetEvents(store, keys, unwanted: id);
     bridgeSoon();
   }
 
@@ -374,6 +374,7 @@ class Services {
 
   void restore(Json backup) {
     store.importLocal(backup);
+    NotionBridge.restored(store, events);
     focus.reload();
   }
 }
@@ -401,6 +402,9 @@ class NotionLink extends ChangeNotifier {
   bool _again = false;
   String? error;
   (int, int)? progress;
+
+  /// How many rows were read so far, while everything is read.
+  int? reading;
 
   bool get hasToken => _api != null;
   bool get isBusy => _busy;
@@ -435,8 +439,10 @@ class NotionLink extends ChangeNotifier {
   bool get syncsEvents => NotionBridge.syncsEvents(store);
 
   /// Only events kept in the app can sync, so switching this on also brings in
-  /// the calendars that were only shown.
+  /// the calendars that were only shown. Switched off, the ones that are only
+  /// here because of Notion go.
   Future<void> setSyncsEvents(bool on) async {
+    if (!on) removeLent();
     NotionBridge.setSyncsEvents(store, on);
     notifyListeners();
     if (on) {
@@ -445,6 +451,14 @@ class NotionLink extends ChangeNotifier {
       }
     }
     unawaited(sync());
+  }
+
+  /// Removes the events that came out of Notion from this device.
+  void removeLent() {
+    stop();
+    final keys = events.lent.toSet();
+    NotionBridge.forgetEvents(store, keys);
+    events.giveBack(keys);
   }
 
   /// Ends a run that is under way.
@@ -482,10 +496,16 @@ class NotionLink extends ChangeNotifier {
         addEvent: calendars.home == null
             ? null
             : (draft, name) => calendars.addEvent(draft, name: name),
+        readsCalendar: calendars.reads,
       );
       try {
         await run.run(
+          onRead: (rows) {
+            reading = rows;
+            notifyListeners();
+          },
           onProgress: (done, total) {
+            reading = null;
             progress = (done, total);
             notifyListeners();
           },
@@ -497,7 +517,7 @@ class NotionLink extends ChangeNotifier {
         error = CalendarHub.describe(e);
         _again = false;
       }
-      progress = null;
+      progress = reading = null;
     }
     _busy = false;
     notifyListeners();

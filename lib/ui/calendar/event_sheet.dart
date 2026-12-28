@@ -5,6 +5,7 @@ import '../../core/device.dart';
 import '../../core/models.dart';
 import '../../core/quick_add.dart' show ReminderSpec;
 import '../../integrations/calendar_bridge.dart';
+import '../../integrations/notion.dart';
 import '../common/app_scope.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
@@ -23,6 +24,10 @@ Future<void> showEvent(BuildContext context, CalendarEvent e) =>
 (String, String)? _origin(BuildContext context, CalendarEvent e) {
   final app = context.app;
   final key = e.key;
+  if (key != null && app.events.isLent(key)) {
+    final name = app.events.calendarName(key);
+    return (name.isEmpty ? 'Notion' : name, 'From Notion');
+  }
   if (key != null && app.events.isKept(key)) {
     final connected = app.calendars.isConnected(app.events.sourceOf(key));
     return (
@@ -56,9 +61,25 @@ class _Origin extends StatelessWidget {
   const _Origin(this.event);
   final CalendarEvent event;
 
+  Future<void> _color(BuildContext context) async {
+    final app = context.app;
+    final sheet = Navigator.of(context);
+    final color = await pickColor(context, '');
+    if (color == null) return;
+    NotionBridge.setColor(
+      app.store,
+      app.events,
+      app.events.calendarName(event.key!),
+      color,
+    );
+    // It still shows the event as it was.
+    sheet.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final origin = _origin(context, event);
+    final lent = event.key != null && context.app.events.isLent(event.key!);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -70,6 +91,9 @@ class _Origin extends StatelessWidget {
             subtitle: origin.$2,
             icon: LucideIcons.calendar,
             iconColor: shade(event.color),
+            // Notion does not know the color of a calendar.
+            trailing: lent ? const Icon(LucideIcons.palette, size: 18) : null,
+            onTap: lent ? () => _color(context) : null,
           ),
       ],
     );
@@ -284,7 +308,10 @@ class _EditEventState extends State<_EditEvent> {
     final ok = await confirm(
       context,
       title: 'Delete this event?',
-      body: app.events.isKept(key)
+      body: app.events.isLent(key)
+          ? 'Its row in Notion is deleted too. The calendar it came from keeps '
+                'the event.'
+          : app.events.isKept(key)
           ? 'It is only kept in Canto, so this cannot be undone.'
           : app.calendars.oneWay(app.events.sourceOf(key))
           ? 'It stays in the calendar $calendar. You can bring it back under '

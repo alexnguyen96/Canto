@@ -204,6 +204,56 @@ class EventStore extends ChangeNotifier {
     return key;
   }
 
+  // ------------------------------------------------------ events from Notion
+
+  /// The source of events another device put into Notion, from a calendar this
+  /// one does not read.
+  static const notion = 'notion';
+
+  bool isLent(String key) => sourceOf(key) == notion;
+
+  Iterable<String> get lent => [for (final e in _of(notion)) e.key];
+
+  /// Adds these events, or takes over what changed about them.
+  void lend(
+    Iterable<({String key, String calendar, int color, EventDraft draft})>
+    events,
+  ) {
+    if (events.isEmpty) return;
+    for (final (:key, :calendar, :color, :draft) in events) {
+      _events[key] = {
+        'id': key,
+        'source': notion,
+        'calendar': calendar,
+        'calendar_name': calendar,
+        'color': color,
+        'title': draft.title,
+        'notes': draft.notes,
+        ..._times(draft.start, draft.end, draft.allDay),
+        'kept': true,
+      };
+    }
+    _changed();
+  }
+
+  /// Their rows are gone from Notion, or this device reads the calendar now.
+  void giveBack(Iterable<String> keys) {
+    var changed = false;
+    for (final key in keys.toList()) {
+      if (!isLent(key)) continue;
+      _events.remove(key);
+      changed = true;
+    }
+    if (changed) _changed();
+  }
+
+  void colorLent(String calendar, int color) {
+    for (final e in _of(notion)) {
+      if (e.value['calendar'] == calendar) e.value['color'] = color;
+    }
+    _changed();
+  }
+
   // ------------------------------------------------------------- reminders
 
   static Object _code(ReminderSpec r) => r.minutes ?? isoDateTime(r.at!);
@@ -377,6 +427,10 @@ class EventStore extends ChangeNotifier {
   /// back through the other.
   static const _sameEvents = {'apple', 'icloud'};
 
+  /// The sources that can have the same events as this one.
+  static Set<String> family(String source) =>
+      _sameEvents.contains(source) ? _sameEvents : {source};
+
   /// Takes over what a calendar reported. Returns the keys of kept events that
   /// came back under a new one.
   Set<String> merge(String source, CalendarInfo calendar, EventPull pull) {
@@ -385,7 +439,7 @@ class EventStore extends ChangeNotifier {
     final fresh = <String, String>{};
     // The same account can come back under other ids, through iOS or directly.
     String look(Json e) => '${e['title']}|${e['start']}|${e['end']}';
-    final sources = _sameEvents.contains(source) ? _sameEvents : {source};
+    final sources = {...family(source), notion};
     final kept = <String, List<String>>{};
     for (final e in _events.entries) {
       if (e.value['kept'] == true &&
