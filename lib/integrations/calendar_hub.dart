@@ -356,6 +356,16 @@ class CalendarHub extends ChangeNotifier {
     return null;
   }
 
+  /// The name of the calendar an event is in.
+  String nameOf(CalendarEvent e) => e.key != null
+      ? events.calendarName(e.key!)
+      : _calendars.values
+                .expand((list) => list)
+                .where((c) => c.id == e.calendarId)
+                .firstOrNull
+                ?.name ??
+            '';
+
   /// Loads events for a visible range, with a margin so paging feels instant.
   void ensure(DateTime from, DateTime to) {
     if (_backends.isEmpty) return;

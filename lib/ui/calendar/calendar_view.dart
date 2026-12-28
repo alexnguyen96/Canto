@@ -244,7 +244,7 @@ class _CalendarViewState extends State<CalendarView> {
                       onPressed: () => _turn(1),
                     ),
                   ],
-                  _TodayTile(
+                  TodayTile(
                     day: store.today,
                     active: _day == store.today,
                     onTap: () => _goTo(store.today),
@@ -428,8 +428,9 @@ class _CalendarViewState extends State<CalendarView> {
   }
 }
 
-class _TodayTile extends StatelessWidget {
-  const _TodayTile({
+class TodayTile extends StatelessWidget {
+  const TodayTile({
+    super.key,
     required this.day,
     required this.active,
     required this.onTap,

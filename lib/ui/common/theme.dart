@@ -163,6 +163,21 @@ Color readable(Color color, Palette c) {
   return c.ink;
 }
 
+/// The text on a bar filled with [fill], dark or light, whichever reads better.
+Color textOn(Color fill) {
+  const dark = Color(0xFF17171B);
+  const light = Color(0xFFFFFFFF);
+  double contrast(Color text) {
+    final a = text.computeLuminance() + .05;
+    final b = fill.computeLuminance() + .05;
+    return a > b ? a / b : b / a;
+  }
+
+  return contrast(light) >= 4.5 || contrast(light) > contrast(dark)
+      ? light
+      : dark;
+}
+
 /// Corners of everything that can be pressed or typed in. Cards stay square.
 abstract final class Corners {
   /// Icon buttons and text buttons.

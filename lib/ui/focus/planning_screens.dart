@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,24 +9,29 @@ import '../calendar/calendar_items.dart' show DragCard;
 import '../common/drag.dart';
 import '../common/format.dart';
 import '../common/kit.dart';
-import '../common/pickers.dart';
 import '../tasks/task_actions.dart';
 import '../tasks/task_detail.dart' show taskStatuses;
 import '../common/theme.dart';
 import '../common/paper.dart';
 
-PreferredSizeWidget _bar(BuildContext context, String first, String second) =>
-    AppBar(
-      toolbarHeight: 52,
-      titleSpacing: 0,
-      leading: QuietIcon(
-        LucideIcons.chevronLeft,
-        label: 'Back',
-        size: 24,
-        onPressed: () => Navigator.of(context).maybePop(),
-      ),
-      title: TwoTone(first, second, style: context.type.titleLarge),
-    );
+/// The bar of a page that uses the whole window.
+PreferredSizeWidget planningBar(
+  BuildContext context,
+  String first,
+  String second, {
+  List<Widget> actions = const [],
+}) => AppBar(
+  toolbarHeight: 52,
+  titleSpacing: 0,
+  leading: QuietIcon(
+    LucideIcons.chevronLeft,
+    label: 'Back',
+    size: 24,
+    onPressed: () => Navigator.of(context).maybePop(),
+  ),
+  title: TwoTone(first, second, style: context.type.titleLarge),
+  actions: [...actions, const SizedBox(width: 10)],
+);
 
 /// To do, Doing, Waiting. The status is kept on this device.
 class StatusBoardScreen extends StatelessWidget {
@@ -40,7 +43,7 @@ class StatusBoardScreen extends StatelessWidget {
     final tasks = store.tasks.where((t) => !t.isUncompletable).toList()
       ..sort(store.compareDue);
     return Scaffold(
-      appBar: _bar(context, 'Status', 'board'),
+      appBar: planningBar(context, 'Status', 'board'),
       body: Board(
         columns: [
           for (final s in taskStatuses.entries)
@@ -81,7 +84,7 @@ class MatrixScreen extends StatelessWidget {
       ),
     );
     return Scaffold(
-      appBar: _bar(context, 'Priority', 'matrix'),
+      appBar: planningBar(context, 'Priority', 'matrix'),
       body: SafeArea(
         top: false,
         child: Padding(
@@ -223,275 +226,4 @@ class _Quadrant extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Tasks as bars from their date to their deadline. Hold a bar to move it.
-class TimelineScreen extends StatefulWidget {
-  const TimelineScreen({super.key});
-  @override
-  State<TimelineScreen> createState() => _TimelineScreenState();
-}
-
-class _TimelineScreenState extends State<TimelineScreen> {
-  static const _dayWidth = 38.0;
-  static const _before = 7;
-  static const _days = 98;
-  static const _rowHeight = 44.0;
-  final _scroll = ScrollController(initialScrollOffset: _dayWidth * 5);
-  String? _moving;
-  int _shift = 0;
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ink;
-    final store = context.store;
-    final first = addDays(store.today, -_before);
-    final tasks = store.tasks.where((t) {
-      final start = t.due?.day ?? t.deadline;
-      if (start == null) return false;
-      final end = t.deadline ?? start;
-      return !end.isBefore(first) && start.isBefore(addDays(first, _days));
-    }).toList();
-    final rows = <Object>[
-      for (final p in [
-        ?store.project(store.inboxId),
-        ...store.projectTree.map((e) => e.project),
-      ])
-        if (tasks.any((t) => t.projectId == p.id)) ...[
-          p,
-          ...tasks.where((t) => t.projectId == p.id).toList()..sort(
-            (a, b) => (a.due?.day ?? a.deadline!).compareTo(
-              b.due?.day ?? b.deadline!,
-            ),
-          ),
-        ],
-    ];
-    return Scaffold(
-      appBar: _bar(context, 'Time', 'line'),
-      body: rows.isEmpty
-          ? const SingleChildScrollView(
-              child: EmptyState(
-                first: 'Nothing',
-                second: 'scheduled',
-                body: 'Tasks with a date or a deadline appear here.',
-              ),
-            )
-          : SingleChildScrollView(
-              controller: _scroll,
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: _dayWidth * _days,
-                child: Column(
-                  children: [
-                    _header(context, first),
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            child: CustomPaint(
-                              painter: _DayLines(
-                                _dayWidth,
-                                c.line,
-                                c.accent,
-                                _before,
-                              ),
-                            ),
-                          ),
-                          ListView.builder(
-                            padding: const EdgeInsets.only(bottom: 60),
-                            itemExtent: _rowHeight,
-                            itemCount: rows.length,
-                            itemBuilder: (context, i) => switch (rows[i]) {
-                              final Project p => _projectRow(context, p),
-                              final Task t => _taskRow(context, t, first),
-                              _ => const SizedBox(),
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-    );
-  }
-
-  Widget _header(BuildContext context, DateTime first) => SizedBox(
-    height: 46,
-    child: Row(
-      children: [
-        for (var i = 0; i < _days; i++)
-          SizedBox(
-            width: _dayWidth,
-            child: () {
-              final d = addDays(first, i);
-              return MediaQuery.withNoTextScaling(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Text(
-                      d.day == 1 || i == 0 ? monthShort(d) : weekdayShort(d)[0],
-                      style: context.type.labelSmall,
-                    ),
-                    Text(
-                      '${d.day}',
-                      style: context.type.labelMedium?.copyWith(
-                        color: i == _before
-                            ? context.ink.accent
-                            : context.ink.ink,
-                        fontWeight: i == _before ? FontWeight.w700 : null,
-                      ),
-                    ),
-                    const Gap(4),
-                  ],
-                ),
-              );
-            }(),
-          ),
-      ],
-    ),
-  );
-
-  /// Keeps the project name in view while scrolling sideways.
-  Widget _projectRow(BuildContext context, Project p) => ListenableBuilder(
-    listenable: _scroll,
-    builder: (context, child) => Padding(
-      padding: EdgeInsets.only(
-        left: _scroll.hasClients ? max(0, _scroll.offset) + 12 : 12,
-      ),
-      child: child,
-    ),
-    child: Align(
-      alignment: Alignment.bottomLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(LucideIcons.hash, size: 13, color: projectColor(p)),
-            const SizedBox(width: 6),
-            Text(p.name, style: context.type.titleSmall),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _taskRow(BuildContext context, Task t, DateTime first) {
-    final c = context.ink;
-    final moving = _moving == t.id;
-    final start = t.due?.day ?? t.deadline!;
-    final end = t.deadline == null || t.deadline!.isBefore(start)
-        ? start
-        : t.deadline!;
-    final from = daysBetween(first, start) + (moving ? _shift : 0);
-    final to = max(from, daysBetween(first, end));
-    final left = max(0, from) * _dayWidth;
-    final width = max(1, to - max(0, from) + 1) * _dayWidth - 4;
-    final color = projectColor(context.store.project(t.projectId));
-    return Stack(
-      children: [
-        Positioned(
-          left: left + 2,
-          top: 6,
-          height: _rowHeight - 12,
-          child: Semantics(
-            button: true,
-            label:
-                '${plain(t.title)}, ${shortDate(start)}'
-                '${end == start ? '' : ' to ${shortDate(end)}'}',
-            excludeSemantics: true,
-            child: GestureDetector(
-              onTap: () => TaskActions.open(context, t.id),
-              onLongPressStart: t.due == null
-                  ? null
-                  : (_) {
-                      HapticFeedback.mediumImpact();
-                      setState(() {
-                        _moving = t.id;
-                        _shift = 0;
-                      });
-                    },
-              onLongPressMoveUpdate: (d) {
-                final shift = (d.offsetFromOrigin.dx / _dayWidth).round();
-                if (shift != _shift) {
-                  HapticFeedback.selectionClick();
-                  setState(() => _shift = shift);
-                }
-              },
-              onLongPressEnd: (_) {
-                final shift = _shift;
-                setState(() {
-                  _moving = null;
-                  _shift = 0;
-                });
-                if (shift != 0) {
-                  context.app.store.reschedule(t.id, addDays(start, shift));
-                }
-              },
-              child: Row(
-                children: [
-                  Container(
-                    width: width,
-                    decoration: BoxDecoration(
-                      color: Color.alphaBlend(
-                        color.withValues(alpha: .18),
-                        c.surface,
-                      ),
-                      border: Border(
-                        left: BorderSide(color: color, width: 3),
-                        bottom: moving
-                            ? BorderSide(color: c.ink, width: 2.5)
-                            : BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 220),
-                    child: Text(
-                      plain(t.title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.type.labelMedium?.copyWith(color: c.ink),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DayLines extends CustomPainter {
-  const _DayLines(this.width, this.line, this.accent, this.today);
-  final double width;
-  final Color line;
-  final Color accent;
-  final int today;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final pen = Paint()..color = line;
-    for (var x = 0.0; x <= size.width; x += width) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), pen);
-    }
-    canvas.drawRect(
-      Rect.fromLTWH(today * width, 0, width, size.height),
-      Paint()..color = accent.withValues(alpha: .07),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_DayLines old) => old.line != line || old.accent != accent;
 }

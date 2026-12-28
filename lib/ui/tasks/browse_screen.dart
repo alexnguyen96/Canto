@@ -10,6 +10,7 @@ import 'history_screen.dart';
 import '../common/kit.dart';
 import '../common/pickers.dart';
 import '../focus/planning_screens.dart';
+import '../focus/timeline_screen.dart';
 import 'project_list.dart';
 import 'project_screen.dart';
 import '../focus/reports_screen.dart';
