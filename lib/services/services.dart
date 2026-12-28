@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 
 import '../core/device.dart';
+import '../core/draft.dart';
 import '../core/models.dart';
 import '../core/vault.dart';
 import '../data/storage.dart';
@@ -62,6 +63,9 @@ class Services {
   late final NotionLink notion;
   late final CalDavLink caldav;
   late final Notifier notifier;
+
+  /// The task being written when its sheet was closed.
+  late final drafts = DraftBuffer(() => store.clock());
 
   /// The last notification payload the user tapped.
   final opened = ValueNotifier<String?>(null);

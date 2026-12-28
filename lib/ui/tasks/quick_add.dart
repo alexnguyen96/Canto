@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/draft.dart';
 import '../../core/models.dart';
 import '../../core/quick_add.dart';
 import '../../data/store.dart';
@@ -66,21 +67,85 @@ class QuickAdd extends StatefulWidget {
 }
 
 class _QuickAddState extends State<QuickAdd> {
-  late final _text = WordController(text: widget.text);
-  final _note = TextEditingController();
+  late final DraftBuffer _drafts = context.app.drafts;
+
+  /// What was left unsaved a moment ago. A text the sheet is opened with, such
+  /// as a search, goes first.
+  late final Draft? _draft = _takeDraft();
+  late final _text = WordController(text: _draft?.text ?? widget.text);
+  late final _note = TextEditingController(text: _draft?.note);
   final _focus = FocusNode();
 
-  final _plain = PlainWords();
+  late final PlainWords _plain = _draft?.plain ?? PlainWords();
 
   /// Texts that came from a button, so clearing them takes them out again.
-  final _inserted = <String>{};
-  late DateTime? _day = widget.day;
-  late bool _timed = widget.timed;
-  late int? _minutes = widget.minutes;
-  late String? _projectId = widget.projectId;
-  late String? _sectionId = widget.sectionId;
+  late final Set<String> _inserted = _draft?.inserted ?? {};
+  late DateTime? _day = _from.day;
+  late bool _timed = _from.timed;
+  late int? _minutes = _from.minutes;
+  late String? _projectId = _from.projectId;
+  late String? _sectionId = _from.sectionId;
   String? _added;
   late QuickAddResult _result;
+
+  Object get _opened => (
+    widget.projectId,
+    widget.sectionId,
+    widget.parentId,
+    widget.day,
+    widget.timed,
+    widget.minutes,
+    widget.text,
+  );
+
+  /// Day and place to begin with.
+  late final Draft _from = _draft?.opened == _opened
+      ? _draft!
+      : Draft(
+          text: widget.text,
+          day: widget.day,
+          timed: widget.timed,
+          minutes: widget.minutes,
+          projectId: widget.projectId,
+          sectionId: widget.sectionId,
+        );
+
+  Draft? _takeDraft() {
+    final draft = _drafts.take();
+    if (draft == null || widget.text.isEmpty || draft.opened == _opened) {
+      return draft;
+    }
+    _drafts.keep(draft);
+    return null;
+  }
+
+  bool _left = false;
+
+  /// Closed in any way. What was typed is kept for a moment.
+  void _leave() {
+    if (_left) return;
+    _left = true;
+    final text = _text.text;
+    if (text.trim() == widget.text.trim() && _note.text.trim().isEmpty ||
+        text.trim().isEmpty && _note.text.trim().isEmpty) {
+      return;
+    }
+    _drafts.keep(
+      Draft(
+        text: text,
+        note: _note.text,
+        opened: _opened,
+        day: _day,
+        timed: _timed,
+        minutes: _minutes,
+        projectId: _projectId,
+        sectionId: _sectionId,
+        plain: _plain,
+        inserted: _inserted,
+      ),
+      taken: _draft,
+    );
+  }
 
   @override
   void initState() {
@@ -92,6 +157,7 @@ class _QuickAddState extends State<QuickAdd> {
 
   @override
   void dispose() {
+    _leave();
     _text.dispose();
     _note.dispose();
     _focus.dispose();
@@ -320,7 +386,9 @@ class _QuickAddState extends State<QuickAdd> {
     }
     if (id == null) return;
     HapticFeedback.mediumImpact();
+    _drafts.clear();
     if (close) {
+      _left = true;
       Navigator.of(context).pop();
       return;
     }
@@ -520,185 +588,194 @@ class _QuickAddState extends State<QuickAdd> {
     );
 
     // Sizes and gaps follow Todoist's own sheet on the iPhone.
-    return SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(_side, 20, _side, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (parent != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        'Sub-task of ${plain(parent.title)}',
-                        style: context.type.labelMedium,
+    return PopScope(
+      onPopInvokedWithResult: (popped, _) {
+        if (popped) _leave();
+      },
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(_side, 20, _side, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (parent != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          'Sub-task of ${plain(parent.title)}',
+                          style: context.type.labelMedium,
+                        ),
+                      ),
+                    if (_added != null && !ready)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _added!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.type.labelMedium?.copyWith(
+                              color: c.accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    TextField(
+                      controller: _text,
+                      focusNode: _focus,
+                      autofocus: true,
+                      maxLines: 6,
+                      minLines: 1,
+                      keyboardType: TextInputType.text,
+                      textInputAction: TextInputAction.send,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: title,
+                      decoration: bare.copyWith(
+                        hintText: 'Call Mum tomorrow 5pm p1 #Home',
+                        hintStyle: title?.copyWith(color: c.faint),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                      onEditingComplete: () {},
+                      onSubmitted: (_) => _save(),
+                    ),
+                    const SizedBox(height: 9),
+                    TextField(
+                      controller: _note,
+                      maxLines: 4,
+                      minLines: 1,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: context.type.bodySmall?.copyWith(
+                        fontSize: 14,
+                        color: c.ink,
+                      ),
+                      decoration: bare.copyWith(
+                        hintText: 'Description',
+                        hintStyle: context.type.bodySmall?.copyWith(
+                          fontSize: 14,
+                        ),
                       ),
                     ),
-                  if (_added != null && !ready)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Semantics(
-                        liveRegion: true,
+                    if (lines.length > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 9),
                         child: Text(
-                          _added!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.type.labelMedium?.copyWith(
-                            color: c.accent,
+                          'Each line becomes its own task.',
+                          style: context.type.bodySmall,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: _side - 4),
+                children: suggestions.isEmpty
+                    ? _chips(store, several: lines.length > 1)
+                    : [
+                        for (final s in suggestions)
+                          SuggestionChip(s, onTap: () => _accept(s.text)),
+                      ],
+              ),
+            ),
+            const SizedBox(height: 7),
+            Divider(color: c.line),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(_side - 8, 4, _side - 6, 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: widget.parentId == null
+                            ? _pickProject
+                            : null,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          foregroundColor: c.body,
+                          disabledForegroundColor: c.body,
+                          textStyle: context.type.labelMedium,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              project?.isInbox == true
+                                  ? LucideIcons.inbox
+                                  : LucideIcons.hash,
+                              size: 15,
+                              color: projectColor(project),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                [
+                                  _result.newProject ??
+                                      store.project(_result.projectId)?.name ??
+                                      project?.name ??
+                                      'Inbox',
+                                  _result.newSection ??
+                                      store
+                                          .sectionsById[_result.sectionId]
+                                          ?.name ??
+                                      (_result.projectId == null
+                                          ? section?.name
+                                          : null),
+                                ].nonNulls.join(' / '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (widget.parentId == null) ...[
+                              const SizedBox(width: 4),
+                              const Icon(LucideIcons.chevronDown, size: 13),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    button: true,
+                    enabled: ready,
+                    label: lines.length > 1
+                        ? 'Add ${lines.length} tasks'
+                        : 'Add task',
+                    onTap: ready ? _save : null,
+                    excludeSemantics: true,
+                    child: Reach(
+                      onTap: ready ? _save : null,
+                      child: PressBox(
+                        fill: ready ? c.ink : c.ink.withValues(alpha: .35),
+                        pressed: c.onInk.withValues(alpha: .18),
+                        shape: const CircleBorder(),
+                        onTap: ready ? _save : null,
+                        child: SizedBox.square(
+                          dimension: 36,
+                          child: Icon(
+                            LucideIcons.arrowUp,
+                            color: c.onInk,
+                            size: 19,
                           ),
                         ),
                       ),
                     ),
-                  TextField(
-                    controller: _text,
-                    focusNode: _focus,
-                    autofocus: true,
-                    maxLines: 6,
-                    minLines: 1,
-                    keyboardType: TextInputType.text,
-                    textInputAction: TextInputAction.send,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: title,
-                    decoration: bare.copyWith(
-                      hintText: 'Call Mum tomorrow 5pm p1 #Home',
-                      hintStyle: title?.copyWith(color: c.faint),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                    onEditingComplete: () {},
-                    onSubmitted: (_) => _save(),
                   ),
-                  const SizedBox(height: 9),
-                  TextField(
-                    controller: _note,
-                    maxLines: 4,
-                    minLines: 1,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: context.type.bodySmall?.copyWith(
-                      fontSize: 14,
-                      color: c.ink,
-                    ),
-                    decoration: bare.copyWith(
-                      hintText: 'Description',
-                      hintStyle: context.type.bodySmall?.copyWith(fontSize: 14),
-                    ),
-                  ),
-                  if (lines.length > 1)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 9),
-                      child: Text(
-                        'Each line becomes its own task.',
-                        style: context.type.bodySmall,
-                      ),
-                    ),
                 ],
               ),
             ),
-          ),
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: _side - 4),
-              children: suggestions.isEmpty
-                  ? _chips(store, several: lines.length > 1)
-                  : [
-                      for (final s in suggestions)
-                        SuggestionChip(s, onTap: () => _accept(s.text)),
-                    ],
-            ),
-          ),
-          const SizedBox(height: 7),
-          Divider(color: c.line),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(_side - 8, 4, _side - 6, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: widget.parentId == null ? _pickProject : null,
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        foregroundColor: c.body,
-                        disabledForegroundColor: c.body,
-                        textStyle: context.type.labelMedium,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            project?.isInbox == true
-                                ? LucideIcons.inbox
-                                : LucideIcons.hash,
-                            size: 15,
-                            color: projectColor(project),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              [
-                                _result.newProject ??
-                                    store.project(_result.projectId)?.name ??
-                                    project?.name ??
-                                    'Inbox',
-                                _result.newSection ??
-                                    store
-                                        .sectionsById[_result.sectionId]
-                                        ?.name ??
-                                    (_result.projectId == null
-                                        ? section?.name
-                                        : null),
-                              ].nonNulls.join(' / '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (widget.parentId == null) ...[
-                            const SizedBox(width: 4),
-                            const Icon(LucideIcons.chevronDown, size: 13),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Semantics(
-                  button: true,
-                  enabled: ready,
-                  label: lines.length > 1
-                      ? 'Add ${lines.length} tasks'
-                      : 'Add task',
-                  onTap: ready ? _save : null,
-                  excludeSemantics: true,
-                  child: Reach(
-                    onTap: ready ? _save : null,
-                    child: PressBox(
-                      fill: ready ? c.ink : c.ink.withValues(alpha: .35),
-                      pressed: c.onInk.withValues(alpha: .18),
-                      shape: const CircleBorder(),
-                      onTap: ready ? _save : null,
-                      child: SizedBox.square(
-                        dimension: 36,
-                        child: Icon(
-                          LucideIcons.arrowUp,
-                          color: c.onInk,
-                          size: 19,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
