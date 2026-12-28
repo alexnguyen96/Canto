@@ -12,6 +12,8 @@ components.
 | Shared components and sheets | [kit.dart](../lib/ui/common/kit.dart) |
 | E-ink mode | [paper.dart](../lib/ui/common/paper.dart) |
 | Tab bar and wide layout | [shell.dart](../lib/ui/shell.dart) |
+| Sidebar | [sidebar.dart](../lib/ui/sidebar.dart), [places.dart](../lib/ui/places.dart) |
+| Dragging with a finger or a mouse | [drag.dart](../lib/ui/common/drag.dart) |
 | Task rows and swipe actions | [task_row.dart](../lib/ui/tasks/task_row.dart) |
 | Calendar | [calendar/](../lib/ui/calendar) |
 
@@ -21,7 +23,8 @@ existing component before writing a new one.
 ## Direction
 
 iPhone portrait and touch come first, except on Android, where the e-ink mode
-below does. Near-white or near-black surfaces, one brick accent, thin line
+below does. Windows from 720 px on look like Todoist on a Mac instead; see *Wide
+windows*. Near-white or near-black surfaces, one brick accent, thin line
 drawings, and large headings carry the design. There are no gradients, glows, or
 card shadows.
 
@@ -50,7 +53,8 @@ background. Make something quieter with `body`, never by making text transparent
 The font is Avenir Next, which ships with iOS and macOS. Android and the web use
 Roboto. Headings are two-tone: the first words in `ink`, the last in `faint`,
 through `TwoTone`. The light half must never carry meaning that is missing
-elsewhere.
+elsewhere. Wide windows show headings in one tone; where the two halves do not
+read well as one, `plain` says what stands there instead.
 
 Avenir Next is slim, so on Apple devices light and regular text is one weight
 heavier in light mode. Every style used in a component theme names the font
@@ -87,10 +91,17 @@ name ends in an ellipsis, and what follows it stays readable.
 
 ### Lists that can be arranged
 
-Holding a row picks it up. A project takes the ones inside it along, which are
-folded away meanwhile, and moving it 24 px to the side puts it one level in or
-out (`dropInTree`). What can be folded has a chevron, up while it is open and
-down while it is folded, with a spoken label.
+A finger picks up a row or a card by holding it, a mouse as soon as it pulls.
+`PickUp` and `PickUpRow` do both, and pages with them go into `MouseMoves`, so a
+mouse moves what it pulls instead of the page (`Screen` does this already). What
+is wider than its place goes into `Sideways`, which shows a bar at the bottom on
+a computer and follows the wheel.
+
+A project takes the ones inside it along, which are folded away meanwhile, and
+moving it 24 px to the side puts it one level in or out (`dropInTree`). What can
+be folded has a chevron, to the right while it is closed and down while it is
+open (`foldIcon`), with a spoken label. Numbers behind it stand in a column of
+the same width in every row (`CountText(column: true)`), so the chevrons line up.
 
 ### Selecting several
 
@@ -119,11 +130,32 @@ height from it, so nothing at the bottom middle of a page may depend on the last
 
 ### Wide windows
 
-From 720 px on, the tabs move from the bottom to a column on the left with the
-add button on top. Lists stay 760 px wide at most and sheets 600 px; calendars
-and boards use all the space. Q adds a task, / searches, and Command or Control
-with 1 to 4 changes the tab. Every swipe action is also in the menu a right
-click opens.
+From 720 px on (`Wide`), the look follows Todoist on a Mac. The tabs move from
+the bottom to a sidebar that also has search, Inbox, filters, the favourites and
+every project. The phone's design stays as it is.
+
+- **Sidebar.** On `tint`, or on `surface` with a hairline in the dark. Rows are
+  34 px high where a mouse is the rule (`hasMouse`) and 44 px elsewhere. The open
+  page has a pale fill of the accent with its words in the accent; projects keep
+  the color of their icon. *Add task* is the only other row in the accent. Folded
+  to 60 px it shows the icons with their names as tooltips.
+- **Pages.** What the sidebar opens replaces the page before it, without a back
+  button (`Shell._open`). Pages opened from within a page have one. Headings are
+  one step smaller, and those of a section stand on a hairline as long as those
+  below the tasks. No rings, no day card, no search button.
+- **Task rows.** The project stands at the right end of the line below the title,
+  with its symbol last, so the projects line up.
+- **Dialogs.** `showSheet` opens a dialog of at most 600 px near the top instead
+  of a sheet, if the window is at least 480 px high. Its upper edge stays where it
+  is while the content grows. Escape and a click beside it close it.
+- **Width.** Lists stay 760 px wide at most; calendars, boards and the timeline
+  use all the space.
+- **Mac.** The content also fills the title bar. `main.dart` reports its 28 px like
+  the status bar of a phone, so nothing that can be pressed may lie there.
+
+Q adds a task, / searches, M folds the sidebar, and Command or Control with 1 to
+4 changes the tab. Every swipe action is also in the menu a right click opens,
+and so is the menu of a project, filter or label in the sidebar.
 
 ### Quick Add
 
@@ -143,9 +175,14 @@ same color. This is the one place where a project color appears on text, so it
 goes through `readable`, which darkens or lightens it to a contrast of 4.5:1. On
 e-ink the words are underlined.
 
-Clearing a typed date leaves its words in the title as plain text. Written again
-they count again, until the third time a date was cleared for the same task
-(`PlainWords`).
+Clearing something typed, such as a date or a priority, leaves its words in the
+title as plain text. Written again they count again, until the third time it was
+cleared for the same task (`PlainWords`). Only what a button inserted goes with
+its chip.
+
+What was typed is kept for 15 seconds after the sheet closes in any way, and the
+next one starts with it (`DraftBuffer`). Closing it again without a change clears
+it.
 
 The title in a task's sheet works the same way and shares the code
 ([words.dart](../lib/ui/tasks/words.dart)). Words the title was saved with stay
@@ -158,7 +195,7 @@ Events from calendars are filled with a pale tone of their color and have a
 solid left edge. Tasks have the same edge in their project color and neither a
 fill nor an outline: among the hours the edge is as long as the task takes, and
 the words float beside the middle of it. Future repeats are faded and cannot be
-dragged. Holding picks up a task, which snaps to 15 minutes. Dropping a task in
+dragged. A task that is picked up snaps to 15 minutes. Dropping a task in
 the all-day row removes its time. Events change length by the handle at their
 lower edge, in steps of 15 minutes; tasks have none.
 
@@ -170,6 +207,9 @@ overlap may be two in a narrow day before this happens. Events never join.
 
 The colored edges are 3 px wide (`barWidth`) and begin exactly where the grey
 line of their day begins, among the hours and in the all-day row.
+
+From 600 px on, arrows beside *Today* turn the page, since a mouse moves tasks and
+cannot swipe.
 
 Every view names the days it shows. The day view has one line above the hours
 with the date in a circle, filled for today, "Yesterday", "Today" or "Tomorrow"
@@ -193,6 +233,23 @@ list scrolls, the strip moves on only over the last 64 px of a day. When one of
 them takes over, the other must not jump. With Reduce Motion and on e-ink the
 strip changes by whole days.
 
+### Timeline
+
+One band of bars for each project, with its name beside or above it, over the full
+width.
+A task goes from its date to its deadline or the end of its length, and is filled
+with the project's color; its words are dark or light, whichever reads better
+(`textOn`). An event has the pale tone and solid edge it has in the calendar.
+Finished tasks are outlined. Bars share a line when they do not touch
+(`packBars`). Weekends are shaded, today has a column in the accent, and the page
+opens there. Pulling a bar moves the task by whole days.
+
+### Priority matrix
+
+Every field starts with a chip that names its priority, "P1" to "P4", in the
+priority's color, followed by what to do with such tasks. A task that is dropped
+in a field gets that priority.
+
 ### Charts
 
 One series in `ink`, bars at most 24 px wide with a 4 px rounded end and a
@@ -202,6 +259,7 @@ bar has a spoken label. Values and labels use text colors.
 ## States and accessibility
 
 - Touch targets are at least 44 px, also where the visible control is smaller.
+  Only the sidebar is denser, and only on systems of computers.
 - Show pressed, selected, disabled, loading, error and keyboard focus states
   where they apply. Style empty and error screens like filled ones.
 - Work that takes minutes shows how far it is and what happens when the user
