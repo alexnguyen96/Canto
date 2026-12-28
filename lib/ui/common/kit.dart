@@ -390,6 +390,94 @@ class QuietIcon extends StatelessWidget {
 IconData foldIcon({required bool open}) =>
     open ? LucideIcons.chevronDown : LucideIcons.chevronRight;
 
+/// Folds what is below a row. The arrow ends exactly at the right edge, where
+/// the numbers of other rows end, and a number of its own stands before it.
+class FoldButton extends StatelessWidget {
+  const FoldButton({
+    super.key,
+    required this.open,
+    required this.what,
+    required this.onPressed,
+    this.count = 0,
+    this.size = 18,
+    this.side = 44,
+  });
+  final bool open;
+
+  /// What it folds, such as "sub-projects".
+  final String what;
+  final VoidCallback? onPressed;
+  final int count;
+  final double size;
+
+  /// How high it is, and how wide at least.
+  final double side;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = open ? 'Hide $what' : 'Show $what';
+    // The symbol has some space around it, which goes over the edge.
+    final over = size * 5 / 24;
+    return Semantics(
+      button: true,
+      label: label,
+      value: count == 0 ? null : '$count',
+      onTap: onPressed,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        child: _EdgeInk(
+          onTap: onPressed,
+          middle: size / 2 - over,
+          radius: side * .4,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: side, minHeight: side),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                CountText(count),
+                const SizedBox(width: 8),
+                Transform.translate(
+                  offset: Offset(over, 0),
+                  child: Icon(
+                    foldIcon(open: open),
+                    size: size,
+                    color: context.ink.body,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows its press around a symbol at the right edge, not around its middle.
+class _EdgeInk extends InkResponse {
+  const _EdgeInk({
+    required this.middle,
+    required double super.radius,
+    super.onTap,
+    super.child,
+  }) : super(containedInkWell: true, highlightShape: BoxShape.circle);
+
+  /// From the right edge to the middle of the symbol.
+  final double middle;
+
+  @override
+  RectCallback? getRectCallback(RenderBox referenceBox) =>
+      () => Rect.fromCircle(
+        center: Offset(
+          referenceBox.size.width - middle,
+          referenceBox.size.height / 2,
+        ),
+        radius: radius!,
+      );
+}
+
 /// The round task checkbox. It fills and draws its tick on completion.
 class CheckRing extends StatelessWidget {
   const CheckRing({
@@ -671,6 +759,7 @@ class Line extends StatelessWidget {
     this.quiet = false,
     this.indent = 0,
     this.merge = true,
+    this.fold,
   });
   final String title;
   final String? subtitle;
@@ -678,6 +767,9 @@ class Line extends StatelessWidget {
   final Color? iconColor;
   final Widget? leading;
   final Widget? trailing;
+
+  /// Comes last and uses the whole height, so the row stays as high as others.
+  final FoldButton? fold;
   final VoidCallback? onTap;
   final bool danger;
 
@@ -700,41 +792,56 @@ class Line extends StatelessWidget {
       onTap: onTap,
       child: Container(
         constraints: const BoxConstraints(minHeight: 52),
-        padding: EdgeInsets.fromLTRB(indent, 8, 0, 8),
+        padding: EdgeInsets.only(left: indent),
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: c.line)),
         ),
         child: Row(
           children: [
-            if (leading != null || icon != null) ...[
-              leading ?? Icon(icon, size: 19, color: iconColor ?? color),
-              const SizedBox(width: 14),
-            ],
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: context.type.bodyMedium?.copyWith(
-                      color: color,
-                      fontStyle: quiet && Paper.isOn ? FontStyle.italic : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    if (leading != null || icon != null) ...[
+                      leading ??
+                          Icon(icon, size: 19, color: iconColor ?? color),
+                      const SizedBox(width: 14),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            style: context.type.bodyMedium?.copyWith(
+                              color: color,
+                              fontStyle: quiet && Paper.isOn
+                                  ? FontStyle.italic
+                                  : null,
+                            ),
+                          ),
+                          if (subtitle != null && subtitle!.isNotEmpty)
+                            Text(subtitle!, style: context.type.bodySmall),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (subtitle != null && subtitle!.isNotEmpty)
-                    Text(subtitle!, style: context.type.bodySmall),
-                ],
+                    const SizedBox(width: 8),
+                    ?trailing,
+                  ],
+                ),
               ),
             ),
-            const SizedBox(width: 8),
-            ?trailing,
+            ?fold,
           ],
         ),
       ),
     );
     // One spoken item, unless the row ends in a button of its own.
-    return merge && trailing is! QuietIcon ? MergeSemantics(child: row) : row;
+    return merge && fold == null && trailing is! QuietIcon
+        ? MergeSemantics(child: row)
+        : row;
   }
 }
 
@@ -761,29 +868,13 @@ class SwitchLine extends StatelessWidget {
 }
 
 class CountText extends StatelessWidget {
-  const CountText(this.count, {super.key, this.column = false});
+  const CountText(this.count, {super.key});
   final int count;
 
-  /// Takes the same width in every row, so what stands before it lines up.
-  final bool column;
-
   @override
-  Widget build(BuildContext context) {
-    final text = count == 0
-        ? const SizedBox()
-        : Text('$count', style: context.type.labelMedium);
-    if (!column) return text;
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        minWidth: MediaQuery.textScalerOf(context).scale(26),
-      ),
-      child: Align(
-        alignment: Alignment.centerRight,
-        widthFactor: 1,
-        child: text,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => count == 0
+      ? const SizedBox()
+      : Text('$count', style: context.type.labelMedium);
 }
 
 class EmptyState extends StatelessWidget {

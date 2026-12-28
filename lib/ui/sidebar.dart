@@ -403,16 +403,17 @@ class SideRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (isOpen != null)
-                        SideButton(
-                          foldIcon(open: isOpen!),
-                          label: isOpen!
-                              ? 'Hide sub-projects'
-                              : 'Show sub-projects',
+                      if (isOpen == null)
+                        CountText(count)
+                      else
+                        FoldButton(
+                          open: isOpen!,
+                          what: 'sub-projects',
+                          count: count,
                           size: 16,
+                          side: SideButton.sideOf(context),
                           onPressed: onFold,
                         ),
-                      CountText(count, column: true),
                     ],
                   ),
                 ),
@@ -505,9 +506,11 @@ class SideButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final double size;
 
+  static double sideOf(BuildContext context) => hasMouse(context) ? 30 : 44;
+
   @override
   Widget build(BuildContext context) {
-    final side = hasMouse(context) ? 30.0 : 44.0;
+    final side = sideOf(context);
     return IconButton(
       onPressed: onPressed,
       tooltip: label,

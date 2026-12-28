@@ -259,31 +259,22 @@ class _ProjectLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.store;
     final p = row.project;
-    final count = CountText(store.openCount(p.id), column: true);
+    final count = store.openCount(p.id);
     return Line(
       title: p.name,
       subtitle: p.isLocalOnly ? 'On this $deviceName' : null,
       icon: p.isShared ? LucideIcons.users : LucideIcons.hash,
       iconColor: projectColor(p),
       indent: depth * 20,
-      merge: !row.isParent,
-      trailing: !row.isParent
-          ? count
-          : Row(
-              children: [
-                QuietIcon(
-                  foldIcon(open: !p.isCollapsed),
-                  label: p.isCollapsed
-                      ? 'Show sub-projects'
-                      : 'Hide sub-projects',
-                  color: context.ink.body,
-                  size: 18,
-                  onPressed: () => store.updateProject(p.id, {
-                    'is_collapsed': !p.isCollapsed,
-                  }),
-                ),
-                count,
-              ],
+      trailing: row.isParent ? null : CountText(count),
+      fold: !row.isParent
+          ? null
+          : FoldButton(
+              open: !p.isCollapsed,
+              what: 'sub-projects',
+              count: count,
+              onPressed: () =>
+                  store.updateProject(p.id, {'is_collapsed': !p.isCollapsed}),
             ),
       onTap: () => push(context, ProjectScreen(p.id)),
     );
