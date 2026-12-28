@@ -4,9 +4,9 @@ name: Canto
 # under a new one the versions would start at 1.0.1 again.
 #
 # Builds Canto for iPhone, Android, Mac and the web, and publishes the iPhone
-# app as a release that FlareStore and similar apps update from. The iPhone and
-# Mac apps are not signed. See README.md for installing them and for the optional
-# variable and secrets.
+# app as a release that FlareStore and similar apps update from, with a second
+# file for TrollStore. The iPhone and Mac apps are not signed. See README.md for
+# installing them and for the optional variable and secrets.
 on:
   workflow_dispatch:
     inputs:
@@ -88,10 +88,30 @@ jobs:
           zip -qry Canto-unsigned.ipa Payload
           unzip -l Canto-unsigned.ipa | grep -q 'Payload/Runner.app/Runner$'
           ls -lh Canto-unsigned.ipa
+      - name: Package for TrollStore
+        # Without rights of its own, TrollStore gives the app those of a program
+        # that is being debugged, which only start in Developer Mode, and a
+        # keychain it shares with others. The second keychain group finds the
+        # sign-ins of such an installation. Cadence does the same.
+        run: |
+          cd build/ipa
+          app=Payload/Runner.app
+          find "$app/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+            xargs -0 -n 1 codesign --force --sign - --timestamp=none
+          codesign --force --sign - --timestamp=none \
+            --entitlements ../../ios/TrollStore.entitlements "$app"
+          codesign --verify --deep "$app"
+          codesign --display --entitlements - --xml "$app" > rights.plist
+          test "$(plutil -extract application-identifier raw rights.plist)" = \
+            "TROLLTROLL.$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")"
+          zip -qry Canto.tipa Payload
+          ls -lh Canto.tipa
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: Canto-iPhone
-          path: build/ipa/Canto-unsigned.ipa
+          path: |
+            build/ipa/Canto-unsigned.ipa
+            build/ipa/Canto.tipa
           if-no-files-found: error
 
   android:
@@ -249,7 +269,7 @@ jobs:
           jq -e --arg v "$VERSION" '.apps[0].versions[0].version == $v' release/apps.json
           gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
             --title "Canto $VERSION" --notes-file notes.txt \
-            release/Canto-iPhone.ipa release/apps.json
+            release/Canto-iPhone.ipa release/Canto.tipa release/apps.json
 
   publish:
     name: Publish the web app

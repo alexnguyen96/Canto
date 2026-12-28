@@ -25,9 +25,11 @@ because their bundle IDs differ: `dev.cadence.cadence` is this one.
 - **Calendar:** month, week, three-day, day and list views, with drag to
   reschedule tasks and to change the length of events, reminders on events, and
   a tray of unscheduled tasks.
+- **Timeline:** tasks and events as bars in the color of their project, from
+  their start to their deadline or end.
 - **Focus:** presets, strict sessions, estimates, distractions, sounds, reports,
   goals and achievements.
-- **More:** habits, status board, priority matrix, timeline and history.
+- **More:** habits, status board, priority matrix and history.
 - **Connections:** Nextcloud, Tasks.org and other CalDAV services, Google
   Calendar and Google Tasks, iCloud and Apple Calendar, and Notion.
 - **Privacy:** optional encryption with your own key, app lock, hidden
@@ -50,8 +52,11 @@ because their bundle IDs differ: `dev.cadence.cadence` is this one.
 | `3p` | Focus estimate, three rounds |
 
 Buttons below the text show what was understood, and set the same things by
-hand. Their cross clears a value; a date or name you typed stays in the title as
-plain text. Several lines become several tasks.
+hand. Their cross clears a value; what you typed stays in the title as plain
+text. Several lines become several tasks.
+
+Closed by accident? For 15 seconds the next Quick Add has your text again.
+Closing it a second time clears it.
 
 The same works in the title of a task you already have: add `friday 11am`, and
 the task moves there once you leave the title. Words that were in the title
@@ -67,6 +72,7 @@ on your other devices.
 | Data | Location |
 |---|---|
 | Tasks, projects, sections, labels, filters, comments | Todoist |
+| Files attached to tasks | Todoist, or Notion if you choose it |
 | Deadlines, durations and timed reminders the plan rejects | Device |
 | Projects and filters above the plan limit | Device; their tasks go to the Todoist Inbox |
 | Focus sessions, estimates, habits, status, blockers, view options | Device |
@@ -136,7 +142,7 @@ GitHub's computers, so you need neither a Mac nor any tools.
 
 | Artifact | Contents |
 |---|---|
-| `Canto-iPhone` | `Canto-unsigned.ipa` |
+| `Canto-iPhone` | `Canto-unsigned.ipa`, iOS 15 or later, and `Canto.tipa` for TrollStore |
 | `Canto-Android` | `Canto.apk`, Android 7 or later |
 | `Canto-Mac` | `Canto-Mac.zip`, macOS 12 or later, Apple and Intel chips |
 | `Canto-web` | The files of the web app |
@@ -161,9 +167,25 @@ iOS refuses them or installs a second, empty Canto.
 **By hand.** Install the IPA with Sideloadly or AltStore, which sign it with your
 Apple ID.
 
-Either way, trust the certificate under **Settings, General, VPN & Device
-Management**, and turn on **Developer Mode** under **Privacy & Security**. With a
-free Apple ID the app stops opening after 7 days until it is installed again.
+**With TrollStore.** [TrollStore](https://github.com/opa334/TrollStore) installs
+Canto for good: no certificate, no Apple ID, no Developer Mode and nothing that
+runs out after 7 days. It exists for iOS 14 to 16.6.1 and for 17.0, and Canto
+needs 15 or later. Open this address in Safari on the phone, once for every
+update:
+
+```
+apple-magnifier://install?url=https://github.com/alexnguyen96/Canto/releases/latest/download/Canto.tipa
+```
+
+If nothing but the Magnifier opens, turn on **URL Scheme Enabled** in TrollStore's
+settings, or download `Canto.tipa` from the
+[release](https://github.com/alexnguyen96/Canto/releases/latest) and share it to
+TrollStore. A Canto that was installed another way has to be deleted first. Export
+a backup in its settings before that, import it afterwards, and sign in again.
+
+With the other two ways, trust the certificate under **Settings, General, VPN &
+Device Management**, and turn on **Developer Mode** under **Privacy & Security**.
+With a free Apple ID the app stops opening after 7 days until it is installed again.
 Installing over the existing app keeps its data.
 
 ### Android
@@ -193,8 +215,12 @@ From before the names changed, an app called Canto can be the one for books, and
 one called Cadence can be this one. Open them to see which is which before you
 replace or delete either.
 
+The bar on the left has your favourites and projects. Drag projects to arrange
+them, and right-click one for its menu.
+
 Q or Command N adds a task, / or Command F searches, Command 1 to 4 changes the
-tab. The Mac's own calendars are not available; sign in to iCloud instead, or to
+tab, M folds the bar on the left. A mouse drags tasks at once, without holding
+first. The Mac's own calendars are not available; sign in to iCloud instead, or to
 Google Calendar with your client ID.
 
 ### Web
@@ -311,10 +337,18 @@ choose the database and what should sync.
 - A new row with a date and the kind **Event** goes to the calendar chosen under
   **New events go to**, or to the one named in its **Project** column. With
   one-way sync it stays in Canto.
+- Your other devices show these events too, also those from calendars they cannot
+  reach, such as the iPhone's own on a Mac. Edits there go through Notion back to
+  the calendar.
 - Switching events off leaves their rows in Notion as they are.
+- With **Keep files in Notion**, files you attach to a task go to the end of its
+  page instead of to Todoist. The comment in Todoist gets a link, so all your
+  devices find them. Free workspaces take 5 MB per file. Deleting the comment in
+  Canto also deletes the file. Files are not encrypted, also with a key.
 
 Notion takes about three rows per second, so the first sync of a thousand events
-needs several minutes. If you leave Canto, it goes on when you come back.
+needs several minutes. If you leave Canto, it goes on when you come back. Reading
+is faster, with 100 rows at a time and the next events first.
 
 If both sides changed the same item, the version in Canto wins. CalDAV and
 Google Tasks combine changes to different details, such as a new date here and a
