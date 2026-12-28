@@ -77,10 +77,9 @@ class TaskRow extends StatelessWidget {
     final selecting = selection?.isActive == true;
     final selected = selection?.ids.contains(t.id) == true;
     final title = plain(t.title);
+    final wide = Wide.of(context);
     // Opaque, because swiping uncovers buttons behind the row.
-    final ground = ModalRoute.of(context) is ModalBottomSheetRoute
-        ? c.surface
-        : c.canvas;
+    final ground = ModalRoute.of(context) is PopupRoute ? c.surface : c.canvas;
 
     void open() => selecting
         ? selection!.toggle(t.id)
@@ -107,8 +106,15 @@ class TaskRow extends StatelessWidget {
           onSecondaryTap: done || selecting
               ? null
               : () => go(TaskActions.menu(context, t)),
-          child: Padding(
+          child: Container(
             padding: EdgeInsets.only(left: indent * 24),
+            // Below headings with a line of the same length.
+            decoration: !wide
+                ? null
+                : UnderlineTabIndicator(
+                    borderSide: BorderSide(color: c.line),
+                    insets: EdgeInsets.only(left: 12 + indent * 24),
+                  ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -146,9 +152,11 @@ class TaskRow extends StatelessWidget {
                   ),
                 Expanded(
                   child: Container(
-                    decoration: BoxDecoration(
-                      border: Border(bottom: BorderSide(color: c.line)),
-                    ),
+                    decoration: wide
+                        ? null
+                        : BoxDecoration(
+                            border: Border(bottom: BorderSide(color: c.line)),
+                          ),
                     padding: const EdgeInsets.only(top: 11, bottom: 11),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -309,40 +317,65 @@ class TaskMeta extends StatelessWidget {
         _Meta(LucideIcons.user, store.personName(t.responsibleUid)),
       for (final l in t.labels)
         _Meta(LucideIcons.tag, l, color: labelColor(store, l)),
-      if (showProject && project != null)
-        _Meta(
-          project.isInbox ? LucideIcons.inbox : LucideIcons.hash,
-          project.name,
-          iconColor: projectColor(project),
-        ),
     ];
-    return parts.isEmpty
-        ? const SizedBox()
-        : Padding(
-            padding: const EdgeInsets.only(top: 5),
-            child: Wrap(spacing: 12, runSpacing: 4, children: parts),
+    final place = !showProject || project == null
+        ? null
+        : _Meta(
+            project.isInbox ? LucideIcons.inbox : LucideIcons.hash,
+            project.name,
+            iconColor: projectColor(project),
+            iconLast: Wide.of(context),
           );
+    if (place != null && !place.iconLast) parts.add(place);
+    if (parts.isEmpty && place == null) return const SizedBox();
+    final line = Wrap(spacing: 12, runSpacing: 4, children: parts);
+    return Padding(
+      padding: const EdgeInsets.only(top: 5),
+      child: place == null || !place.iconLast
+          ? line
+          // With room to spare, the projects stand below each other.
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: line),
+                const SizedBox(width: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 200),
+                  child: place,
+                ),
+              ],
+            ),
+    );
   }
 }
 
 class _Meta extends StatelessWidget {
-  const _Meta(this.icon, this.text, {this.color, this.iconColor, this.label});
+  const _Meta(
+    this.icon,
+    this.text, {
+    this.color,
+    this.iconColor,
+    this.label,
+    this.iconLast = false,
+  });
   final IconData icon;
   final String text;
   final Color? color;
   final Color? iconColor;
   final String? label;
+  final bool iconLast;
 
   @override
   Widget build(BuildContext context) {
     // Label colours can be too pale for text, so only the icon carries them.
     final c = context.ink;
     final semantic = color == c.danger || color == c.accent;
+    final symbol = Icon(icon, size: 13, color: iconColor ?? color ?? c.body);
     return Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: 4,
       children: [
-        Icon(icon, size: 13, color: iconColor ?? color ?? c.body),
-        const SizedBox(width: 4),
+        if (!iconLast) symbol,
         Flexible(
           child: Text(
             text,
@@ -357,6 +390,7 @@ class _Meta extends StatelessWidget {
             ),
           ),
         ),
+        if (iconLast) symbol,
       ],
     );
   }

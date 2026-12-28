@@ -187,6 +187,28 @@ abstract final class Corners {
   static const large = BorderRadius.all(Radius.circular(10));
 }
 
+/// Windows with room for the sidebar. There the app looks like one for a
+/// computer: plain headings, and dialogs instead of sheets.
+abstract final class Wide {
+  static const from = 720.0;
+
+  static bool of(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= from;
+
+  /// A phone on its side is wide too, but has no height to spare.
+  static bool hasDialogs(BuildContext context) =>
+      of(context) && MediaQuery.sizeOf(context).height >= 480;
+}
+
+/// Whether the system belongs to a computer, where a mouse is the rule and
+/// rows can be lower than a finger needs.
+bool hasMouse(BuildContext context) => switch (Theme.of(context).platform) {
+  TargetPlatform.macOS ||
+  TargetPlatform.windows ||
+  TargetPlatform.linux => true,
+  _ => false,
+};
+
 abstract final class Motion {
   static const curve = Curves.easeOutCubic;
 

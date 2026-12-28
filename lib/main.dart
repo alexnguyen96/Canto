@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'core/device.dart';
 import 'data/storage.dart';
 import 'services/services.dart';
 import 'ui/common/app_scope.dart';
@@ -87,7 +88,9 @@ class _CantoAppState extends State<CantoApp> {
               value: context.isDark
                   ? SystemUiOverlayStyle.light
                   : SystemUiOverlayStyle.dark,
-              child: LockGate(child: DismissKeyboard(child: child!)),
+              child: _BelowTitleBar(
+                child: LockGate(child: DismissKeyboard(child: child!)),
+              ),
             ),
           ),
           home: !store.isLoaded
@@ -99,6 +102,29 @@ class _CantoAppState extends State<CantoApp> {
       },
     ),
   );
+}
+
+/// On a Mac the content also fills the title bar, so its color goes up to the
+/// edge. Flutter does not know about the window's buttons there, so the pages
+/// are told like about the status bar of a phone.
+class _BelowTitleBar extends StatelessWidget {
+  const _BelowTitleBar({required this.child});
+  final Widget child;
+
+  static const _height = EdgeInsets.only(top: 28);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Device.isMac) return child;
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding + _height,
+        viewPadding: media.viewPadding + _height,
+      ),
+      child: child,
+    );
+  }
 }
 
 /// The app is already open elsewhere in this browser.

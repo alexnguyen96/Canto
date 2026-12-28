@@ -134,8 +134,10 @@ class Rings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    // On e-ink every mark should mean something.
-    painter: Paper.isOn ? null : _RingPainter(context.ink.line),
+    // On e-ink every mark should mean something, and a wide window is plain.
+    painter: Paper.isOn || Wide.of(context)
+        ? null
+        : _RingPainter(context.ink.line),
     child: child,
   );
 }

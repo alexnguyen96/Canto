@@ -15,6 +15,20 @@ import 'today_screen.dart' show DoneRow;
 
 enum _Scope { open, done, all }
 
+/// Opens the search. In a wide window that is always in the sidebar.
+class SearchButton extends StatelessWidget {
+  const SearchButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => Wide.of(context)
+      ? const SizedBox()
+      : QuietIcon(
+          LucideIcons.search,
+          label: 'Search',
+          onPressed: () => push(context, const SearchScreen()),
+        );
+}
+
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
   @override
@@ -67,7 +81,7 @@ class _SearchScreenState extends State<SearchScreen> {
         labels.isEmpty;
 
     return Screen(
-      title: const TwoTone('Find', 'anything'),
+      title: const TwoTone('Find', 'anything', plain: 'Search'),
       children: [
         TextField(
           controller: _text,

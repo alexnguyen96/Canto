@@ -16,10 +16,18 @@ import '../common/pickers.dart';
 import '../common/theme.dart';
 import 'project_screen.dart';
 
+typedef ProjectRow = ({Project project, int depth, bool isParent});
+
 /// Every project below its parent. A long press picks one up: up and down
 /// changes its place, to the side puts it in or takes it out of the one above.
 class ProjectSliver extends StatefulWidget {
-  const ProjectSliver({super.key});
+  const ProjectSliver({super.key, this.line = _line});
+
+  /// Draws one project. The depth is between two levels while it moves.
+  final Widget Function(ProjectRow row, double depth) line;
+
+  static Widget _line(ProjectRow row, double depth) =>
+      _ProjectLine(row, depth: depth);
 
   @override
   State<ProjectSliver> createState() => _ProjectSliverState();
@@ -202,7 +210,7 @@ class _ProjectSliverState extends State<ProjectSliver> {
             tween: Tween(end: (tree[i].depth + steps).clamp(0, 3).toDouble()),
             duration: Motion.of(context, Motion.press),
             curve: Motion.curve,
-            builder: (_, depth, _) => _ProjectLine(tree[i], depth: depth),
+            builder: (_, depth, _) => widget.line(tree[i], depth),
           ),
         ),
       ),
@@ -214,7 +222,7 @@ class _ProjectSliverState extends State<ProjectSliver> {
         final line = Builder(
           builder: (context) {
             _rows[p.id] = context;
-            return _ProjectLine(row, depth: row.depth.toDouble());
+            return widget.line(row, row.depth.toDouble());
           },
         );
         // Teams order their projects in folders, for everyone.
@@ -244,7 +252,7 @@ class _ProjectSliverState extends State<ProjectSliver> {
 
 class _ProjectLine extends StatelessWidget {
   const _ProjectLine(this.row, {required this.depth});
-  final ({Project project, int depth, bool isParent}) row;
+  final ProjectRow row;
   final double depth;
 
   @override

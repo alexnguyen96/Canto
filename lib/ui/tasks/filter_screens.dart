@@ -76,48 +76,48 @@ class FiltersScreen extends StatelessWidget {
               LucideIcons.ellipsis,
               label: '${l.name} actions',
               color: context.ink.body,
-              onPressed: () => _labelMenu(context, l),
+              onPressed: () => labelMenu(context, l),
             ),
           ),
       ],
     );
   }
+}
 
-  Future<void> _labelMenu(BuildContext context, Label l) {
-    final store = context.app.store;
-    return showActions(context, l.name, [
-      SheetAction('Rename', LucideIcons.pencil, () async {
-        final name = await askText(
-          context,
-          title: 'Rename',
-          second: 'label',
-          value: l.name,
-        );
-        if (name != null) {
-          store.updateLabel(l.id, {'name': name.replaceAll(' ', '_')});
-        }
-      }),
-      SheetAction('Colour', LucideIcons.palette, () async {
-        final c = await pickColor(context, l.color);
-        if (c != null) store.updateLabel(l.id, {'color': c});
-      }),
-      SheetAction(
-        l.isFavorite ? 'Remove from favourites' : 'Add to favourites',
-        LucideIcons.star,
-        () => store.updateLabel(l.id, {'is_favorite': !l.isFavorite}),
-      ),
-      SheetAction('Delete', LucideIcons.trash2, () async {
-        if (await confirm(
-          context,
-          title: 'Delete ${l.name}?',
-          body: 'It is removed from every task. The tasks stay.',
-          action: 'Delete label',
-        )) {
-          store.deleteLabel(l.id);
-        }
-      }, danger: true),
-    ]);
-  }
+Future<void> labelMenu(BuildContext context, Label l) {
+  final store = context.app.store;
+  return showActions(context, l.name, [
+    SheetAction('Rename', LucideIcons.pencil, () async {
+      final name = await askText(
+        context,
+        title: 'Rename',
+        second: 'label',
+        value: l.name,
+      );
+      if (name != null) {
+        store.updateLabel(l.id, {'name': name.replaceAll(' ', '_')});
+      }
+    }),
+    SheetAction('Colour', LucideIcons.palette, () async {
+      final c = await pickColor(context, l.color);
+      if (c != null) store.updateLabel(l.id, {'color': c});
+    }),
+    SheetAction(
+      l.isFavorite ? 'Remove from favourites' : 'Add to favourites',
+      LucideIcons.star,
+      () => store.updateLabel(l.id, {'is_favorite': !l.isFavorite}),
+    ),
+    SheetAction('Delete', LucideIcons.trash2, () async {
+      if (await confirm(
+        context,
+        title: 'Delete ${l.name}?',
+        body: 'It is removed from every task. The tasks stay.',
+        action: 'Delete label',
+      )) {
+        store.deleteLabel(l.id);
+      }
+    }, danger: true),
+  ]);
 }
 
 Future<void> filterMenu(BuildContext context, SavedFilter f) {
@@ -152,7 +152,7 @@ class LabelScreen extends StatelessWidget {
     final tasks = store.tasks.where((t) => t.labels.contains(name)).toList();
     return _ResultScreen(
       view: 'label:$name',
-      title: TwoTone('@$name', 'tasks'),
+      title: TwoTone('@$name', 'tasks', plain: name),
       groups: [(title: '', id: null, tasks: tasks)],
       emptyText: 'No open task has this label.',
       onAdd: () => showQuickAdd(context, label: name),

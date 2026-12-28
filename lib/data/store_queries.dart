@@ -312,6 +312,27 @@ extension StoreQueries on AppStore {
       })[resolve(projectId)] ??
       0;
 
+  /// How many open tasks a filter finds, 0 for one that cannot be read.
+  int matchCount(String query) =>
+      _memo('matchCounts', () => <String, int>{})[query] ??= () {
+        try {
+          return {for (final g in runFilter(query)) ...g.tasks.map((t) => t.id)}
+              .length;
+        } on FormatException {
+          return 0;
+        }
+      }();
+
+  int labelCount(String name) =>
+      _memo('labelCounts', () {
+        final out = <String, int>{};
+        for (final l in tasks.expand((t) => t.labels)) {
+          out[l] = (out[l] ?? 0) + 1;
+        }
+        return out;
+      })[name] ??
+      0;
+
   Map<DateTime, List<Task>> get tasksByDay => _memo('byDay', () {
     final out = <DateTime, List<Task>>{};
     for (final t in tasks) {

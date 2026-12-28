@@ -8,13 +8,13 @@ import '../common/format.dart';
 import '../focus/habits_screen.dart';
 import 'history_screen.dart';
 import '../common/kit.dart';
-import '../common/pickers.dart';
 import '../focus/planning_screens.dart';
 import '../focus/timeline_screen.dart';
 import 'project_list.dart';
 import 'project_screen.dart';
 import '../focus/reports_screen.dart';
 import 'search_screen.dart';
+import '../places.dart';
 import '../settings/settings_screen.dart';
 import '../common/theme.dart';
 
@@ -24,47 +24,15 @@ class BrowseScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.store;
-    final favorites = <(String, IconData, Color, int, Widget)>[
-      for (final p in store.projects)
-        if (p.isFavorite && !p.isInbox)
-          (
-            p.name,
-            LucideIcons.hash,
-            projectColor(p),
-            store.openCount(p.id),
-            ProjectScreen(p.id),
-          ),
-      for (final f in store.filters)
-        if (f.isFavorite)
-          (
-            f.name,
-            LucideIcons.funnel,
-            namedColor(f.color),
-            0,
-            FilterScreen(f.id),
-          ),
-      for (final l in store.labels)
-        if (l.isFavorite)
-          (
-            l.name,
-            LucideIcons.tag,
-            namedColor(l.color),
-            0,
-            LabelScreen(l.name),
-          ),
-    ];
+    final favorites = Places.favorites(store);
     return Screen(
-      title: const TwoTone('Browse', 'everything'),
+      title: const TwoTone('Browse', 'everything', plain: 'Browse'),
       subtitle: store.isSignedIn
           ? store.user['full_name'] as String?
           : store.planName,
       onRefresh: store.isSignedIn ? store.sync : null,
       actions: [
-        QuietIcon(
-          LucideIcons.search,
-          label: 'Search',
-          onPressed: () => push(context, const SearchScreen()),
-        ),
+        const SearchButton(),
         QuietIcon(
           LucideIcons.settings,
           label: 'Settings',
@@ -103,13 +71,13 @@ class BrowseScreen extends StatelessWidget {
           ),
         if (favorites.isNotEmpty) ...[
           const Heading('Your', 'favourites'),
-          for (final (name, icon, color, count, page) in favorites)
+          for (final f in favorites)
             Line(
-              title: name,
-              icon: icon,
-              iconColor: color,
-              trailing: CountText(count),
-              onTap: () => push(context, page),
+              title: f.name,
+              icon: f.icon,
+              iconColor: f.color,
+              trailing: CountText(f.count),
+              onTap: () => push(context, Places.page(f.id)),
             ),
         ],
         Heading(

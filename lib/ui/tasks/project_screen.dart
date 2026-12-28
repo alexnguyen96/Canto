@@ -50,7 +50,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
     }
     final options = store.viewOptions(project.id);
     final title = project.isInbox
-        ? const TwoTone('Inbox', 'details')
+        ? const TwoTone('Inbox', 'details', plain: 'Inbox')
         : TwoTone.auto(project.name);
     final actions = [
       if (project.isShared || project.isLocalOnly)
@@ -79,16 +79,20 @@ class _ProjectScreenState extends State<ProjectScreen> {
     ];
 
     if (options.layout != 'list') {
+      final canPop = ModalRoute.canPopOf(context) ?? false;
       return Scaffold(
         appBar: AppBar(
           toolbarHeight: 52,
-          titleSpacing: 0,
-          leading: QuietIcon(
-            LucideIcons.chevronLeft,
-            label: 'Back',
-            size: 24,
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
+          titleSpacing: canPop ? 0 : Screen.side,
+          automaticallyImplyLeading: false,
+          leading: canPop
+              ? QuietIcon(
+                  LucideIcons.chevronLeft,
+                  label: 'Back',
+                  size: 24,
+                  onPressed: () => Navigator.of(context).maybePop(),
+                )
+              : null,
           title: DefaultTextStyle.merge(
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -261,7 +265,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
                       Expanded(
                         child: TwoTone.auto(
                           s.name,
-                          style: context.type.headlineMedium,
+                          style: headingStyle(context),
                         ),
                       ),
                       Icon(
@@ -373,7 +377,13 @@ Future<void> sectionMenu(BuildContext context, Section s) {
   ]);
 }
 
-Future<void> projectMenu(BuildContext context, Project p) {
+/// [fromPage] is false where the project's own page is not what closes when it
+/// is gone.
+Future<void> projectMenu(
+  BuildContext context,
+  Project p, {
+  bool fromPage = true,
+}) {
   final store = context.app.store;
   final messenger = ScaffoldMessenger.of(context);
   return showActions(context, p.name, [
@@ -434,7 +444,7 @@ Future<void> projectMenu(BuildContext context, Project p) {
     }),
     if (!p.isInbox) ...[
       SheetAction('Archive', LucideIcons.archive, () {
-        Navigator.of(context).maybePop();
+        if (fromPage) Navigator.of(context).maybePop();
         store.archiveProject(p.id);
       }),
       SheetAction('Delete', LucideIcons.trash2, () async {
@@ -448,7 +458,7 @@ Future<void> projectMenu(BuildContext context, Project p) {
           action: 'Delete project',
         );
         if (!ok) return;
-        await navigator.maybePop();
+        if (fromPage) await navigator.maybePop();
         store.deleteProject(p.id);
       }, danger: true),
     ],

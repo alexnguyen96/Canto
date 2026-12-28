@@ -358,6 +358,7 @@ class AgendaState extends State<Agenda> {
           child: Heading(
             'Over',
             'due',
+            plain: 'Overdue',
             count: overdue.length,
             trailing: PlusAction(
               'Reschedule',

@@ -48,18 +48,14 @@ class _TodayScreenState extends State<TodayScreen> {
     return ListenableBuilder(
       listenable: _selection,
       builder: (context, _) => Screen(
-        title: TwoTone('Today’s', 'work'),
+        title: const TwoTone('Today’s', 'work', plain: 'Today'),
         subtitle:
             '${weekdayNames[today.weekday - 1]} ${shortDate(today)}'
             '${tasks.isEmpty ? '' : ', ${plural(tasks.length, 'task')}'}'
             '${minutes == 0 ? '' : ', ${duration(minutes)} planned'}',
         onRefresh: store.isSignedIn ? store.sync : null,
         actions: [
-          QuietIcon(
-            LucideIcons.search,
-            label: 'Search',
-            onPressed: () => push(context, const SearchScreen()),
-          ),
+          const SearchButton(),
           SelectButton(_selection, enabled: !empty),
         ],
         bottom: SelectionBar(
@@ -114,6 +110,7 @@ class _TodayScreenState extends State<TodayScreen> {
                       child: Heading(
                         'Over',
                         'due',
+                        plain: 'Overdue',
                         trailing: PlusAction(
                           'Reschedule',
                           icon: LucideIcons.calendarClock,
@@ -127,9 +124,15 @@ class _TodayScreenState extends State<TodayScreen> {
                   tasks: tasks,
                   header: overdue.isEmpty || tasks.isEmpty
                       ? const SizedBox(height: 8)
-                      : const Padding(
-                          padding: EdgeInsets.only(left: 12),
-                          child: Heading('For', 'today'),
+                      : Padding(
+                          padding: const EdgeInsets.only(left: 12),
+                          child: Heading(
+                            'For',
+                            'today',
+                            plain:
+                                '${shortDate(today)} · Today · '
+                                '${weekdayNames[today.weekday - 1]}',
+                          ),
                         ),
                 ),
               ],
@@ -243,6 +246,13 @@ class _DayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final focus = context.app.focus;
+    if (Wide.of(context)) {
+      return ListenableBuilder(
+        listenable: focus,
+        builder: (context, _) =>
+            Wrap(spacing: 18, runSpacing: 6, children: _facts(context)),
+      );
+    }
     return LineCard(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
       child: Row(
@@ -252,16 +262,8 @@ class _DayCard extends StatelessWidget {
               listenable: focus,
               builder: (context, _) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _Fact(LucideIcons.check, '$done of $goal done'),
-                  const Gap(6),
-                  _Fact(LucideIcons.circle, '$left to go'),
-                  const Gap(6),
-                  _Fact(
-                    LucideIcons.timer,
-                    '${duration(focus.secondsOn(context.store.today) ~/ 60)} focused',
-                  ),
-                ],
+                spacing: 6,
+                children: _facts(context),
               ),
             ),
           ),
@@ -269,6 +271,15 @@ class _DayCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  List<Widget> _facts(BuildContext context) {
+    final focused = context.app.focus.secondsOn(context.store.today) ~/ 60;
+    return [
+      _Fact(LucideIcons.check, '$done of $goal done'),
+      _Fact(LucideIcons.circle, '$left to go'),
+      _Fact(LucideIcons.timer, '${duration(focused)} focused'),
+    ];
   }
 }
 
@@ -278,6 +289,7 @@ class _Fact extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
     children: [
       Icon(icon, size: 15, color: context.ink.accent),
       const SizedBox(width: 9),

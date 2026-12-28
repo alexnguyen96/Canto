@@ -574,6 +574,10 @@ class _QuickAddState extends State<QuickAdd> {
       ..colorOf = _colorOf;
     final suggestions = _text.suggestions(store, _result, _projectId);
     final project = store.project(_projectId ?? store.inboxId);
+    // Typed goes before picked.
+    final shown = _result.newProject != null
+        ? null
+        : store.project(_result.projectId) ?? project;
     final section = store.sectionsById[_sectionId];
     final parent = widget.parentId == null
         ? null
@@ -710,20 +714,17 @@ class _QuickAddState extends State<QuickAdd> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              project?.isInbox == true
+                              shown?.isInbox == true
                                   ? LucideIcons.inbox
                                   : LucideIcons.hash,
                               size: 15,
-                              color: projectColor(project),
+                              color: projectColor(shown),
                             ),
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
                                 [
-                                  _result.newProject ??
-                                      store.project(_result.projectId)?.name ??
-                                      project?.name ??
-                                      'Inbox',
+                                  _result.newProject ?? shown?.name ?? 'Inbox',
                                   _result.newSection ??
                                       store
                                           .sectionsById[_result.sectionId]

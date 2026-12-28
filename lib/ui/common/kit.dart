@@ -16,30 +16,45 @@ import 'app_scope.dart';
 
 /// "Schedule Work": the first half in ink, the second in light grey.
 class TwoTone extends StatelessWidget {
-  const TwoTone(this.first, this.second, {super.key, this.style, this.align});
+  const TwoTone(
+    this.first,
+    this.second, {
+    super.key,
+    this.style,
+    this.align,
+    this.plain,
+  });
   final String first;
   final String second;
+
+  /// What a wide window says instead, where headings have one tone.
+  final String? plain;
   final TextStyle? style;
   final TextAlign? align;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text.rich(
-      TextSpan(
-        text: first,
-        children: [
-          if (second.isNotEmpty)
-            TextSpan(
-              text: ' $second',
-              style: TextStyle(color: context.ink.faint),
-            ),
-        ],
+  Widget build(BuildContext context) {
+    final wide = Wide.of(context);
+    return Semantics(
+      header: true,
+      child: Text.rich(
+        TextSpan(
+          text: wide ? plain ?? first : first,
+          children: [
+            if (second.isNotEmpty && (!wide || plain == null))
+              TextSpan(
+                text: ' $second',
+                style: wide ? null : TextStyle(color: context.ink.faint),
+              ),
+          ],
+        ),
+        textAlign: align,
+        style:
+            style ??
+            (wide ? context.type.headlineMedium : context.type.headlineLarge),
       ),
-      textAlign: align,
-      style: style ?? context.type.headlineLarge,
-    ),
-  );
+    );
+  }
 
   /// Splits any name so its last word is the light half.
   factory TwoTone.auto(String text, {Key? key, TextStyle? style}) {
@@ -846,6 +861,7 @@ class Screen extends StatelessWidget {
   Widget build(BuildContext context) {
     // Asks this page's own route, so a page opened on top does not count.
     final canPop = ModalRoute.canPopOf(context) ?? false;
+    final wide = Wide.of(context);
     final content = SliverMainAxisGroup(
       slivers: [
         SliverToBoxAdapter(
@@ -906,7 +922,8 @@ class Screen extends StatelessWidget {
     return Scaffold(
       floatingActionButton: floating,
       bottomNavigationBar: bottom,
-      appBar: canPop || actions.isNotEmpty || button
+      // In a wide window every heading stands at the same height.
+      appBar: canPop || actions.isNotEmpty || button || wide
           ? AppBar(
               toolbarHeight: 52,
               automaticallyImplyLeading: false,
@@ -945,57 +962,141 @@ class Heading extends StatelessWidget {
     super.key,
     this.trailing,
     this.count,
+    this.plain,
   });
   final String first;
   final String second;
+
+  /// See [TwoTone.plain].
+  final String? plain;
   final Widget? trailing;
   final int? count;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 24, bottom: 6),
-    child: ConstrainedBox(
+  Widget build(BuildContext context) {
+    final wide = Wide.of(context);
+    return Container(
+      margin: EdgeInsets.only(top: wide ? 14 : 24, bottom: wide ? 0 : 6),
       constraints: const BoxConstraints(minHeight: 44),
+      decoration: wide
+          ? BoxDecoration(
+              border: Border(bottom: BorderSide(color: context.ink.line)),
+            )
+          : null,
       child: Row(
         children: [
           Expanded(
-            child: TwoTone(first, second, style: context.type.headlineMedium),
+            child: TwoTone(
+              first,
+              second,
+              plain: plain,
+              style: headingStyle(context),
+            ),
           ),
           if (count != null) CountText(count!),
           ?trailing,
         ],
       ),
-    ),
-  );
+    );
+  }
 }
+
+/// The name of a part of a page. A wide window is quieter.
+TextStyle headingStyle(BuildContext context) => Wide.of(context)
+    ? context.type.titleMedium!.copyWith(fontWeight: FontWeight.w700)
+    : context.type.headlineMedium!;
 
 // ------------------------------------------------------------ sheets, toasts
 
 /// Opens a bottom sheet that grows with its content and avoids the keyboard.
+/// In a wide window it is a dialog.
 Future<T?> showSheet<T>(
   BuildContext context,
   WidgetBuilder builder, {
   bool tall = false,
-}) => showModalBottomSheet<T>(
-  context: context,
-  // Above the tab bar, wherever the sheet was opened from.
-  useRootNavigator: true,
-  isScrollControlled: true,
-  useSafeArea: true,
-  sheetAnimationStyle: AnimationStyle(
-    duration: Motion.of(context, Motion.move),
-    reverseDuration: Motion.of(context, Motion.state),
-  ),
-  builder: (context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * (tall ? .94 : .86),
-      ),
-      child: Builder(builder: builder),
+}) {
+  if (Wide.hasDialogs(context)) return _showDialog(context, builder, tall);
+  return showModalBottomSheet<T>(
+    context: context,
+    // Above the tab bar, wherever the sheet was opened from.
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    sheetAnimationStyle: AnimationStyle(
+      duration: Motion.of(context, Motion.move),
+      reverseDuration: Motion.of(context, Motion.state),
     ),
-  ),
-);
+    builder: (context) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * (tall ? .94 : .86),
+        ),
+        child: Builder(builder: builder),
+      ),
+    ),
+  );
+}
+
+/// Its upper edge stays where it is while the content grows. Escape and a
+/// click beside it close it.
+Future<T?> _showDialog<T>(
+  BuildContext context,
+  WidgetBuilder builder,
+  bool tall,
+) {
+  final theme = Theme.of(context);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: theme.bottomSheetTheme.modalBarrierColor!,
+    transitionDuration: Motion.of(context, Motion.state),
+    transitionBuilder: (_, animation, _, child) {
+      final shown = CurvedAnimation(parent: animation, curve: Motion.curve);
+      return FadeTransition(
+        opacity: shown,
+        child: ScaleTransition(
+          scale: Tween(begin: .98, end: 1.0).animate(shown),
+          child: child,
+        ),
+      );
+    },
+    pageBuilder: (context, _, _) {
+      final edge = MediaQuery.paddingOf(context);
+      final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      final height = MediaQuery.sizeOf(context).height - keyboard;
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          max(24 + edge.top, height * (tall ? .07 : .14)),
+          24,
+          max(24, edge.bottom) + keyboard,
+        ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: theme.bottomSheetTheme.constraints!,
+            // Nothing of the window's edge reaches into it.
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              removeLeft: true,
+              removeRight: true,
+              child: Material(
+                color: theme.dialogTheme.backgroundColor,
+                shape: theme.dialogTheme.shape,
+                clipBehavior: Clip.antiAlias,
+                child: Builder(builder: builder),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
 
 /// Title, scrolling content and an optional pinned footer.
 class SheetBody extends StatelessWidget {
@@ -1028,7 +1129,9 @@ class SheetBody extends StatelessWidget {
                 child: TwoTone(
                   title,
                   second,
-                  style: context.type.headlineMedium,
+                  style: Wide.of(context)
+                      ? context.type.titleLarge
+                      : context.type.headlineMedium,
                 ),
               ),
               ?trailing,
@@ -1218,6 +1321,7 @@ void toastOn(
           : _NamedMessage(message, name, detail),
       duration: const Duration(seconds: 5),
       persist: false,
+      width: Wide.of(messenger.context) ? 480 : null,
       action: action == null
           ? null
           : SnackBarAction(label: action, onPressed: onAction ?? () {}),
@@ -1316,15 +1420,12 @@ class Sideways extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => switch (Theme.of(context).platform) {
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.linux => Listener(
-      onPointerSignal: _wheel,
-      child: Scrollbar(controller: controller, child: child),
-    ),
-    _ => child,
-  };
+  Widget build(BuildContext context) => !hasMouse(context)
+      ? child
+      : Listener(
+          onPointerSignal: _wheel,
+          child: Scrollbar(controller: controller, child: child),
+        );
 }
 
 /// Removes focus when the user taps unused space.

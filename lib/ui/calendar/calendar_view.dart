@@ -224,7 +224,7 @@ class _CalendarViewState extends State<CalendarView> {
                         child: TwoTone(
                           monthNames[_day.month - 1],
                           '${_day.year}',
-                          style: widget.showHeader
+                          style: widget.showHeader && !Wide.of(context)
                               ? context.type.headlineLarge
                               : context.type.headlineMedium,
                         ),

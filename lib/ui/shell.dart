@@ -19,11 +19,11 @@ import 'tasks/quick_add.dart';
 import 'tasks/task_actions.dart';
 import 'common/theme.dart';
 import 'tasks/today_screen.dart';
-import 'settings/settings_screen.dart';
-import 'tasks/search_screen.dart';
+import 'places.dart';
+import 'sidebar.dart';
 
-/// Four tabs around one capture button, or beside it where there is room. Each
-/// tab keeps its own history.
+/// Four tabs around one capture button. Where there is room, the [Sidebar] with
+/// the projects stands beside them instead. Each tab keeps its own history.
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -32,7 +32,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _tab = 0;
-  final _keys = List.generate(4, (_) => GlobalKey<NavigatorState>());
+  final _keys = List.generate(5, (_) => GlobalKey<NavigatorState>());
   final _visited = {0};
   late final ValueNotifier<String?> _opened;
 
@@ -42,8 +42,9 @@ class _ShellState extends State<Shell> {
   bool _typing = false;
   Timer? _sheetGone;
 
-  /// From this width on, the tabs stand at the side.
-  static const _wide = 720.0;
+  /// The tab for what the sidebar opens besides the others: [_place].
+  static const _side = 4;
+  String _place = Places.search;
 
   static const _tabs = [
     ('Today', LucideIcons.calendarCheck),
@@ -130,7 +131,22 @@ class _ShellState extends State<Shell> {
     });
   }
 
-  /// Todoist's own keys where they exist: Q adds a task and / searches.
+  /// Opens what the sidebar names.
+  void _open(String place) {
+    if (_tab == _side && Places.same(context.app.store, _place, place)) {
+      return _select(_side);
+    }
+    setState(() {
+      _tab = _side;
+      _visited.add(_side);
+      _place = place;
+      // A page of its own, not one above the last.
+      _keys[_side] = GlobalKey();
+    });
+  }
+
+  /// Todoist's own keys where they exist: Q adds a task, / searches and M
+  /// folds the sidebar.
   bool _key(KeyEvent event) {
     if (event is! KeyDownEvent ||
         context.app.lock.isLocked ||
@@ -148,13 +164,11 @@ class _ShellState extends State<Shell> {
     final VoidCallback? run = switch (event.logicalKey) {
       LogicalKeyboardKey.keyQ when !command => _add,
       LogicalKeyboardKey.keyN when command => _add,
-      LogicalKeyboardKey.slash when !command => () => _show(
-        const SearchScreen(),
-      ),
-      LogicalKeyboardKey.keyF when command => () => _show(const SearchScreen()),
-      LogicalKeyboardKey.comma when command => () => _show(
-        const SettingsScreen(),
-      ),
+      LogicalKeyboardKey.slash when !command => () => _show(Places.search),
+      LogicalKeyboardKey.keyF when command => () => _show(Places.search),
+      LogicalKeyboardKey.comma when command => () => _show(Places.settings),
+      LogicalKeyboardKey.keyM when !command && Wide.of(context) =>
+        () => Sidebar.toggle(context.app.store),
       LogicalKeyboardKey.digit1 when command => () => _select(0),
       LogicalKeyboardKey.digit2 when command => () => _select(1),
       LogicalKeyboardKey.digit3 when command => () => _select(2),
@@ -165,9 +179,11 @@ class _ShellState extends State<Shell> {
     return run != null;
   }
 
-  void _show(Widget page) => _keys[_tab].currentState?.push(
-    MaterialPageRoute<void>(builder: (_) => page),
-  );
+  void _show(String place) => Wide.of(context)
+      ? _open(place)
+      : _keys[_tab].currentState?.push(
+          MaterialPageRoute<void>(builder: (_) => Places.page(place)),
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -186,7 +202,13 @@ class _ShellState extends State<Shell> {
 
   Widget _pages(BuildContext context) {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final wide = MediaQuery.sizeOf(context).width >= _wide;
+    final wide = Wide.of(context);
+    if (_tab == _side && !Places.exists(context.store, _place)) {
+      // Deleted here or on another device.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tab == _side) _select(0);
+      });
+    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
@@ -195,7 +217,15 @@ class _ShellState extends State<Shell> {
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         body: _beside(
-          wide ? _rail(context) : null,
+          !wide
+              ? null
+              : Sidebar(
+                  tab: _tab == _side ? null : _tab,
+                  place: _place,
+                  onTab: _select,
+                  onPlace: _open,
+                  onAdd: _add,
+                ),
           Column(
             children: [
               const SyncBanner(),
@@ -209,7 +239,7 @@ class _ShellState extends State<Shell> {
                     child: IndexedStack(
                       index: _tab,
                       children: [
-                        for (var i = 0; i < 4; i++)
+                        for (var i = 0; i < _keys.length; i++)
                           !_visited.contains(i)
                               ? const SizedBox()
                               : TickerMode(
@@ -222,6 +252,7 @@ class _ShellState extends State<Shell> {
                                             0 => const TodayScreen(),
                                             1 => const CalendarScreen(),
                                             2 => const FocusScreen(),
+                                            _side => Places.page(_place),
                                             _ => const BrowseScreen(),
                                           },
                                         ),
@@ -243,73 +274,31 @@ class _ShellState extends State<Shell> {
 
   /// The same tree with and without [rail], so turning a tablet keeps the
   /// open pages.
-  static Widget _beside(Widget? rail, Widget body) => Row(
-    children: [
-      SizedBox(width: rail == null ? 0 : 208, child: rail),
-      Expanded(child: body),
-    ],
-  );
-
-  Widget _rail(BuildContext context) {
-    final c = context.ink;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(right: BorderSide(color: c.line)),
-      ),
-      child: SafeArea(
-        right: false,
-        child: ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            BlockButton('Add task', icon: LucideIcons.plus, onPressed: _add),
-            const Gap(16),
-            for (final (i, (label, icon)) in _tabs.indexed)
-              Semantics(
-                button: true,
-                selected: i == _tab,
-                child: InkWell(
-                  borderRadius: Corners.small,
-                  onTap: () => _select(i),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 46),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        left: BorderSide(
-                          color: i == _tab ? c.ink : Colors.transparent,
-                          width: 2.5,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(icon, size: 20, color: i == _tab ? c.ink : c.body),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            label,
-                            style: context.type.titleSmall?.copyWith(
-                              color: i == _tab ? c.ink : c.body,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-          ],
+  static Widget _beside(Widget? side, Widget body) => Builder(
+    builder: (context) => Row(
+      children: [
+        SizedBox(
+          width: side == null ? 0 : Sidebar.widthOf(context),
+          child: side,
         ),
-      ),
-    );
-  }
+        Expanded(
+          // On a phone on its side, the sidebar already covers the notch.
+          child: MediaQuery.removePadding(
+            context: context,
+            removeLeft: side != null,
+            child: body,
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _bar(BuildContext context) {
     final c = context.ink;
     Widget item(int i) {
       final (label, icon) = _tabs[i];
-      final active = i == _tab;
+      // What the sidebar opened while the window was wide belongs to Browse.
+      final active = i == min(_tab, 3);
       return Expanded(
         child: Semantics(
           button: true,
@@ -391,11 +380,18 @@ class _ShellState extends State<Shell> {
     );
   }
 
-  void _add() => showQuickAdd(
-    context,
-    // On Today a new task is for today unless the text says otherwise.
-    day: _tab == 0 ? context.app.store.today : null,
-  );
+  void _add() {
+    final place = _tab == _side ? _place : null;
+    unawaited(
+      showQuickAdd(
+        context,
+        // On Today a new task is for today unless the text says otherwise.
+        day: _tab == 0 ? context.app.store.today : null,
+        projectId: Places.idOf('project', place),
+        label: Places.idOf('label', place),
+      ),
+    );
+  }
 }
 
 /// The tab bar and the line above it. The line rises over the add button in
