@@ -2,8 +2,9 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
-  /// 2 for the second click of a double click.
-  private var clicks = 0
+  /// How many clicks of the present series main.dart had no use for. The first
+  /// click may have moved a button away from under the second one.
+  private var freeClicks = 0
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -26,7 +27,10 @@ class MainFlutterWindow: NSWindow {
       name: "canto/window", binaryMessenger: flutterViewController.engine.binaryMessenger
     ).setMethodCallHandler { [weak self] call, result in
       guard call.method == "barClicked" else { return result(FlutterMethodNotImplemented) }
-      if self?.clicks == 2 { self?.titleBarDoubleClicked() }
+      if let window = self {
+        window.freeClicks += 1
+        if window.freeClicks == 2 { window.titleBarDoubleClicked() }
+      }
       result(nil)
     }
 
@@ -37,8 +41,8 @@ class MainFlutterWindow: NSWindow {
   /// does not notice a double click on it by itself.
   override func sendEvent(_ event: NSEvent) {
     if event.type == .leftMouseDown || event.type == .leftMouseUp {
-      clicks = event.clickCount
-      if clicks == 2 && isOnTitleBar(event.locationInWindow) {
+      if event.type == .leftMouseDown && event.clickCount == 1 { freeClicks = 0 }
+      if event.clickCount == 2 && isOnTitleBar(event.locationInWindow) {
         if event.type == .leftMouseUp { titleBarDoubleClicked() }
         return
       }
