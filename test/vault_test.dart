@@ -60,6 +60,31 @@ void main() {
     }
   });
 
+  // Made by released versions. These must work in every version to come.
+  for (final (version, code, sealed) in [
+    (
+      '1.0.21',
+      '0M81-P9HH-7H3N-4QB8-EDZ8-K54Z-NATW-1JYP-R62F',
+      '🔒AcEVrAOcCvCfrf3XPPj-rAtdiZiN1zFByOEquK4k5x5KTt4a0d3FvgZyqDokSG9G09pJI2Z8Y8pECdVtYd4m63U',
+    ),
+    (
+      '1.1.1',
+      'A1JV-PH0X-6T8M-RF16-RY7B-Y61C-D9CZ-GVM6-53MB',
+      '🔒AesmZWhb0kDrIcMFthGqSC0KifmwERVFnSM4RCndJ1YKrLfl50dZXvs-YNh1W4ezzs_J46lEyGmB3zldkHq5mAg',
+    ),
+  ]) {
+    test('a key from version $version still opens its text', () {
+      final old = Vault.fromCode(code);
+      expect(old.code, code);
+      expect(old.open(sealed, 'items.content'), 'Buy milk');
+      final again = Vault.fromCode(old.code.toLowerCase());
+      expect(
+        again.open(old.seal('Tea', 'items.content'), 'items.content'),
+        'Tea',
+      );
+    });
+  }
+
   test('a mistyped recovery code is refused', () {
     final code = vault.code;
     final wrong = code.replaceRange(0, 1, code[0] == '7' ? '8' : '7');

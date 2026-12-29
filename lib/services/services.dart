@@ -109,8 +109,8 @@ class Services {
     secrets.reopen();
     try {
       // First, because without the key nothing may be sent.
-      final code = await secrets.read(Secret.vault);
-      if (code != null) store.vault = Vault.fromCode(code);
+      final key = await _savedKey();
+      if (key != null) store.vault = key;
       _hasKey = true;
       if (store.isSignedIn && store.api == null) {
         final saved = await secrets.read(Secret.todoist);
@@ -124,6 +124,19 @@ class Services {
     // Integrations must never keep the task list from opening.
     unawaited(_startIntegrations());
     return true;
+  }
+
+  /// Null as well when what is saved is no key. That must not keep the rest of
+  /// the app from starting.
+  Future<Vault?> _savedKey() async {
+    final code = await secrets.read(Secret.vault);
+    if (code == null) return null;
+    try {
+      return Vault.fromCode(code);
+    } on FormatException catch (e) {
+      debugPrint('Key: $e');
+      return null;
+    }
   }
 
   void _resume(String? saved) {
@@ -275,9 +288,7 @@ class Services {
   Future<Vault> createVault() async {
     await _needSecrets();
     // One that was not read yet must not be replaced.
-    if (await secrets.read(Secret.vault) case final code?) {
-      return store.vault = Vault.fromCode(code);
-    }
+    if (await _savedKey() case final key?) return store.vault = key;
     final vault = Vault.create();
     await secrets.write(Secret.vault, vault.code);
     store.vault = vault;

@@ -16,9 +16,9 @@ import 'package:cryptography/dart.dart';
 /// locked text to another field. Lengths are padded to whole blocks, which
 /// leaves a service with only a rough idea of how long a text is.
 class Vault {
-  Vault._(this._secret)
-    : _key = SecretKeyData(_derive(_secret, 'text')),
-      _id = Uint8List.fromList(_derive(_secret, 'id').sublist(0, 4));
+  Vault._(this._secret, [this._family = 'canto vault'])
+    : _key = SecretKeyData(_derive(_family, _secret, 'text')),
+      _id = Uint8List.fromList(_derive(_family, _secret, 'id').sublist(0, 4));
 
   factory Vault.create() {
     final random = Random.secure();
@@ -64,13 +64,19 @@ class Vault {
         bytes.add(bits >> count & 0xff);
       }
     }
-    final vault = Vault._(Uint8List.fromList(bytes));
-    if (vault.code.replaceAll('-', '') !=
-        digits.map((d) => _alphabet[d]).join()) {
-      throw const FormatException('This recovery code has a typing mistake');
+    final typed = digits.map((d) => _alphabet[d]).join();
+    for (final family in _families) {
+      final vault = Vault._(Uint8List.fromList(bytes), family);
+      // The checksum at the end only fits the right one.
+      if (vault.code.replaceAll('-', '') == typed) return vault;
     }
-    return vault;
+    throw const FormatException('This recovery code has a typing mistake');
   }
+
+  /// Part of every key: `cadence vault` up to version 1.0.21 and `canto vault`
+  /// since. Never change or remove one. Recovery codes would be refused, and
+  /// what is locked with them could not be read again.
+  static const _families = ['canto vault', 'cadence vault'];
 
   static const mark = '🔒';
   static const _version = 1;
@@ -85,16 +91,15 @@ class Vault {
   static final _shape = RegExp('^$mark([A-Za-z0-9_-]{66,})\$');
 
   final Uint8List _secret;
+  final String _family;
   final SecretKeyData _key;
   final Uint8List _id;
 
   /// HKDF-SHA256 with one block of output.
-  static List<int> _derive(List<int> secret, String purpose) {
+  static List<int> _derive(String family, List<int> secret, String purpose) {
     final prk = hash.Hmac(
       hash.sha256,
-      // Part of every key ever made. With anything else here, recovery codes
-      // would be refused and locked tasks could not be read again.
-      utf8.encode('canto vault'),
+      utf8.encode(family),
     ).convert(secret).bytes;
     return hash.Hmac(
       hash.sha256,
@@ -121,7 +126,7 @@ class Vault {
     }
 
     write(_secret, 32);
-    write(_derive(_secret, 'check'), 4);
+    write(_derive(_family, _secret, 'check'), 4);
     final text = out.toString();
     return [for (var i = 0; i < text.length; i += 4) text.substring(i, i + 4)]
         .join('-');

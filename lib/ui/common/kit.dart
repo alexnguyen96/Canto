@@ -1331,7 +1331,8 @@ Future<bool> confirm(
     ) ??
     false;
 
-/// Asks for one line of text. Returns null when dismissed.
+/// Asks for one line of text. Returns null when dismissed. While [check] says
+/// what is wrong, that stands below the field and the sheet stays open.
 Future<String?> askText(
   BuildContext context, {
   required String title,
@@ -1343,15 +1344,26 @@ Future<String?> askText(
   bool obscure = false,
   bool allowEmpty = false,
   int maxLines = 1,
+  String? Function(String text)? check,
 }) {
   final controller = TextEditingController(text: value);
+  final refused = ValueNotifier<({String text, String why})?>(null);
   return showSheet<String>(
     context,
     (sheet) => ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([controller, refused]),
       builder: (context, _) {
         final ready = allowEmpty || controller.text.trim().isNotEmpty;
-        void submit() => Navigator.of(sheet).pop(controller.text.trim());
+        void submit() {
+          final text = controller.text.trim();
+          final why = check?.call(text);
+          if (why == null) return Navigator.of(sheet).pop(text);
+          refused.value = (text: text, why: why);
+        }
+
+        final problem = refused.value?.text == controller.text.trim()
+            ? refused.value?.why
+            : null;
         return SheetBody(
           title: title,
           second: second,
@@ -1367,7 +1379,7 @@ Future<String?> askText(
               obscureText: obscure,
               autocorrect: !obscure,
               maxLines: maxLines,
-              decoration: InputDecoration(hintText: hint),
+              decoration: InputDecoration(hintText: hint, errorText: problem),
               onSubmitted: (_) => ready ? submit() : null,
             ),
           ],

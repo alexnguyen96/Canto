@@ -176,6 +176,29 @@ void main() {
       expect(app.store.phase, SyncPhase.unauthorized);
     });
 
+    test('a key from before the ID changed is taken over', () async {
+      const code = '0M81-P9HH-7H3N-4QB8-EDZ8-K54Z-NATW-1JYP-R62F';
+      secrets
+        ..allows = true
+        ..values[Secret.vault] = code;
+      await app.start();
+      expect(app.store.vault!.code, code);
+      expect(app.store.api, isNotNull);
+      expect((await app.createVault()).code, code);
+    });
+
+    test('a damaged key does not keep the app from starting', () async {
+      secrets
+        ..allows = true
+        ..values[Secret.vault] = 'no key';
+      await app.start();
+      expect(app.store.api, isNotNull);
+      expect(app.store.vault, isNull);
+      expect(app.store.lacksKey(), isTrue);
+      final made = await app.createVault();
+      expect(secrets.values[Secret.vault], made.code);
+    });
+
     test('a new key never replaces the one that was not read', () async {
       await app.start();
       await expectLater(app.createVault(), throwsA(isA<SecretsClosed>()));

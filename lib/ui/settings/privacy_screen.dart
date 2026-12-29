@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/vault.dart';
 import '../../services/app_lock.dart';
 import '../../services/secrets.dart';
 import '../closed_secrets.dart';
@@ -27,15 +28,32 @@ Future<void> enterRecoveryCode(BuildContext context) async {
         'lost, you can make a new key there.',
     hint: 'XXXX-XXXX-…',
     action: 'Use this key',
+    check: (text) {
+      try {
+        Vault.fromCode(text);
+        return null;
+      } on FormatException catch (e) {
+        return e.message;
+      }
+    },
   );
   if (code == null) return;
+  toastOn(messenger, 'Key accepted. Reading your text with it…');
   try {
     await app.enterVault(code);
-  } on FormatException catch (e) {
-    toastOn(messenger, e.message);
   } on SecretsClosed catch (e) {
-    toastOn(messenger, '$e');
+    return toastOn(messenger, '$e');
   }
+  final store = app.store;
+  final shut = plural(store.shutCount, 'entry', 'entries');
+  toastOn(
+    messenger,
+    store.shutCount == 0
+        ? 'Your key is in use'
+        : store.phase == SyncPhase.offline
+        ? 'Your key is saved. $shut will open when you are online.'
+        : 'Your key is saved, but $shut need another one',
+  );
 }
 
 /// Everything about who can read the user's tasks, in one place.
@@ -78,7 +96,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     if (mounted) await _showCode(first: true);
   });
 
-  Future<void> _enter() => _run(() => enterRecoveryCode(context));
+  Future<void> _enter() => enterRecoveryCode(context);
 
   Future<void> _showCode({bool first = false}) async {
     final app = context.app;
