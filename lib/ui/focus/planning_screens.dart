@@ -14,24 +14,31 @@ import '../tasks/task_detail.dart' show taskStatuses;
 import '../common/theme.dart';
 import '../common/paper.dart';
 
-/// The bar of a page that uses the whole window.
+/// The bar of a page that uses the whole window. The sidebar opens such a page
+/// at once, with nothing to go back to.
 PreferredSizeWidget planningBar(
   BuildContext context,
   String first,
   String second, {
   List<Widget> actions = const [],
-}) => AppBar(
-  toolbarHeight: 52,
-  titleSpacing: 0,
-  leading: QuietIcon(
-    LucideIcons.chevronLeft,
-    label: 'Back',
-    size: 24,
-    onPressed: () => Navigator.of(context).maybePop(),
-  ),
-  title: TwoTone(first, second, style: context.type.titleLarge),
-  actions: [...actions, const SizedBox(width: 10)],
-);
+}) {
+  final canPop = ModalRoute.canPopOf(context) ?? false;
+  return AppBar(
+    toolbarHeight: 52,
+    titleSpacing: canPop ? 0 : Screen.side,
+    automaticallyImplyLeading: false,
+    leading: canPop
+        ? QuietIcon(
+            LucideIcons.chevronLeft,
+            label: 'Back',
+            size: 24,
+            onPressed: () => Navigator.of(context).maybePop(),
+          )
+        : null,
+    title: TwoTone(first, second, style: context.type.titleLarge),
+    actions: [...actions, const SizedBox(width: 10)],
+  );
+}
 
 /// To do, Doing, Waiting. The status is kept on this device.
 class StatusBoardScreen extends StatelessWidget {

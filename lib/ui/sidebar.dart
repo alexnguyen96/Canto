@@ -13,8 +13,8 @@ import 'tasks/filter_screens.dart';
 import 'tasks/project_list.dart';
 import 'tasks/project_screen.dart';
 
-/// The column beside the pages of a wide window: the tabs, the favourites and
-/// every project. Folded it only shows the icons.
+/// The column beside the pages of a wide window: the tabs and all that a phone
+/// has under Browse. Folded it only shows the icons.
 class Sidebar extends StatelessWidget {
   const Sidebar({
     super.key,
@@ -33,6 +33,7 @@ class Sidebar extends StatelessWidget {
   final VoidCallback onAdd;
 
   static const _hidden = 'side_hidden';
+  static const _views = 'side_views';
   static const _favorites = 'side_favorites';
   static const _projects = 'side_projects';
 
@@ -52,6 +53,7 @@ class Sidebar extends StatelessWidget {
     final store = context.store;
     final slim = store.setting<bool>(_hidden) == true;
     final late = store.overdueTasks.length;
+    final showViews = store.setting<bool>(_views) != false;
 
     Widget row(
       IconData icon,
@@ -141,7 +143,16 @@ class Sidebar extends StatelessWidget {
                               'Filters and labels',
                             ),
                             tabRow(2, LucideIcons.timer, 'Focus'),
-                            tabRow(3, LucideIcons.layoutGrid, 'Browse'),
+                            if (!slim)
+                              _SideHeading(
+                                'Plan and review',
+                                open: showViews,
+                                onTap: () =>
+                                    store.setSetting(_views, !showViews),
+                              ),
+                            if (slim || showViews)
+                              for (final v in Places.views)
+                                placeRow(v.id, v.icon, v.name),
                           ],
                         ),
                       ),
@@ -198,7 +209,7 @@ class Sidebar extends StatelessWidget {
           ],
         ),
       ),
-      if (showProjects)
+      if (showProjects) ...[
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           sliver: ProjectSliver(
@@ -221,6 +232,19 @@ class Sidebar extends StatelessWidget {
             },
           ),
         ),
+        if (store.archivedProjects.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            sliver: SliverToBoxAdapter(
+              child: SideRow(
+                icon: LucideIcons.archive,
+                label: 'Archived projects',
+                count: store.archivedProjects.length,
+                onTap: () => go(showArchived(context)),
+              ),
+            ),
+          ),
+      ],
     ];
   }
 

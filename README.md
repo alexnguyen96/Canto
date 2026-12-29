@@ -213,10 +213,10 @@ after every update. Other apps you run could read that file, and a copy of your
 disk or a Time Machine backup contains it, so keep FileVault on. Deleting the
 folder, as uninstallers do, removes everything Canto keeps on the Mac.
 
-The bar on the left has your favourites and projects. Drag projects to arrange
-them, and right-click one for its menu.
+The bar on the left has everything that is under **Browse** on a phone. Drag
+projects to arrange them, and right-click one for its menu.
 
-Q or Command N adds a task, / or Command F searches, Command 1 to 4 changes the
+Q or Command N adds a task, / or Command F searches, Command 1 to 3 changes the
 tab, M folds the bar on the left. A mouse drags tasks at once, without holding
 first. The Mac's own calendars are not available; sign in to iCloud instead, or to
 Google Calendar with your client ID.

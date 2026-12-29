@@ -3,21 +3,17 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/models.dart';
 import '../common/app_scope.dart';
-import 'filter_screens.dart';
 import '../common/format.dart';
-import '../focus/habits_screen.dart';
-import 'history_screen.dart';
 import '../common/kit.dart';
-import '../focus/planning_screens.dart';
-import '../focus/timeline_screen.dart';
 import 'project_list.dart';
 import 'project_screen.dart';
-import '../focus/reports_screen.dart';
 import 'search_screen.dart';
 import '../places.dart';
 import '../settings/settings_screen.dart';
 import '../common/theme.dart';
 
+/// Everything besides the other tabs, on a phone. A wide window has all of it
+/// in the sidebar instead.
 class BrowseScreen extends StatelessWidget {
   const BrowseScreen({super.key});
 
@@ -48,26 +44,31 @@ class BrowseScreen extends StatelessWidget {
         if (store.archivedProjects.isNotEmpty)
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: Screen.side),
-            sliver: SliverToBoxAdapter(child: _archived(context)),
+            sliver: SliverToBoxAdapter(
+              child: PlusAction(
+                plural(store.archivedProjects.length, 'archived project'),
+                icon: LucideIcons.archive,
+                onPressed: () => showArchived(context),
+              ),
+            ),
           ),
       ],
       children: [
         _InboxCard(store.inboxId),
         const Gap(8),
-        for (final (title, icon, page) in [
-          ('Filters and labels', LucideIcons.funnel, const FiltersScreen()),
-          ('Habits', LucideIcons.sprout, const HabitsScreen()),
-          ('Status board', LucideIcons.columns3, const StatusBoardScreen()),
-          ('Priority matrix', LucideIcons.grid2x2, const MatrixScreen()),
-          ('Timeline', LucideIcons.chartGantt, const TimelineScreen()),
-          ('Reports', LucideIcons.chartNoAxesColumn, const ReportsScreen()),
-          ('History', LucideIcons.history, const HistoryScreen()),
+        for (final v in [
+          (
+            id: Places.filters,
+            name: 'Filters and labels',
+            icon: LucideIcons.funnel,
+          ),
+          ...Places.views,
         ])
           Line(
-            title: title,
-            icon: icon,
+            title: v.name,
+            icon: v.icon,
             trailing: _arrow(context),
-            onTap: () => push(context, page),
+            onTap: () => push(context, Places.page(v.id)),
           ),
         if (favorites.isNotEmpty) ...[
           const Heading('Your', 'favourites'),
@@ -89,23 +90,6 @@ class BrowseScreen extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-
-  static Widget _archived(BuildContext context) {
-    final store = context.store;
-    return PlusAction(
-      plural(store.archivedProjects.length, 'archived project'),
-      icon: LucideIcons.archive,
-      onPressed: () => showActions(context, 'Archived projects', [
-        for (final p in store.archivedProjects)
-          SheetAction(
-            p.name,
-            LucideIcons.undo2,
-            () => store.archiveProject(p.id, archived: false),
-            detail: 'Tap to restore',
-          ),
-      ]),
     );
   }
 

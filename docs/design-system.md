@@ -142,14 +142,17 @@ height from it, so nothing at the bottom middle of a page may depend on the last
 ### Wide windows
 
 From 720 px on (`Wide`), the look follows Todoist on a Mac. The tabs move from
-the bottom to a sidebar that also has search, Inbox, filters, the favourites and
-every project. The phone's design stays as it is.
+the bottom to a sidebar that also has everything a phone shows under *Browse*, so
+there is no Browse page. What is added to one belongs into the other too; both
+read the same lists (`Places`). The phone's design stays as it is.
 
 - **Sidebar.** On `tint`, or on `surface` with a hairline in the dark. Rows are
   34 px high where a mouse is the rule (`hasMouse`) and 44 px elsewhere. The open
   page has a pale fill of the accent with its words in the accent; projects keep
-  the color of their icon. *Add task* is the only other row in the accent. Folded
-  to 60 px it shows the icons with their names as tooltips.
+  the color of their icon. *Add task* is the only other row in the accent. Below
+  the main rows come *Plan and review*, the favourites and the projects, each with
+  a heading that folds it. Folded to 60 px the sidebar shows the icons with their
+  names as tooltips.
 - **Pages.** What the sidebar opens replaces the page before it, without a back
   button (`Shell._open`). Pages opened from within a page have one. Headings are
   one step smaller, and those of a section stand on a hairline as long as those
@@ -165,7 +168,7 @@ every project. The phone's design stays as it is.
   the status bar of a phone, so nothing that can be pressed may lie there.
 
 Q adds a task, / searches, M folds the sidebar, and Command or Control with 1 to
-4 changes the tab. Every swipe action is also in the menu a right click opens,
+3 changes the tab. Every swipe action is also in the menu a right click opens,
 and so is the menu of a project, filter or label in the sidebar.
 
 ### Quick Add

@@ -101,6 +101,8 @@ class _ShellState extends State<Shell> with TellsClosedSecrets {
       _select(1);
       final event = context.app.events.remindedEvent(payload.substring(6));
       if (event != null) unawaited(showEvent(context, event));
+    } else if (payload == 'habits' && Wide.of(context)) {
+      _open(Places.habits);
     } else if (payload == 'habits') {
       _select(3);
       // The tab may be built for the first time in this frame.
@@ -121,6 +123,15 @@ class _ShellState extends State<Shell> with TellsClosedSecrets {
     if (_tab != 0) return _select(0);
     await SystemNavigator.pop();
   }
+
+  /// A wide window has no Browse, because all of it is in the sidebar. A page
+  /// that was opened from it stays until it is closed.
+  late final _browse = _AtFirstPage(_leaveBrowse);
+
+  void _leaveBrowse() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || _tab != 3 || !Wide.of(context)) return;
+    if (_keys[3].currentState?.canPop() != true) _select(0);
+  });
 
   void _select(int tab) {
     if (tab == _tab) {
@@ -174,7 +185,8 @@ class _ShellState extends State<Shell> with TellsClosedSecrets {
       LogicalKeyboardKey.digit1 when command => () => _select(0),
       LogicalKeyboardKey.digit2 when command => () => _select(1),
       LogicalKeyboardKey.digit3 when command => () => _select(2),
-      LogicalKeyboardKey.digit4 when command => () => _select(3),
+      LogicalKeyboardKey.digit4 when command && !Wide.of(context) =>
+        () => _select(3),
       _ => null,
     };
     run?.call();
@@ -211,6 +223,7 @@ class _ShellState extends State<Shell> with TellsClosedSecrets {
         if (mounted && _tab == _side) _select(0);
       });
     }
+    if (wide && _tab == 3) _leaveBrowse();
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
@@ -248,6 +261,7 @@ class _ShellState extends State<Shell> with TellsClosedSecrets {
                                   enabled: i == _tab,
                                   child: Navigator(
                                     key: _keys[i],
+                                    observers: [if (i == 3) _browse],
                                     onGenerateRoute: (_) =>
                                         MaterialPageRoute<void>(
                                           builder: (_) => switch (i) {
@@ -648,6 +662,17 @@ String? signInError(Object e) => switch (e) {
   TodoistException(:final message) => message,
   _ => 'Sign-in failed: $e',
 };
+
+/// Tells when the last page above the first one closes.
+class _AtFirstPage extends NavigatorObserver {
+  _AtFirstPage(this.onClosed);
+  final VoidCallback onClosed;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute?.isFirst ?? false) onClosed();
+  }
+}
 
 /// The running interval, on every tab but Focus.
 class MiniFocus extends StatelessWidget {

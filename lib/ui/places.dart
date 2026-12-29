@@ -4,9 +4,13 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../core/models.dart';
 import '../data/store.dart';
 import 'common/pickers.dart';
+import 'focus/habits_screen.dart';
+import 'focus/planning_screens.dart';
 import 'focus/reports_screen.dart';
+import 'focus/timeline_screen.dart';
 import 'settings/settings_screen.dart';
 import 'tasks/filter_screens.dart';
+import 'tasks/history_screen.dart';
 import 'tasks/project_screen.dart';
 import 'tasks/search_screen.dart';
 
@@ -23,7 +27,18 @@ abstract final class Places {
   static const search = 'search';
   static const filters = 'filters';
   static const settings = 'settings';
+
+  /// The other pages with everything in them, in the order of Browse.
+  static const views = [
+    (id: habits, name: 'Habits', icon: LucideIcons.sprout),
+    (id: 'status', name: 'Status board', icon: LucideIcons.columns3),
+    (id: 'matrix', name: 'Priority matrix', icon: LucideIcons.grid2x2),
+    (id: 'timeline', name: 'Timeline', icon: LucideIcons.chartGantt),
+    (id: reports, name: 'Reports', icon: LucideIcons.chartNoAxesColumn),
+    (id: 'history', name: 'History', icon: LucideIcons.history),
+  ];
   static const reports = 'reports';
+  static const habits = 'habits';
 
   static String project(String id) => 'project:$id';
   static String filter(String id) => 'filter:$id';
@@ -97,7 +112,12 @@ abstract final class Places {
     return switch (place) {
       search => const SearchScreen(),
       filters => const FiltersScreen(),
+      habits => const HabitsScreen(),
+      'status' => const StatusBoardScreen(),
+      'matrix' => const MatrixScreen(),
+      'timeline' => const TimelineScreen(),
       reports => const ReportsScreen(),
+      'history' => const HistoryScreen(),
       _ => const SettingsScreen(),
     };
   }

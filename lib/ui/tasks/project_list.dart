@@ -16,6 +16,20 @@ import '../common/pickers.dart';
 import '../common/theme.dart';
 import 'project_screen.dart';
 
+/// Lists the archived projects. Choosing one brings it back.
+Future<void> showArchived(BuildContext context) {
+  final store = context.app.store;
+  return showActions(context, 'Archived projects', [
+    for (final p in store.archivedProjects)
+      SheetAction(
+        p.name,
+        LucideIcons.undo2,
+        () => store.archiveProject(p.id, archived: false),
+        detail: 'Tap to restore',
+      ),
+  ]);
+}
+
 typedef ProjectRow = ({Project project, int depth, bool isParent});
 
 /// Every project below its parent. A long press picks one up: up and down
