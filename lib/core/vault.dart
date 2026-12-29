@@ -92,8 +92,9 @@ class Vault {
   static List<int> _derive(List<int> secret, String purpose) {
     final prk = hash.Hmac(
       hash.sha256,
-      // Part of every key ever made, so it keeps the app's first name.
-      utf8.encode('cadence vault'),
+      // Part of every key ever made. With anything else here, recovery codes
+      // would be refused and locked tasks could not be read again.
+      utf8.encode('canto vault'),
     ).convert(secret).bytes;
     return hash.Hmac(
       hash.sha256,

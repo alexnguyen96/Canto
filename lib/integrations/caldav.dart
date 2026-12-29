@@ -95,8 +95,6 @@ class CalDav implements TaskBackend {
     return file == null ? null : _task(id, file.etag, file.data);
   }
 
-  // The X-CADENCE fields keep the app's first name: they are in files that
-  // servers already have.
   static RemoteTask? _task(String id, String etag, String data) {
     final ICal file;
     try {
@@ -111,7 +109,7 @@ class CalDav implements TaskBackend {
       id: id,
       uid: uid,
       version: etag,
-      taskId: todo['X-CADENCE-ID']?.value,
+      taskId: todo['X-CANTO-ID']?.value,
       fields: _fields(todo),
       handle: file,
     );
@@ -119,7 +117,7 @@ class CalDav implements TaskBackend {
 
   static TaskFields _fields(ICal todo) {
     final due = icalTime(todo['DUE']);
-    final wording = todo['X-CADENCE-REPEAT']?.text;
+    final wording = todo['X-CANTO-REPEAT']?.text;
     final rule = todo['RRULE']?.value;
     final level = int.tryParse(todo['PRIORITY']?.value.trim() ?? '') ?? 0;
     String? parent;
@@ -132,7 +130,7 @@ class CalDav implements TaskBackend {
       notes: todo['DESCRIPTION']?.text ?? '',
       due: due?.at,
       timed: due?.timed ?? false,
-      minutes: int.tryParse(todo['X-CADENCE-MINUTES']?.value ?? ''),
+      minutes: int.tryParse(todo['X-CANTO-MINUTES']?.value ?? ''),
       repeat: rule == null || due == null
           ? null
           : '${wording == 'after' ? '!' : ''}${RepeatRule.normal(rule)}',
@@ -194,7 +192,7 @@ class CalDav implements TaskBackend {
       );
     }
     if (changed.contains('minutes')) {
-      todo.set('X-CADENCE-MINUTES', f.minutes?.toString());
+      todo.set('X-CANTO-MINUTES', f.minutes?.toString());
     }
     if (changed.contains('due') || changed.contains('repeat')) {
       final due = f.due;
@@ -213,7 +211,7 @@ class CalDav implements TaskBackend {
         final after = f.repeat?.startsWith('!') ?? false;
         todo
           ..set('RRULE', after ? f.repeat!.substring(1) : f.repeat)
-          ..set('X-CADENCE-REPEAT', after ? 'after' : null);
+          ..set('X-CANTO-REPEAT', after ? 'after' : null);
       }
       final start = icalTime(todo['DTSTART']);
       if (value != null && todo['RRULE'] != null) {
@@ -261,7 +259,7 @@ class CalDav implements TaskBackend {
     final todo = ICal('VTODO')
       ..set('UID', uid)
       ..set('CREATED', icalUtc(DateTime.now()))
-      ..set('X-CADENCE-ID', taskId);
+      ..set('X-CANTO-ID', taskId);
     _write(todo, fields, _all);
     final file = ICal('VCALENDAR')
       ..set('VERSION', '2.0')

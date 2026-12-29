@@ -7,9 +7,8 @@
 // The application's name. By default this is also the title of the Flutter window.
 PRODUCT_NAME = canto
 
-// The application's bundle identifier. It keeps the app's first name, because the
-// data and the sign-ins are stored under it.
-PRODUCT_BUNDLE_IDENTIFIER = dev.cadence.cadence
+// The application's bundle identifier. The data and the sign-ins are stored under it.
+PRODUCT_BUNDLE_IDENTIFIER = io.github.alexnguyen96.canto
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Based on Pomodoist. Licensed under AGPL-3.0-only.

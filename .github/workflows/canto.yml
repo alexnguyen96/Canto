@@ -1,15 +1,22 @@
 name: Canto
 
-# This file keeps the app's first name: GitHub counts the runs of each file, and
-# under a new one the versions would start at 1.0.1 again.
-#
-# Builds Canto for iPhone, Android, Mac and the web, and publishes the iPhone
-# app as a release that FlareStore and similar apps update from, with a second
-# file for TrollStore. The iPhone and Mac apps are not signed. See README.md for
-# installing them and for the optional variable and secrets.
+# Builds Canto for iPhone and Mac every time, and publishes a release that
+# FlareStore and similar apps update the iPhone app from, with a second file for
+# TrollStore. Android and the web are built when you tick them under Run
+# workflow. There is no app for Windows or Linux. The iPhone and Mac apps are not
+# signed. See README.md for installing them and for the optional variable and
+# secrets.
 on:
   workflow_dispatch:
     inputs:
+      android:
+        description: Android
+        type: boolean
+        default: false
+      web:
+        description: Web
+        type: boolean
+        default: false
       publish_web:
         description: Publish the web app on this repository's GitHub Pages
         type: boolean
@@ -30,7 +37,7 @@ env:
   # Your own Google client of the type iOS. It is an identifier, not a secret.
   GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
   # Grows with every run, which is how phones recognize an update.
-  VERSION: 1.0.${{ github.run_number }}
+  VERSION: 1.1.${{ github.run_number }}
 
 defaults:
   run:
@@ -92,7 +99,7 @@ jobs:
         # Without rights of its own, TrollStore gives the app those of a program
         # that is being debugged, which only start in Developer Mode, and a
         # keychain it shares with others. The second keychain group finds the
-        # sign-ins of such an installation. Cadence does the same.
+        # sign-ins of such an installation.
         run: |
           cd build/ipa
           app=Payload/Runner.app
@@ -116,6 +123,7 @@ jobs:
 
   android:
     name: Android
+    if: inputs.android
     runs-on: ubuntu-latest
     env:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -202,6 +210,7 @@ jobs:
 
   web:
     name: Web
+    if: inputs.web || inputs.publish_web
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,9 +239,12 @@ jobs:
           path: build/web
 
   release:
-    name: Publish the iPhone app
-    if: github.ref_name == github.event.repository.default_branch
-    needs: [test, iphone]
+    name: Publish a release
+    # Goes ahead without the others should one of them be left out or fail.
+    if: >-
+      !cancelled() && needs.test.result == 'success' && needs.iphone.result == 'success'
+      && github.ref_name == 'main'
+    needs: [test, iphone, mac, android, web]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -245,17 +257,21 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Canto-iPhone
-          path: release
+          pattern: Canto-*
+          path: built
       - name: Release
         run: |
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             echo "::notice::Version $VERSION is already published."
             exit 0
           fi
-          # Not Canto.ipa: the app for books had this repository's name before, and
-          # its older links to files of that name would lead to this app.
-          mv release/Canto-unsigned.ipa release/Canto-iPhone.ipa
+          mkdir release
+          mv built/Canto-iPhone/Canto-unsigned.ipa release/Canto-iPhone.ipa
+          mv built/Canto-iPhone/Canto.tipa release/
+          for file in built/Canto-Mac/Canto-Mac.zip built/Canto-Android/Canto.apk; do
+            if [ -f "$file" ]; then mv "$file" release/; fi
+          done
+          if [ -d built/Canto-web ]; then (cd built/Canto-web && zip -qr ../../release/Canto-web.zip .); fi
           last=$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[].tagName')
           if [ -n "$last" ]; then
             gh release download "$last" --pattern apps.json --output previous.json
@@ -268,8 +284,7 @@ jobs:
             --tag "v$VERSION" --notes notes.txt --previous previous.json > release/apps.json
           jq -e --arg v "$VERSION" '.apps[0].versions[0].version == $v' release/apps.json
           gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
-            --title "Canto $VERSION" --notes-file notes.txt \
-            release/Canto-iPhone.ipa release/Canto.tipa release/apps.json
+            --title "Canto $VERSION" --notes-file notes.txt release/*
 
   publish:
     name: Publish the web app

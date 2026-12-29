@@ -8,13 +8,6 @@ choose, or only on your device. Canto is based on
 
 Not created by, affiliated with, or supported by Doist.
 
-Canto was called Cadence until December 2026. An update keeps all data. The
-bundle ID, the signing key and a few names in stored data are still the old
-ones, because changing them would make it a different app without that data.
-The name [Cadence](https://github.com/alexnguyen96/Cadence) now belongs to an
-app for books, which used to be called Canto. Neither replaces the other,
-because their bundle IDs differ: `dev.cadence.cadence` is this one.
-
 ## What it does
 
 - **Tasks:** projects, sub-projects, sections, sub-tasks, labels, filters,
@@ -133,8 +126,10 @@ Notion or on a CalDAV server.
 
 ## Get the apps
 
-The [Canto workflow](.github/workflows/cadence.yml) builds all four on
-GitHub's computers, so you need neither a Mac nor any tools.
+The [Canto workflow](.github/workflows/canto.yml) builds them on GitHub's
+computers, so you need neither a Mac nor any tools. Every run builds the iPhone
+and the Mac app. Tick **Android** or **Web** under **Run workflow** to have
+those too.
 
 1. Push this repository to a GitHub repository you own, with Actions enabled.
 2. Open **Actions, Canto** and wait for the run, or choose **Run workflow**.
@@ -149,16 +144,16 @@ GitHub's computers, so you need neither a Mac nor any tools.
 
 ### iPhone
 
-**With updates.** Every run on the default branch also publishes the iPhone app
-as a release with an app repository. Add its address once in FlareStore, under
+**With updates.** Every run on `main` also publishes a
+[release](https://github.com/alexnguyen96/Canto/releases/latest) with what it
+built, and an app repository for the iPhone. Add its address once in FlareStore, under
 **Repos, Add Repository**, and new versions show up there:
 
 ```
 https://github.com/alexnguyen96/Canto/releases/latest/download/apps.json
 ```
 
-The address with Cadence in it, which this app had before, now lists the app for
-books. AltStore, SideStore, Feather and similar apps read the same address. In
+AltStore, SideStore, Feather and similar apps read the same address. In
 your own copy, replace the owner and the name of the repository, which must be
 public.
 Sign updates with the certificate and bundle ID of the installed app; otherwise
@@ -212,16 +207,11 @@ time, because it is not signed with a paid Apple account. Choose **Open Anyway**
 under **System Settings, Privacy & Security**.
 
 Your sign-ins and your privacy key are in a file only your user account can open,
-in `~/Library/Application Support/dev.cadence.cadence`. Canto does not use the
+in `~/Library/Application Support/io.github.alexnguyen96.canto`. Canto does not use the
 keychain, because without a paid Apple signature macOS would ask for your password
 after every update. Other apps you run could read that file, and a copy of your
-disk or a Time Machine backup contains it, so keep FileVault on. If you used 1.0.20
-or older, sign in once more. The old entries stay in the keychain unused. Deleting
-the folder, as uninstallers do, removes everything Canto keeps on the Mac.
-
-From before the names changed, an app called Canto can be the one for books, and
-one called Cadence can be this one. Open them to see which is which before you
-replace or delete either.
+disk or a Time Machine backup contains it, so keep FileVault on. Deleting the
+folder, as uninstallers do, removes everything Canto keeps on the Mac.
 
 The bar on the left has your favourites and projects. Drag projects to arrange
 them, and right-click one for its menu.
@@ -291,7 +281,7 @@ Proton and Tuta offer no way to sync tasks.
      Without a review by Google, its page shows a warning first; choose
      **Advanced** to continue.
   3. Create an OAuth client of type **iOS** with the bundle ID
-     `dev.cadence.cadence`.
+     `io.github.alexnguyen96.canto`.
   4. Add it to your GitHub repository under **Settings, Secrets and variables,
      Actions, Variables** as `GOOGLE_CLIENT_ID` and run the workflow again. On
      an iPhone or Mac you can instead paste it into Canto under **Use my
@@ -299,7 +289,7 @@ Proton and Tuta offer no way to sync tasks.
 
 After connecting, Canto brings in all past events, those of the next two
 years, and open Google Tasks, and syncs changes both ways. Your own tasks go to
-a calendar named Canto, or stay in the one named Cadence if you had it before.
+a calendar named Canto.
 After disconnecting, everything stays in Canto and can still be edited there.
 **Delete Google Calendar data** removes it from Canto at any time and leaves
 Google's copy alone.

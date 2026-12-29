@@ -5,8 +5,8 @@ import 'package:web/web.dart' as web;
 
 import 'storage_base.dart';
 
-/// The app's first name. The data saved in browsers is still under it.
-const _name = 'cadence';
+/// Says what is in it, because every app below one web address shares its names.
+const _name = 'canto-tasks';
 
 Storage createStorage() => _WebStorage();
 

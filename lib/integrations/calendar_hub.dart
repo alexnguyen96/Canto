@@ -52,18 +52,11 @@ class CalendarHub extends ChangeNotifier {
 
   static const calendarName = 'Canto';
 
-  /// The app's first name, which older calendars for the tasks still have.
-  static const _firstName = 'Cadence';
-
-  static bool isForTasks(CalendarInfo c) =>
-      c.name == calendarName || c.name == _firstName;
+  static bool isForTasks(CalendarInfo c) => c.name == calendarName;
 
   /// The calendar the tasks of [id] can go to, if one was made before.
-  CalendarInfo? _madeForTasks(String id) {
-    final made = calendarsOf(id).where((c) => isForTasks(c) && c.writable);
-    return made.where((c) => c.name == calendarName).firstOrNull ??
-        made.firstOrNull;
-  }
+  CalendarInfo? _madeForTasks(String id) =>
+      calendarsOf(id).where((c) => isForTasks(c) && c.writable).firstOrNull;
 
   final _backends = <String, CalendarBackend>{};
   final _calendars = <String, List<CalendarInfo>>{};

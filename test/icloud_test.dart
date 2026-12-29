@@ -391,29 +391,29 @@ void main() {
     });
   });
 
-  test('tasks stay in the calendar from before the app was renamed', () async {
-    icloud.addCalendar('cadence', 'Cadence');
+  test('tasks go to the calendar that is there already', () async {
+    icloud.addCalendar('canto', 'Canto');
     final before = icloud.calendars.length;
     await connect();
-    expect(hub.shownIn('icloud'), isNot(contains(endsWith('/cadence/'))));
-    expect(hub.tasksCalendarName('icloud'), 'Cadence');
+    expect(hub.shownIn('icloud'), isNot(contains(endsWith('/canto/'))));
+    expect(hub.tasksCalendarName('icloud'), 'Canto');
     final id = store.addTask(content: 'Report');
     store.reschedule(id, DateTime(2026, 12, 24, 11), withTime: true);
     await hub.setMirror('icloud', true);
     expect(hub.errorOf('icloud'), isNull);
     expect(icloud.calendars, hasLength(before));
-    expect(icloud.files.keys.last, contains('/cadence/'));
-    expect(hub.tasksCalendarName('icloud'), 'Cadence');
+    expect(icloud.files.keys.last, contains('/canto/'));
+    expect(hub.tasksCalendarName('icloud'), 'Canto');
   });
 
   group('with the iPhone connected too', () {
-    // Its calendar for the tasks is from before the app was renamed.
+    // Its calendar for the tasks is there already.
     setUp(() async {
       device
         ..calendarList.addAll(const [
           CalendarInfo(id: 'H', name: 'Home', color: 1, account: 'iCloud'),
           CalendarInfo(id: 'Q', name: 'Quiet', color: 1, account: 'iCloud'),
-          CalendarInfo(id: 'C', name: 'Cadence', color: 1, account: 'iCloud'),
+          CalendarInfo(id: 'C', name: 'Canto', color: 1, account: 'iCloud'),
           CalendarInfo(id: 'S', name: 'Holidays', color: 1, account: 'iCloud'),
           CalendarInfo(id: 'O', name: 'Home', color: 1, account: 'Outlook'),
         ])
@@ -429,7 +429,7 @@ void main() {
         ..add('O', 'Review', DateTime(2026, 12, 23), DateTime(2026, 12, 24));
       icloud
         ..addCalendar('quiet', 'Quiet')
-        ..addCalendar('cadence', 'Cadence')
+        ..addCalendar('canto', 'Canto')
         ..put('q.ics', [
           'UID:q\nSUMMARY:Quiet thing\nDTSTART:20261222T100000',
         ], calendar: 'quiet');
@@ -517,7 +517,7 @@ void main() {
       icloud.put('r.ics', [
         'UID:r\nSUMMARY:Report\nDTSTART:20261224T110000\n'
             'DTEND:20261224T113000\nDESCRIPTION:${device.stored.last.notes}',
-      ], calendar: 'cadence');
+      ], calendar: 'canto');
       await connect();
       expect(hub.mirrors('apple'), isFalse);
       expect(hub.mirrors('icloud'), isTrue);
@@ -525,7 +525,7 @@ void main() {
       expect(icloud.count('PUT'), 0);
       store.updateTask(id, {'content': 'Final report'});
       await hub.sync();
-      expect(icloud.text('r.ics', 'cadence'), contains('SUMMARY:Final report'));
+      expect(icloud.text('r.ics', 'canto'), contains('SUMMARY:Final report'));
     });
 
     test('one-way sync stays one way', () async {

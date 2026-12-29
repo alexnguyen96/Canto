@@ -1,3 +1,5 @@
+import java.security.KeyStore
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -12,9 +14,7 @@ val keystore: String? = System.getenv("ANDROID_KEYSTORE")?.takeIf { it.isNotEmpt
 val googleClient: String = System.getenv("GOOGLE_CLIENT_ID").orEmpty()
 
 android {
-    // The app's first name. Another ID would be another app, without the data of
-    // this one, and another namespace would take it off the home screen.
-    namespace = "dev.cadence.cadence"
+    namespace = "io.github.alexnguyen96.canto"
     compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
@@ -25,7 +25,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.cadence.cadence"
+        applicationId = "io.github.alexnguyen96.canto"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -40,8 +40,9 @@ android {
                 val password = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 storeFile = file(keystore)
                 storePassword = password
-                // As tool/android_key.sh names it.
-                keyAlias = "cadence"
+                // The file holds one key, whatever its name.
+                keyAlias = KeyStore.getInstance(file(keystore), password.toCharArray())
+                    .aliases().nextElement()
                 keyPassword = password
             }
         }

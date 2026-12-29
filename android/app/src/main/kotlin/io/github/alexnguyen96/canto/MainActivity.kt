@@ -1,4 +1,4 @@
-package dev.cadence.cadence
+package io.github.alexnguyen96.canto
 
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import io.flutter.embedding.android.FlutterFragmentActivity
