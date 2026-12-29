@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -89,7 +91,12 @@ class _CantoAppState extends State<CantoApp> {
                   ? SystemUiOverlayStyle.light
                   : SystemUiOverlayStyle.dark,
               child: _BelowTitleBar(
-                child: LockGate(child: DismissKeyboard(child: child!)),
+                child: LockGate(
+                  child: DismissKeyboard(
+                    onEmptyTap: Device.isMac ? _BelowTitleBar.clicked : null,
+                    child: child!,
+                  ),
+                ),
               ),
             ),
           ),
@@ -112,6 +119,15 @@ class _BelowTitleBar extends StatelessWidget {
   final Widget child;
 
   static const _height = EdgeInsets.only(top: 28);
+  static const _window = MethodChannel('canto/window');
+
+  /// Between its buttons, the bar of a page belongs to the title bar too. The
+  /// window knows whether this was the second click of a double click, at the
+  /// speed set in System Settings.
+  static void clicked(TapUpDetails tap) {
+    if (tap.globalPosition.dy > _height.top + 52) return;
+    unawaited(_window.invokeMethod<void>('barClicked'));
+  }
 
   @override
   Widget build(BuildContext context) {

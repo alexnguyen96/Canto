@@ -1533,13 +1533,17 @@ class Sideways extends StatelessWidget {
 
 /// Removes focus when the user taps unused space.
 class DismissKeyboard extends StatelessWidget {
-  const DismissKeyboard({super.key, required this.child});
+  const DismissKeyboard({super.key, this.onEmptyTap, required this.child});
+
+  /// Told about taps nothing else has a use for.
+  final GestureTapUpCallback? onEmptyTap;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
     excludeFromSemantics: true,
     behavior: HitTestBehavior.translucent,
+    onTapUp: onEmptyTap,
     onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
     child: child,
   );

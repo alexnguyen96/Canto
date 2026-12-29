@@ -165,7 +165,9 @@ read the same lists (`Places`). The phone's design stays as it is.
 - **Width.** Lists stay 760 px wide at most; calendars, boards and the timeline
   use all the space.
 - **Mac.** The content also fills the title bar. `main.dart` reports its 28 px like
-  the status bar of a phone, so nothing that can be pressed may lie there.
+  the status bar of a phone, so nothing that can be pressed may lie there. A double
+  click there or between the buttons of the bar below expands the window, so what
+  can be pressed in that bar is only as wide as it looks.
 
 Q adds a task, / searches, M folds the sidebar, and Command or Control with 1 to
 3 changes the tab. Every swipe action is also in the menu a right click opens,

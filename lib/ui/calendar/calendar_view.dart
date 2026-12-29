@@ -208,25 +208,30 @@ class _CalendarViewState extends State<CalendarView> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Semantics(
-                      button: true,
-                      hint: 'Choose a date',
-                      child: InkWell(
-                        onTap: () async {
-                          final d = await pickDay(
-                            context,
-                            title: 'Go to',
-                            second: 'date',
-                            value: _day,
-                          );
-                          if (d != null) _goTo(d);
-                        },
-                        child: TwoTone(
-                          monthNames[_day.month - 1],
-                          '${_day.year}',
-                          style: widget.showHeader && !Wide.of(context)
-                              ? context.type.headlineLarge
-                              : context.type.headlineMedium,
+                    // Only as wide as the words. The rest of the row belongs
+                    // to the title bar on a Mac.
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Semantics(
+                        button: true,
+                        hint: 'Choose a date',
+                        child: InkWell(
+                          onTap: () async {
+                            final d = await pickDay(
+                              context,
+                              title: 'Go to',
+                              second: 'date',
+                              value: _day,
+                            );
+                            if (d != null) _goTo(d);
+                          },
+                          child: TwoTone(
+                            monthNames[_day.month - 1],
+                            '${_day.year}',
+                            style: widget.showHeader && !Wide.of(context)
+                                ? context.type.headlineLarge
+                                : context.type.headlineMedium,
+                          ),
                         ),
                       ),
                     ),
