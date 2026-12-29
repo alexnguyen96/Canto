@@ -64,6 +64,25 @@ void main() {
     expect(server.item('Write'), isNotNull);
   });
 
+  test('typed dates have the day first, whatever the account says', () async {
+    server.user['date_format'] = 1;
+    await settle();
+    expect(store.user['date_format'], 1);
+    expect(store.task(quick('Pay rent 3/4'))!.due!.date, DateTime(2027, 4, 3));
+    quick('Water plants every day until 3/4');
+    await settle();
+    expect(server.item('Pay rent')['due']['date'], '2027-04-03');
+    expect(
+      server.item('Water plants')['due']['string'],
+      'every day until 3 apr',
+    );
+    // Typed in Todoist, so read the way the account is set.
+    expect(store.repeats.dayFirst, isFalse);
+
+    store.setSetting('day_first', false);
+    expect(store.task(quick('Call 3/4'))!.due!.date, DateTime(2027, 3, 4));
+  });
+
   test('a task appears at once and gets its real id after syncing', () async {
     final id = store.addTask(content: 'Write');
     expect(store.task(id)!.content, 'Write');

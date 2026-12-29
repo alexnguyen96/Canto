@@ -81,9 +81,19 @@ class ViewOptions {
 typedef TaskGroup = ({String title, String? id, List<Task> tasks});
 
 extension StoreQueries on AppStore {
-  DateParser get dates => DateParser(
+  /// For what the user types here.
+  DateParser get dates => _reader(setting<bool>('day_first') ?? true);
+
+  /// For the wording of a repeat. The app spells dates out in it, so one like
+  /// 3/4 was typed in Todoist and means what the account is set to.
+  DateParser get repeats => switch (user['date_format']) {
+    final num format => _reader(format == 0),
+    _ => dates,
+  };
+
+  DateParser _reader(bool dayFirst) => DateParser(
     now: clock(),
-    dayFirst: setting<bool>('day_first') ?? user['date_format'] == 0,
+    dayFirst: dayFirst,
     nextWeekDay: (user['next_week'] as num?)?.toInt() ?? DateTime.monday,
     weekendDay:
         (user['weekend_start_day'] as num?)?.toInt() ?? DateTime.saturday,
@@ -383,7 +393,7 @@ extension StoreQueries on AppStore {
   Map<DateTime, List<Task>> projectedRepeats(DateTime from, DateTime to) =>
       _memo('repeats${isoDate(from)}${isoDate(to)}', () {
         final out = <DateTime, List<Task>>{};
-        final parser = dates;
+        final parser = repeats;
         for (final t in tasks) {
           final due = t.due;
           if (due == null || !due.isRecurring) continue;

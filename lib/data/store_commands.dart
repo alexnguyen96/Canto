@@ -747,7 +747,7 @@ extension StoreCommands on AppStore {
     final fx = <String, dynamic>{'completed_at': now.toUtc().toIso8601String()};
     final due = t.due;
     if (due != null && due.isRecurring) {
-      final rule = dates.parseExact(due.string)?.recurrence;
+      final rule = repeats.parseExact(due.string)?.recurrence;
       final next = rule?.advance(due.date, now);
       if (next != null) {
         fx['due'] = due.at(next).toJson();

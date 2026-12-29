@@ -19,6 +19,9 @@ class FakeTodoist {
 
   bool pro;
   String userId = '1';
+
+  /// More of what the account is set to, such as `date_format`.
+  final user = <String, dynamic>{};
   int maxProjects;
   bool offline = false;
 
@@ -103,6 +106,7 @@ class FakeTodoist {
         'is_premium': pro,
         'token': 'secret',
         'daily_goal': 5,
+        ...user,
       },
       'user_plan_limits': {
         'current': {

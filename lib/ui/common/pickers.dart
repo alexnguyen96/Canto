@@ -126,7 +126,7 @@ class _DueSheetState extends State<_DueSheet> {
       final phrase = _time == null
           ? clean
           : '$clean at ${clockTime(at, h24: true)}';
-      final parsed = context.store.dates.parseExact(phrase);
+      final parsed = context.store.repeats.parseExact(phrase);
       if (parsed?.recurrence != null) {
         return DateMatch(
           start: 0,

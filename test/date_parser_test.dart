@@ -74,6 +74,21 @@ void main() {
     );
   });
 
+  test('repeats spell out dates that Todoist could read the other way', () {
+    String sent(String text, {bool dayFirst = true}) =>
+        DateParser(now: now, dayFirst: dayFirst).parseExact(text)!.dueString;
+    expect(sent('every day until 3/4'), 'every day until 3 apr');
+    expect(
+      sent('every day until 3/4', dayFirst: false),
+      'every day until 4 mar',
+    );
+    expect(
+      sent('every mon from 3/4 until 5/6/27 at 9am for 1h'),
+      'every mon from 3 apr until 5 jun 2027 at 9am',
+    );
+    expect(sent('every day until 27 jan'), 'every day until 27 jan');
+  });
+
   test('ignores look-alikes', () {
     for (final text in [
       'read mp3 manual',

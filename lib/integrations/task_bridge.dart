@@ -318,7 +318,7 @@ class TaskBridge {
     String? repeat;
     if (backend.hasRepeat && due != null) {
       final rule = due.isRecurring
-          ? store.dates.parseExact(due.string)?.recurrence
+          ? store.repeats.parseExact(due.string)?.recurrence
           : null;
       final text = rule == null ? null : RepeatRule.of(rule);
       repeat = text != null

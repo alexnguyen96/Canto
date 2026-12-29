@@ -12,6 +12,7 @@ class DateMatch {
     this.hasTime = false,
     this.recurrence,
     this.durationMinutes,
+    this.wording,
   });
 
   final int start;
@@ -27,9 +28,12 @@ class DateMatch {
   final Recurrence? recurrence;
   final int? durationMinutes;
 
+  /// [text] with dates such as 3/4 spelled out, where it has any.
+  final String? wording;
+
   /// The wording to send to Todoist. Its due-date parser rejects "for 45min",
   /// which only quick-add understands.
-  String get dueString => text
+  String get dueString => (wording ?? text)
       .replaceFirst(
         RegExp(
           r'\s+for\s+(?:(?:\d+|an?|one|two|three)\s*(?:minutes?|mins?|hours?|hrs?|m|h)\b\s*)+',
@@ -249,7 +253,29 @@ class DateParser {
     hasTime: hasTime,
     recurrence: recurrence,
     durationMinutes: duration,
+    wording: recurrence == null ? null : _spelledOut(from, next),
   );
+
+  /// Repeats are sent as text, and Todoist reads 3/4 the way its account is
+  /// set, which may not be the way it was read here.
+  String? _spelledOut(int from, int next) {
+    final out = StringBuffer();
+    var done = _t[from].start;
+    for (var i = from; i < next; i++) {
+      final hit = _at(i + 1) == '/' ? _numericDate(i) : null;
+      if (hit == null) continue;
+      final day = hit.value;
+      final month = _months.entries.firstWhere((m) => m.value == day.month).key;
+      out
+        ..write(_src.substring(done, _t[i].start))
+        ..write('${day.day} ${month.substring(0, 3)}')
+        ..write(hit.next - i > 3 ? ' ${day.year}' : '');
+      done = _t[hit.next - 1].end;
+      i = hit.next - 1;
+    }
+    if (out.isEmpty) return null;
+    return '$out${_src.substring(done, _t[next - 1].end)}';
+  }
 
   // ---------------------------------------------------------------- phrases
 
